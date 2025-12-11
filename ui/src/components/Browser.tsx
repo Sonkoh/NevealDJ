@@ -1,5 +1,11 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+    APP_ERROR_EVENT,
+    type AppErrorDetail,
+    dispatchAppError,
+    dispatchFileSelection,
+} from "../utils/appEvents";
 
 type HotCueMetadata = {
     positionSeconds: number;
@@ -18,11 +24,11 @@ type DirectoryNode = {
 type DirectoryListResponse = {
     path: string;
     parent: string | null;
-    files?: ExplorerFile[];
+    files?: BrowserFile[];
     directories: Array<{ name: string; path: string }>;
 };
 
-type ExplorerFile = {
+type BrowserFile = {
     name: string;
     path: string;
     title: string;
@@ -90,11 +96,13 @@ const findNode = (node: DirectoryNode | null, targetPath: string): DirectoryNode
     return null;
 };
 
-function Explorer() {
+function Browser() {
     const [rootNode, setRootNode] = useState<DirectoryNode | null>(null);
     const [selectedPath, setSelectedPath] = useState<string | null>(null);
-    const [selectedFiles, setSelectedFiles] = useState<ExplorerFile[]>([]);
-    const [error, setError] = useState<string | null>(null);
+    const [selectedFiles, setSelectedFiles] = useState<BrowserFile[]>([]);
+    const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+    const [statusMessage, setStatusMessage] = useState<{ message: string; source?: string | null } | null>(null);
+    const statusTimeoutRef = useRef<number | null>(null);
 
     useEffect(() => {
         const loadRoot = async () => {
@@ -109,15 +117,56 @@ function Explorer() {
                     hasLoadedChildren: true,
                     children,
                 });
-                setSelectedPath(response?.path || "/");
+                const rootPath = response?.path || "/";
+                setSelectedPath(rootPath);
                 setSelectedFiles(response?.files ?? []);
-                setError(null);
+                setSelectedFilePath(null);
+                dispatchFileSelection(null);
             } catch (err) {
-                setError((err as Error).message);
+                const message = (err as Error).message || "No se pudo cargar el directorio raíz";
+                dispatchAppError(message, "Browser");
             }
         };
 
         loadRoot();
+    }, []);
+
+    useEffect(() => {
+        const handleAppError = (event: Event) => {
+            const detail = (event as CustomEvent<AppErrorDetail>).detail;
+            if (!detail?.message) {
+                setStatusMessage(null);
+                if (statusTimeoutRef.current) {
+                    window.clearTimeout(statusTimeoutRef.current);
+                    statusTimeoutRef.current = null;
+                }
+                return;
+            }
+            setStatusMessage({
+                message: detail.message,
+                source: detail.source ?? null,
+            });
+            if (statusTimeoutRef.current) {
+                window.clearTimeout(statusTimeoutRef.current);
+            }
+            statusTimeoutRef.current = window.setTimeout(() => {
+                setStatusMessage(null);
+                statusTimeoutRef.current = null;
+            }, 5000);
+        };
+
+        if (typeof window !== "undefined") {
+            window.addEventListener(APP_ERROR_EVENT, handleAppError as EventListener);
+        }
+
+        return () => {
+            if (typeof window !== "undefined") {
+                window.removeEventListener(APP_ERROR_EVENT, handleAppError as EventListener);
+            }
+            if (statusTimeoutRef.current) {
+                window.clearTimeout(statusTimeoutRef.current);
+            }
+        };
     }, []);
 
     const handleToggleNode = async (pathValue: string) => {
@@ -165,7 +214,8 @@ function Explorer() {
                     : prev,
             );
             setSelectedFiles(response?.files ?? []);
-            setError(null);
+            setSelectedFilePath(null);
+            dispatchFileSelection(null);
         } catch (err) {
             setRootNode((prev) =>
                 prev
@@ -175,11 +225,14 @@ function Explorer() {
                       }))
                     : prev,
             );
-            setError((err as Error).message);
-            setTimeout(() => {
-                setError(null);
-            }, 5000);
+            const message = (err as Error).message || "No se pudo leer la carpeta seleccionada";
+            dispatchAppError(message, "Browser");
         }
+    };
+
+    const handleFileSelection = (pathValue: string) => {
+        setSelectedFilePath(pathValue);
+        dispatchFileSelection(pathValue);
     };
 
     const renderNode = (node: DirectoryNode, depth = 0) => (
@@ -223,7 +276,16 @@ function Explorer() {
                                 </tr>
                             ) : (
                                 selectedFiles.map((file) => (
-                                    <tr key={file.path} className="border-b border-white/5 hover:bg-white/5 cursor-pointer">
+                                    <tr
+                                        key={file.path}
+                                        onClick={() => handleFileSelection(file.path)}
+                                        className={`border-b border-white/5 cursor-pointer ${
+                                            selectedFilePath === file.path
+                                                ? "bg-white/10 text-white"
+                                                : "hover:bg-white/5"
+                                        }`}
+                                        aria-selected={selectedFilePath === file.path}
+                                    >
                                         <td className="py-2 px-3">{file.title || file.name.replace(/\.[^.]+$/, "")}</td>
                                         <td className="py-2 px-3 text-gray-300">{file.artist?.trim() || "Desconocido"}</td>
                                         <td className="py-2 px-3">{formatBpm(file.bpm)}</td>
@@ -236,8 +298,11 @@ function Explorer() {
                 </div>
             </div>
             <div className="module-1">
-                {error ? (
-                    <div className="text-red-400 break-all">Browser: {error}</div>
+                {statusMessage ? (
+                    <div className="text-red-400 break-all">
+                        {statusMessage.source ? `[${statusMessage.source}] ` : ""}
+                        {statusMessage.message}
+                    </div>
                 ) : selectedPath ? (
                     <div>
                         <p className="text-gray-300 break-all">Browser: {selectedPath}</p>
@@ -250,4 +315,4 @@ function Explorer() {
     );
 }
 
-export default Explorer;
+export default Browser;
