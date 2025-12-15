@@ -18,6 +18,17 @@ export type DeckTrackDetail = {
     bpm?: number | null;
     durationSeconds?: number | null;
     path?: string | null;
+    waveform?: {
+        bins: Array<{
+            min: number;
+            max: number;
+            rms: number;
+            low: number;
+            mid: number;
+            high: number;
+        }>;
+        binDurationSeconds?: number;
+    } | null;
 };
 
 const isBrowserEnvironment = () => typeof window !== "undefined";

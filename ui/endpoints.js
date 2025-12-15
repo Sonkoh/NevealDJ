@@ -165,6 +165,20 @@ module.exports = () => {
         return deckState;
     });
 
+    ipcMain.handle("engine:set-deck-position", (_, payload) => {
+        const id = Number(payload?.deckId);
+        const positionSeconds = Number(payload?.positionSeconds);
+        if (!id || id < 1 || id > 6) {
+            throw new Error("Invalid deck id");
+        }
+        if (!Number.isFinite(positionSeconds) || positionSeconds < 0) {
+            throw new Error("Invalid position value");
+        }
+        const deckState = engine.setDeckPosition(id, positionSeconds);
+        broadcastEngineState();
+        return deckState;
+    });
+
     ipcMain.handle("engine:set-deck-pitch", (_, payload) => {
         const id = Number(payload?.deckId);
         const pitch = Number(payload?.pitchPercent);

@@ -1,7 +1,8 @@
-use rodio::{Decoder, OutputStreamHandle, Sink};
+use rodio::{Decoder, OutputStreamHandle, Sink, Source};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 // Representa una “bandeja” (Deck A, Deck B, etc.)
 pub struct Deck {
@@ -95,6 +96,28 @@ impl Deck {
         }
     }
 
+    pub fn set_position_seconds(&mut self, seconds: f32) -> Result<(), String> {
+        let path = match self.track_path.as_ref() {
+            Some(p) => p.clone(),
+            None => return Err("No track loaded".into()),
+        };
+
+        let was_playing = self.is_playing && !self.pitch_muted;
+        self.rebuild_sink_at_position(&path, seconds)?;
+        if was_playing {
+            if let Some(sink) = &self.sink {
+                sink.play();
+                self.is_playing = true;
+            }
+        } else {
+            self.is_playing = false;
+            if let Some(sink) = &self.sink {
+                sink.pause();
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_volume(&mut self, volume: f32) {
         let clamped = volume.clamp(0.0, 1.0);
         self.volume = clamped;
@@ -129,6 +152,38 @@ impl Deck {
 
     fn pitch_to_speed(percent: f32) -> f32 {
         (1.0 + percent / 100.0).max(Self::MIN_PLAYBACK_SPEED)
+    }
+
+    fn rebuild_sink_at_position(&mut self, track_path: &Path, seconds: f32) -> Result<(), String> {
+        if let Some(sink) = &self.sink {
+            sink.stop();
+        }
+
+        let file = File::open(track_path).map_err(|err| err.to_string())?;
+        let source = Decoder::new(BufReader::new(file)).map_err(|err| err.to_string())?;
+        let skipped = source.skip_duration(Duration::from_secs_f32(seconds.max(0.0)));
+
+        let sink = Sink::try_new(&self.output_handle)
+            .map_err(|err| format!("Audio sink error: {}", err))?;
+
+        if self.pitch_percent <= Self::PITCH_STOP_THRESHOLD {
+            self.pitch_muted = true;
+            sink.append(skipped.speed(Self::MIN_PLAYBACK_SPEED));
+            sink.set_volume(0.0);
+        } else {
+            self.pitch_muted = false;
+            sink.append(skipped.speed(Self::pitch_to_speed(self.pitch_percent)));
+            sink.set_volume(self.volume);
+        }
+
+        if self.is_playing && !self.pitch_muted {
+            sink.play();
+        } else {
+            sink.pause();
+        }
+
+        self.sink = Some(sink);
+        Ok(())
     }
 
     fn apply_volume_to_sink(&self, sink: &Sink) {

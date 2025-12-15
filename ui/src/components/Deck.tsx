@@ -7,6 +7,7 @@ import {
     useCallback,
 } from "react";
 import Icon from "./Icon";
+import Waveform from "./Waveform";
 import expandWindow from "../hooks/ExpandWindow";
 import {
     DECK_TRACK_EVENT,
@@ -28,6 +29,18 @@ type DeckState = {
     loadedTrack?: string | null;
 };
 
+type TrackWaveform = {
+    bins: Array<{
+        min: number;
+        max: number;
+        rms: number;
+        low: number;
+        mid: number;
+        high: number;
+    }>;
+    binDurationSeconds?: number;
+};
+
 function Deck({ id, disableExpand = false }: DeckProps) {
     const deckElement = useRef<HTMLElement>(null);
     const [deckData, setDeckData] = useState<DeckState | null>(null);
@@ -36,6 +49,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     const [trackArtist, setTrackArtist] = useState<string | null>(null);
     const [trackBpm, setTrackBpm] = useState<number | null>(null);
     const [trackDuration, setTrackDuration] = useState<number | null>(null);
+    const [trackWaveform, setTrackWaveform] = useState<TrackWaveform | null>(null);
     const [isPitchDragging, setIsPitchDragging] = useState(false);
     const pendingPitchRef = useRef<number | null>(null);
     const isSendingPitchRef = useRef(false);
@@ -44,22 +58,37 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     const titleScrollContainerRef = useRef<HTMLDivElement>(null);
     const titleContentRef = useRef<HTMLHeadingElement>(null);
     const titleScrollAnimationRef = useRef<number | null>(null);
-    let interval: any;
-    const handleTitleMouseEnter = useCallback(async () => {
-        interval = setInterval(() => {
-            if (!titleContentRef.current)
+    const titleScrollIntervalRef = useRef<number | null>(null);
+    const [playbackPosition, setPlaybackPosition] = useState(0);
+    const lastProgressTimestampRef = useRef<number | null>(null);
+    const handleTitleMouseEnter = useCallback(() => {
+        const node = titleContentRef.current;
+        if (!node) return;
+        if (titleScrollIntervalRef.current !== null) {
+            window.clearInterval(titleScrollIntervalRef.current);
+        }
+        titleScrollIntervalRef.current = window.setInterval(() => {
+            if (!titleContentRef.current) return;
+            const el = titleContentRef.current;
+            const reachedEnd =
+                Math.ceil(el.scrollLeft + el.clientWidth) >= el.scrollWidth;
+            if (reachedEnd) {
+                if (titleScrollIntervalRef.current !== null) {
+                    window.clearInterval(titleScrollIntervalRef.current);
+                    titleScrollIntervalRef.current = null;
+                }
                 return;
-            if (titleContentRef.current && Math.ceil(titleContentRef.current.scrollLeft + titleContentRef.current.clientWidth) >= titleContentRef.current.scrollWidth)
-                return clearInterval(interval);
-            titleContentRef.current.scrollLeft++;
-        }, 50)
+            }
+            el.scrollLeft += 1;
+        }, 50);
     }, []);
     const handleTitleMouseLeave = useCallback(() => {
-        clearInterval(interval);
-        if (!titleContentRef.current)
-            return;
+        if (titleScrollIntervalRef.current !== null) {
+            window.clearInterval(titleScrollIntervalRef.current);
+            titleScrollIntervalRef.current = null;
+        }
+        if (!titleContentRef.current) return;
         titleContentRef.current.scrollLeft = 0;
-
     }, []);
     const pitchTicks = Array.from({ length: 21 }, (_, idx) => idx);
     const centerTickIndex = Math.floor(pitchTicks.length / 2);
@@ -103,6 +132,10 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             if (unsubscribe) {
                 unsubscribe();
             }
+            if (titleScrollIntervalRef.current !== null) {
+                window.clearInterval(titleScrollIntervalRef.current);
+                titleScrollIntervalRef.current = null;
+            }
         };
     }, [deckId]);
 
@@ -131,6 +164,9 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                     : null,
             );
         }
+        if (metadata.waveform && Array.isArray((metadata as any).waveform?.bins)) {
+            setTrackWaveform(metadata.waveform as TrackWaveform);
+        }
     };
 
     useEffect(() => {
@@ -140,6 +176,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             setTrackArtist(null);
             setTrackBpm(null);
             setTrackDuration(null);
+            setTrackWaveform(null);
             if (api?.getDeckTrackMetadata) {
                 api
                     .getDeckTrackMetadata(deckId)
@@ -155,6 +192,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             setTrackArtist(null);
             setTrackBpm(null);
             setTrackDuration(null);
+            setTrackWaveform(null);
         }
     }, [deckData?.loadedTrack, deckId]);
 
@@ -351,6 +389,11 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     }, [deckData, isPitchDragging]);
 
     useEffect(() => {
+        setPlaybackPosition(0);
+        lastProgressTimestampRef.current = null;
+    }, [deckData?.loadedTrack]);
+
+    useEffect(() => {
         const handleResize = () => updateTitleOverflow();
         updateTitleOverflow();
         if (typeof window !== "undefined") {
@@ -536,6 +579,40 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     const adjustedBpm = calculateAdjustedBpm(trackBpm, currentPitchPercent);
     const platterBpmParts = formatPlatterBpmParts(adjustedBpm);
 
+    useEffect(() => {
+        if (!deckData?.isPlaying || typeof trackDuration !== "number" || trackDuration <= 0) {
+            lastProgressTimestampRef.current = null;
+            return;
+        }
+        let frame: number;
+        const step = (timestamp: number) => {
+            if (lastProgressTimestampRef.current === null) {
+                lastProgressTimestampRef.current = timestamp;
+            }
+            const deltaSeconds = (timestamp - lastProgressTimestampRef.current) / 1000;
+            lastProgressTimestampRef.current = timestamp;
+            const multiplier = Number.isFinite(currentPitchPercent)
+                ? 1 + currentPitchPercent / 100
+                : 1;
+            setPlaybackPosition((prev) => {
+                const advanced = prev + deltaSeconds * multiplier;
+                return Math.min(trackDuration, advanced);
+            });
+            frame = window.requestAnimationFrame(step);
+        };
+        frame = window.requestAnimationFrame(step);
+        return () => {
+            if (frame) {
+                window.cancelAnimationFrame(frame);
+            }
+        };
+    }, [deckData?.isPlaying, trackDuration, currentPitchPercent]);
+
+    const waveformProgress =
+        typeof trackDuration === "number" && trackDuration > 0
+            ? playbackPosition / trackDuration
+            : 0;
+
     return (
         <main className={(parseInt(id.toString())) % 2 == 1 ? 'flex-row-reverse w-full' : 'flex-row w-full'} ref={deckElement}>
             <main className="w-full">
@@ -594,6 +671,24 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                         <></>
                     )}
                 </main>
+                <Waveform
+                    waveform={trackWaveform}
+                    progressRatio={waveformProgress}
+                    onSeek={(ratio) => {
+                        if (typeof trackDuration !== "number" || trackDuration <= 0) {
+                            return;
+                        }
+                        const clamped = clampValue(ratio, 0, 1);
+                        const targetSeconds = clamped * trackDuration;
+                        setPlaybackPosition(targetSeconds);
+                        (window as any).nevealdj
+                            ?.setDeckPosition?.(deckId, targetSeconds)
+                            ?.catch?.((error: Error) => {
+                                console.error("failed to seek deck", error);
+                            });
+                    }}
+                />
+
                 <main className="flex-row">
                     {["A", "B", "C", "D", "E", "F", "G", "H"].map((hotCue) => (
                         <div key={hotCue} className="module-1 flex-1 cursor-pointer px-2 pt-2 active:bg-[#0e1116]">
@@ -663,7 +758,9 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                             </div>
                         </div>
                     </div>
-                    <div className="module w-full h-full">...</div>
+                    <div className="module h-full w-full">
+
+                    </div>
                 </main>
             </main>
             <div className="module flex flex-col items-center py-2 w-15 select-none">

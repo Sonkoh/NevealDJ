@@ -17,7 +17,11 @@ use std::{
 
 mod engine;
 
-use engine::{analysis::AnalysisEngine, deck::Deck, mixer::Mixer};
+use engine::{
+    analysis::{AnalysisEngine, Waveform},
+    deck::Deck,
+    mixer::Mixer,
+};
 
 #[napi]
 pub fn init() -> Result<()> {
@@ -195,6 +199,19 @@ impl DjEngine {
     }
 
     #[napi]
+    pub fn set_deck_position(&mut self, deck_id: u8, position_seconds: f64) -> Result<DeckState> {
+        if !position_seconds.is_finite() || position_seconds < 0.0 {
+            return Err(Error::from_reason(
+                "Position value must be a non-negative finite number".to_string(),
+            ));
+        }
+        let deck = self.deck_mut(deck_id)?;
+        deck.set_position_seconds(position_seconds as f32)
+            .map_err(|err| Error::from_reason(err))?;
+        Ok(DeckState::from(&*deck))
+    }
+
+    #[napi]
     pub fn clear_deck(&mut self, deck_id: u8) -> Result<DeckState> {
         let deck = self.deck_mut(deck_id)?;
         deck.clear_track();
@@ -221,6 +238,7 @@ pub struct TrackMetadata {
     pub bpm: Option<f64>,
     pub duration_seconds: Option<f64>,
     pub hot_cues: Vec<HotCueMetadata>,
+    pub waveform: Option<TrackWaveform>,
 }
 
 #[napi(object)]
@@ -229,6 +247,21 @@ pub struct TrackMetadataUpdate {
     pub artist: Option<String>,
     pub bpm: Option<f64>,
     pub hot_cues: Option<Vec<HotCueMetadata>>,
+}
+
+#[napi(object)]
+pub struct TrackWaveformBin {
+    pub min: f64,
+    pub max: f64,
+    pub rms: f64,
+    pub low: f64,
+    pub mid: f64,
+    pub high: f64,
+}
+
+#[napi(object)]
+pub struct TrackWaveform {
+    pub bins: Vec<TrackWaveformBin>,
 }
 
 #[napi]
@@ -317,6 +350,11 @@ pub fn get_track_metadata(file_path: String) -> Result<TrackMetadata> {
         .map(|value| value.to_string())
         .unwrap_or_else(|| path.to_string_lossy().to_string());
 
+    let waveform = analysis_result
+        .as_ref()
+        .and_then(|res| res.waveform.as_ref())
+        .map(to_track_waveform);
+
     Ok(TrackMetadata {
         path: path.to_string_lossy().to_string(),
         title: title.unwrap_or(default_title),
@@ -324,6 +362,7 @@ pub fn get_track_metadata(file_path: String) -> Result<TrackMetadata> {
         bpm: bpm.map(|value| (value * 100.0).round() / 100.0),
         duration_seconds,
         hot_cues,
+        waveform,
     })
 }
 
@@ -400,6 +439,22 @@ fn parse_custom_bpm_fields(tag: &Tag) -> Option<f64> {
         }
         _ => None,
     })
+}
+
+fn to_track_waveform(source: &Waveform) -> TrackWaveform {
+    let bins = source
+        .bins
+        .iter()
+        .map(|bin| TrackWaveformBin {
+            min: bin.min as f64,
+            max: bin.max as f64,
+            rms: bin.rms as f64,
+            low: bin.low as f64,
+            mid: bin.mid as f64,
+            high: bin.high as f64,
+        })
+        .collect();
+    TrackWaveform { bins }
 }
 
 fn parse_bpm_value(value: &ItemValue) -> Option<f64> {

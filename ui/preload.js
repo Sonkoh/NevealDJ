@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
   toggleDeckPlayback: (deckId) => ipcRenderer.invoke('engine:toggle-playback', deckId),
   setDeckVolume: (deckId, volume) => ipcRenderer.invoke('engine:set-deck-volume', { deckId, volume }),
   setDeckPitch: (deckId, pitchPercent) => ipcRenderer.invoke('engine:set-deck-pitch', { deckId, pitchPercent }),
+  setDeckPosition: (deckId, positionSeconds) =>
+    ipcRenderer.invoke('engine:set-deck-position', { deckId, positionSeconds }),
   clearDeck: (deckId) => ipcRenderer.invoke('engine:clear-deck', deckId),
   listDirectories: (targetPath) => ipcRenderer.invoke('browser:list-directories', targetPath),
   getTrackMetadata: (filePath) => ipcRenderer.invoke('metadata:get-track', filePath),

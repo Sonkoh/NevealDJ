@@ -16,15 +16,36 @@ use symphonia::{
     default::{get_codecs, get_probe},
 };
 
-const MAX_ANALYSIS_SECONDS: usize = 90;
 const BPM_MIN: f64 = 60.0;
 const BPM_MAX: f64 = 200.0;
 const TARGET_FLUX_RATE: f64 = 220.0;
 const FLUX_WINDOW: usize = 4096;
 const FLUX_HOP: usize = 256;
 
+const WAVEFORM_TARGET_BINS: usize = 800;
+const WAVEFORM_FFT_SIZE: usize = 1024;
+const LOW_MAX_HZ: f32 = 200.0;
+const MID_MAX_HZ: f32 = 2000.0;
+
 pub struct AnalysisResult {
     pub bpm: Option<f64>,
+    pub waveform: Option<Waveform>,
+}
+
+#[derive(Clone)]
+pub struct WaveformBin {
+    pub min: f32,
+    pub max: f32,
+    pub rms: f32,
+    pub low: f32,
+    pub mid: f32,
+    pub high: f32,
+}
+
+#[derive(Clone)]
+pub struct Waveform {
+    pub bins: Vec<WaveformBin>,
+    pub bin_duration_seconds: f64,
 }
 
 pub struct AnalysisEngine;
@@ -33,7 +54,8 @@ impl AnalysisEngine {
     pub fn analyze_track<P: AsRef<Path>>(path: P) -> Result<AnalysisResult, String> {
         let (samples, sample_rate) = Self::decode_mono_samples(path)?;
         let bpm = Self::estimate_bpm_from_samples(&samples, sample_rate);
-        Ok(AnalysisResult { bpm })
+        let waveform = Self::compute_waveform(&samples, sample_rate);
+        Ok(AnalysisResult { bpm, waveform })
     }
 
     fn decode_mono_samples<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, usize), String> {
@@ -72,9 +94,8 @@ impl AnalysisEngine {
             .map_err(|err| err.to_string())?;
 
         let mut mono_samples = Vec::new();
-        let target_samples = sample_rate * MAX_ANALYSIS_SECONDS;
 
-        while mono_samples.len() < target_samples {
+        loop {
             let packet = match format.next_packet() {
                 Ok(packet) => packet,
                 Err(SymphoniaError::IoError(_)) => break,
@@ -126,6 +147,119 @@ impl AnalysisEngine {
 
         let (flux, flux_rate) = Self::spectral_flux_envelope(samples, sample_rate);
         Self::estimate_bpm_from_envelope(&flux, flux_rate)
+    }
+
+fn compute_waveform(samples: &[f32], sample_rate: usize) -> Option<Waveform> {
+        if samples.is_empty() || sample_rate == 0 {
+            return None;
+        }
+
+        let bin_count = WAVEFORM_TARGET_BINS.min(samples.len().max(1));
+        let chunk_len = ((samples.len() as f64 / bin_count as f64).ceil() as usize).max(512);
+        let mut bins = Vec::with_capacity(bin_count);
+        let mut max_amp = 0.0f32;
+
+        let fft_len = WAVEFORM_FFT_SIZE.next_power_of_two();
+        let mut planner = FftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(fft_len);
+        let mut buffer = vec![Complex32::new(0.0, 0.0); fft_len];
+        let mut hann: Vec<f32> = (0..fft_len)
+            .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / fft_len as f32).cos())
+            .collect();
+
+        let low_max_bin = ((LOW_MAX_HZ / sample_rate as f32) * fft_len as f32).floor() as usize;
+        let mid_max_bin = ((MID_MAX_HZ / sample_rate as f32) * fft_len as f32).floor() as usize;
+
+        for i in 0..bin_count {
+            let start = i * chunk_len;
+            if start >= samples.len() {
+                break;
+            }
+            let end = ((i + 1) * chunk_len).min(samples.len());
+            let chunk = &samples[start..end];
+            if chunk.is_empty() {
+                continue;
+            }
+
+            let mut min_v = f32::MAX;
+            let mut max_v = f32::MIN;
+            let mut sum_sq = 0.0f32;
+            for &s in chunk {
+                if s < min_v {
+                    min_v = s;
+                }
+                if s > max_v {
+                    max_v = s;
+                }
+                sum_sq += s * s;
+            }
+            let rms = (sum_sq / chunk.len() as f32).sqrt();
+            let amp = max_v.abs().max(min_v.abs());
+            if amp > max_amp {
+                max_amp = amp;
+            }
+
+            for j in 0..fft_len {
+                if j < chunk.len() {
+                    buffer[j].re = chunk[j] * hann[j];
+                } else {
+                    buffer[j].re = 0.0;
+                }
+                buffer[j].im = 0.0;
+            }
+            fft.process(&mut buffer);
+
+            let mut low_energy = 0.0f32;
+            let mut mid_energy = 0.0f32;
+            let mut high_energy = 0.0f32;
+
+            let half = fft_len / 2;
+            for (bin_idx, c) in buffer.iter().take(half).enumerate().skip(1) {
+                let mag2 = c.norm_sqr();
+                if bin_idx <= low_max_bin {
+                    low_energy += mag2;
+                } else if bin_idx <= mid_max_bin {
+                    mid_energy += mag2;
+                } else {
+                    high_energy += mag2;
+                }
+            }
+
+            let total = low_energy + mid_energy + high_energy;
+            let (low, mid, high) = if total > 0.0 {
+                (low_energy / total, mid_energy / total, high_energy / total)
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+
+            bins.push(WaveformBin {
+                min: min_v,
+                max: max_v,
+                rms,
+                low,
+                mid,
+                high,
+            });
+        }
+
+        if bins.is_empty() {
+            return None;
+        }
+
+        if max_amp > 0.0 {
+            for bin in bins.iter_mut() {
+                bin.min = (bin.min / max_amp).clamp(-1.0, 1.0);
+                bin.max = (bin.max / max_amp).clamp(-1.0, 1.0);
+                bin.rms = (bin.rms / max_amp).clamp(0.0, 1.0);
+            }
+        }
+
+        let bin_duration_seconds = chunk_len as f64 / sample_rate as f64;
+
+        Some(Waveform {
+            bins,
+            bin_duration_seconds,
+        })
     }
 
     fn spectral_flux_envelope(samples: &[f32], sample_rate: usize) -> (Vec<f32>, f64) {

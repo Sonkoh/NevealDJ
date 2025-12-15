@@ -11,6 +11,7 @@ export declare class DjEngine {
   toggleDeckPlayback(deckId: number): DeckState
   setDeckVolume(deckId: number, volume: number): DeckState
   setDeckPitch(deckId: number, pitchPercent: number): DeckState
+  setDeckPosition(deckId: number, positionSeconds: number): DeckState
   clearDeck(deckId: number): DeckState
 }
 
@@ -48,6 +49,7 @@ export interface TrackMetadata {
   bpm?: number
   durationSeconds?: number
   hotCues: Array<HotCueMetadata>
+  waveform?: TrackWaveform
 }
 
 export interface TrackMetadataUpdate {
@@ -55,6 +57,19 @@ export interface TrackMetadataUpdate {
   artist?: string
   bpm?: number
   hotCues?: Array<HotCueMetadata>
+}
+
+export interface TrackWaveform {
+  bins: Array<TrackWaveformBin>
+}
+
+export interface TrackWaveformBin {
+  min: number
+  max: number
+  rms: number
+  low: number
+  mid: number
+  high: number
 }
 
 export declare function updateTrackMetadata(filePath: string, updates: TrackMetadataUpdate): TrackMetadata

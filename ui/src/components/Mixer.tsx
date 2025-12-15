@@ -72,7 +72,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
                 disabled={!canLoad}
                 aria-disabled={!canLoad}
             >
-                {isLoadingTrack ? "LOADING..." : "LOAD"}
+                {isLoadingTrack ? "LOADING" : "LOAD"}
             </button>
             <span className="text-xs uppercase tracking-wide text-gray-300">Deck {deck.id}</span>
             <div
