@@ -1,73 +1,39 @@
-# React + TypeScript + Vite
+# NevealDJ UI
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Electron + React/Vite front-end. Two virtual decks, mixer, waveform visualizer, async metadata/BPM analysis (via Rust engine), and multi-window support for popping out individual decks.
 
-Currently, two official plugins are available:
+## Features
+- Dual decks with play/pause, pitch fader, BPM/duration, waveform seek.
+- Mixer with per-deck volume faders (visible decks configurable in config).
+- Browser with folder tree, async metadata fetch, mini wave previews, and global error banner.
+- Waveform renderer (FFT-based bands + intensity) with smooth animation and seek handle.
+- Multi-window: decks can open in their own Electron window.
+- i18n: UI strings and app title come from locale files.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Install & run
+```bash
+cd ui
+npm install
+npm run dev           # Vite dev server (renderer)
+# In another shell:
+npm run electron:dev  # start Electron if configured
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Build
+```bash
+cd ui
+npm run build
 ```
+
+## Configuration
+- Example (tracked): `config/app-config.example.json`
+- Runtime (auto-generated, git-ignored): `config/app-config.json`
+  - `language`: `"en"` or any locale in `config/locales/`
+  - `mixer.visibleDeckCount`: decks shown in mixer (max 6)
+- Locales: `config/locales/*.json` (`app.name`, labels, errors, etc.). Add your own language and set `language` accordingly.
+
+## Notes
+- Requires the native `sound_engine` addon to be built/available for IPC calls (BPM/analysis/playback).
+- `app-config.json` is normalized on startup; edit the example to share defaults.
+
+Enjoy the mix. 🎚️🎛️🎚️
