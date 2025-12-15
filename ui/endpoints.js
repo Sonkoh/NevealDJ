@@ -44,9 +44,22 @@ const broadcastEngineState = () => {
 const SUPPORTED_AUDIO_EXTENSIONS = new Set([".mp3", ".wav"]);
 
 const deckMetadataStore = new Map();
+const directoryCache = new Map();
 
 const listDirectories = async (targetPath) => {
     const basePath = targetPath ? path.resolve(targetPath) : systemRoot;
+    let mtimeMs = null;
+    try {
+        const stat = await fsp.stat(basePath);
+        mtimeMs = stat.mtimeMs;
+        const cached = directoryCache.get(basePath);
+        if (cached && cached.mtimeMs === mtimeMs) {
+            return cached.data;
+        }
+    } catch (err) {
+        // ignore stat errors, fall through to fresh read
+    }
+
     const entries = await fsp.readdir(basePath, { withFileTypes: true });
     const directories = entries
         .filter((entry) => entry.isDirectory())
@@ -81,7 +94,11 @@ const listDirectories = async (targetPath) => {
         })
         .sort((a, b) => a.name.localeCompare(b.name));
     const parent = path.resolve(basePath) === systemRoot ? null : path.dirname(basePath);
-    return { path: basePath, parent, directories, files };
+    const data = { path: basePath, parent, directories, files };
+    if (mtimeMs !== null) {
+        directoryCache.set(basePath, { mtimeMs, data });
+    }
+    return data;
 };
 
 module.exports = () => {
