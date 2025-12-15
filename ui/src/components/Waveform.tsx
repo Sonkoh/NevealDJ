@@ -1,3 +1,5 @@
+import { useMemo, useRef, useEffect } from "react";
+
 type WaveformBin = {
     min: number;
     max: number;
@@ -19,6 +21,8 @@ type WaveformProps = {
 };
 
 const VIEWBOX_HEIGHT = 100;
+const SMOOTH_WAVEFORM = true;
+const SMOOTH_ALPHA = 0.35;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -26,7 +30,35 @@ const binAmp = (bin: WaveformBin) => Math.max(Math.abs(bin.min), Math.abs(bin.ma
 
 function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
     const bins = waveform?.bins ?? [];
-    const binCount = bins.length;
+    const prevSmoothedRef = useRef<WaveformBin[]>([]);
+    useEffect(() => {
+        prevSmoothedRef.current = [];
+    }, [waveform]);
+    const smoothedBins = useMemo(() => {
+        if (!SMOOTH_WAVEFORM) {
+            return bins;
+        }
+        const prev = prevSmoothedRef.current;
+        const out: WaveformBin[] = bins.map((bin, idx) => {
+            const p = prev[idx];
+            if (!p) {
+                return { ...bin };
+            }
+            const blend = (a: number, b: number) => a * (1 - SMOOTH_ALPHA) + b * SMOOTH_ALPHA;
+            return {
+                min: blend(p.min, bin.min),
+                max: blend(p.max, bin.max),
+                rms: blend(p.rms, bin.rms),
+                low: blend(p.low, bin.low),
+                mid: blend(p.mid, bin.mid),
+                high: blend(p.high, bin.high),
+            };
+        });
+        prevSmoothedRef.current = out;
+        return out;
+    }, [bins]);
+    const displayBins = SMOOTH_WAVEFORM ? smoothedBins : bins;
+    const binCount = displayBins.length;
     const pointerPosition = `${clamp(progressRatio, 0, 1) * 100}%`;
 
     const stats = bins.reduce(
@@ -111,7 +143,7 @@ function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
                     >
                         {(() => {
                             const width = Math.max(binCount, 1);
-                            const binRects = bins.map((bin, idx) => {
+                            const binRects = (SMOOTH_WAVEFORM ? smoothedBins : bins).map((bin, idx) => {
                                 const normAmp =
                                     Math.max(binAmp(bin) - (isFinite(stats.minAmp) ? stats.minAmp : 0), 0) /
                                     ampRange;
@@ -203,7 +235,7 @@ function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
                     </svg>
                     <div
                         className="absolute inset-y-0 w-px bg-white/80 shadow-[0_0_10px_rgba(255,255,255,0.7)]"
-                        style={{ left: pointerPosition }}
+                        style={{ left: pointerPosition, transform: "translateX(-1px)" }}
                     />
                 </>
             )}
