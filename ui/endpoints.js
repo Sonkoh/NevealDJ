@@ -1,4 +1,5 @@
 const { ipcMain, BrowserWindow } = require("electron");
+const { Worker } = require("node:worker_threads");
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -45,6 +46,51 @@ const SUPPORTED_AUDIO_EXTENSIONS = new Set([".mp3", ".wav"]);
 
 const deckMetadataStore = new Map();
 const directoryCache = new Map();
+let metadataWorker = null;
+let metadataTaskId = 0;
+const metadataPending = new Map();
+
+const ensureMetadataWorker = () => {
+    if (metadataWorker) return;
+    const workerPath = path.join(__dirname, "metadataWorker.js");
+    metadataWorker = new Worker(workerPath);
+
+    metadataWorker.on("message", (msg) => {
+        const { id, result, error } = msg || {};
+        const pending = metadataPending.get(id);
+        if (!pending) return;
+        metadataPending.delete(id);
+        if (error) {
+            pending.reject(new Error(error));
+        } else {
+            pending.resolve(result);
+        }
+    });
+
+    metadataWorker.on("error", (err) => {
+        console.error("[metadata-worker] error", err);
+        metadataPending.forEach(({ reject }) => reject(err));
+        metadataPending.clear();
+        metadataWorker = null;
+    });
+
+    metadataWorker.on("exit", (code) => {
+        if (code !== 0) {
+            console.warn("[metadata-worker] exited with code", code);
+        }
+        metadataPending.forEach(({ reject }) => reject(new Error("metadata worker exited")));
+        metadataPending.clear();
+        metadataWorker = null;
+    });
+};
+
+const getTrackMetadataAsync = (filePath) =>
+    new Promise((resolve, reject) => {
+        ensureMetadataWorker();
+        const id = ++metadataTaskId;
+        metadataPending.set(id, { resolve, reject });
+        metadataWorker.postMessage({ id, filePath });
+    });
 
 const listDirectories = async (targetPath) => {
     const basePath = targetPath ? path.resolve(targetPath) : systemRoot;
@@ -74,22 +120,15 @@ const listDirectories = async (targetPath) => {
         .filter((entry) => SUPPORTED_AUDIO_EXTENSIONS.has(path.extname(entry.name).toLowerCase()))
         .map((entry) => {
             const fullPath = path.join(basePath, entry.name);
-            let metadata = null;
-            try {
-                metadata = getTrackMetadata(fullPath);
-            } catch (error) {
-                console.warn("[metadata] Failed to read tags for", fullPath, error?.message ?? error);
-            }
             return {
                 name: entry.name,
                 path: fullPath,
-                title:
-                    metadata?.title ??
-                    path.basename(entry.name, path.extname(entry.name)),
-                artist: metadata?.artist ?? null,
-                bpm: metadata?.bpm ?? null,
-                durationSeconds: metadata?.durationSeconds ?? null,
-                hotCues: metadata?.hotCues ?? [],
+                title: path.basename(entry.name, path.extname(entry.name)),
+                artist: null,
+                bpm: null,
+                durationSeconds: null,
+                hotCues: [],
+                waveform: null,
             };
         })
         .sort((a, b) => a.name.localeCompare(b.name));
@@ -223,7 +262,7 @@ module.exports = () => {
         if (!resolvedPath) {
             throw new Error("File path is required");
         }
-        return getTrackMetadata(resolvedPath);
+        return getTrackMetadataAsync(resolvedPath);
     });
 
     ipcMain.handle("metadata:update-track", (_, payload) => {
