@@ -1,7 +1,27 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
+const { loadConfig, loadLocale } = require('./config');
+
+const loadAppStrings = () => {
+  try {
+    const config = loadConfig();
+    const locale = loadLocale(config.language);
+    return {
+      appName: locale['app.name'] || 'NevealDJ',
+      deckLabel: locale['deck.label'] || 'Deck',
+    };
+  } catch (error) {
+    console.warn('[main] Failed to load locale for title', error);
+    alert('[main] Failed to load locale for title', error);
+    return {
+      appName: 'NevealDJ',
+      deckLabel: 'Deck',
+    };
+  }
+};
 
 function createWindow() {
+  const strings = loadAppStrings();
   const win = new BrowserWindow({
     width: 1200,
     minWidth: 1200,
@@ -11,12 +31,14 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+    title: strings.appName
   });
 
   win.loadFile(path.join(__dirname, 'dist', 'index.html'));
 }
 
 function createDeckWindow(payload, sender) {
+  const strings = loadAppStrings();
   const rect = payload?.rect;
   if (!rect) {
     return;
@@ -37,7 +59,7 @@ function createDeckWindow(payload, sender) {
     useContentSize: true,
     parent,
     autoHideMenuBar: true,
-    title: deckId ? `Deck ${deckId}` : 'Deck',
+    title: deckId ? `${strings.deckLabel} ${deckId}` : strings.deckLabel,
     x: cursor ? Math.round(cursor.x) : undefined,
     y: cursor ? Math.round(cursor.y) : undefined,
     webPreferences: {

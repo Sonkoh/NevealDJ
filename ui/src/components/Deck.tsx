@@ -9,6 +9,7 @@ import {
 import Icon from "./Icon";
 import Waveform from "./Waveform";
 import expandWindow from "../hooks/ExpandWindow";
+import { useI18n } from "../i18n";
 import {
     DECK_TRACK_EVENT,
     type DeckTrackDetail,
@@ -42,10 +43,11 @@ type TrackWaveform = {
 };
 
 function Deck({ id, disableExpand = false }: DeckProps) {
+    const { t } = useI18n();
     const deckElement = useRef<HTMLElement>(null);
     const [deckData, setDeckData] = useState<DeckState | null>(null);
     const [pitch, setPitch] = useState<number>(0);
-    const [trackTitle, setTrackTitle] = useState<string>("No Track");
+    const [trackTitle, setTrackTitle] = useState<string>(() => t("deck.noTrack"));
     const [trackArtist, setTrackArtist] = useState<string | null>(null);
     const [trackBpm, setTrackBpm] = useState<number | null>(null);
     const [trackDuration, setTrackDuration] = useState<number | null>(null);
@@ -94,7 +96,10 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     const centerTickIndex = Math.floor(pitchTicks.length / 2);
     const [isTitleOverflowing, setIsTitleOverflowing] = useState(false);
     const normalizedArtist = trackArtist?.trim();
-    const showArtist = Boolean(normalizedArtist && normalizedArtist.toLowerCase() !== "desconocido");
+    const showArtist = Boolean(
+        normalizedArtist &&
+        normalizedArtist.toLowerCase() !== t("browser.unknownArtist").toLowerCase(),
+    );
     const deckId = Number(id);
 
     const requestDeckState = async () => {
@@ -188,13 +193,13 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                     });
             }
         } else {
-            setTrackTitle("No Track");
+            setTrackTitle(t("deck.noTrack"));
             setTrackArtist(null);
             setTrackBpm(null);
             setTrackDuration(null);
             setTrackWaveform(null);
         }
-    }, [deckData?.loadedTrack, deckId]);
+    }, [deckData?.loadedTrack, deckId, t]);
 
     useEffect(() => {
         const handleTrackMetadata = (event: Event) => {
@@ -353,7 +358,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             const updated = await (window as any).nevealdj?.clearDeck?.(deckId);
             if (updated) {
                 setDeckData(updated);
-                setTrackTitle("Sin pista");
+                setTrackTitle(t("deck.noTrack"));
                 setTrackArtist(null);
                 setTrackBpm(null);
                 setTrackDuration(null);
@@ -506,13 +511,13 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             console.log(
                 `Deck ${deckId} pitch slider: ${sliderValue}% -> pitch real: ${targetPitch.toFixed(
                     2,
-                )}% -> BPM objetivo: ${targetBpm.toFixed(2)}`,
+                )}% -> Target BPM: ${targetBpm.toFixed(2)}`,
             );
         } else {
             console.log(
-                `Deck ${deckId} pitch slider: ${sliderValue}% -> pitch real: ${targetPitch.toFixed(
+                `Deck ${deckId} pitch slider: ${sliderValue}% -> real pitch: ${targetPitch.toFixed(
                     2,
-                )}% (BPM original no disponible)`,
+                )}% (original BPM not available)`,
             );
         }
         desiredPitchRef.current = targetPitch;
@@ -645,7 +650,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                                     onMouseLeave={handleTitleMouseLeave}
                                     className="font-600 text-[.8em] me-0 whitespace-nowrap w-auto max-w-full overflow-x-scroll scrollbar-hide"
                                 >
-                                    {trackTitle || "No Track"}
+                                    {trackTitle || t("deck.noTrack")}
                                     {showArtist && (
                                         <span className="text-[.85em] text-gray-400 font-normal">
                                             {" "}
@@ -656,7 +661,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                             </div>
                             <p className="text-[.9em] font-boblackld text-orange-200">
                                 {durationLabel} {bpmLabel}
-                                <span className="text-[.8em]"> BPM</span>
+                                <span className="text-[.8em]"> {t("deck.bpmLabel")}</span>
                             </p>
                         </div>
                     </div>
@@ -749,7 +754,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                                                         {platterBpmParts.decimals}
                                                     </span>
                                                 </div>
-                                                <p className={(pitch != 0 ? "text-gray-300" : "text-gray-400") + " text-[.7em] -mt-0.5 text-center"}>{`${(pitch >= 0 ? "+" : "")}${pitch}%`} <span className="text-[.6em] -ml-0.5 text-gray-400">TMP</span></p></>
+                                                <p className={(pitch != 0 ? "text-red-800" : "text-gray-400") + " text-[.7em] -mt-0.5 text-center"}>{`${(pitch >= 0 ? "+" : "")}${pitch}%`} <span className="text-[.6em] -ml-0.5 text-gray-400">TMP</span></p></>
                                         ) : ""}
                                     </div>
                                 </div>

@@ -1,4 +1,5 @@
 import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import {
     FILE_SELECTED_EVENT,
     dispatchAppError,
@@ -28,6 +29,7 @@ const sortDecks = (list?: DeckState[] | null) =>
     Array.isArray(list) ? [...list].sort((a, b) => a.id - b.id) : [];
 
 function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack }: MixerFaderProps) {
+    const { t } = useI18n();
     const trackRef = useRef<HTMLDivElement | null>(null);
 
     const updateFromPointer = (clientY: number) => {
@@ -72,9 +74,11 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
                 disabled={!canLoad}
                 aria-disabled={!canLoad}
             >
-                {isLoadingTrack ? "LOADING" : "LOAD"}
+                {isLoadingTrack ? t("mixer.loadingTrack") : t("mixer.load")}
             </button>
-            <span className="text-xs uppercase tracking-wide text-gray-300">Deck {deck.id}</span>
+            <span className="text-xs uppercase tracking-wide text-gray-300">
+                {t("deck.label")} {deck.id}
+            </span>
             <div
                 ref={trackRef}
                 className="relative flex-1 max-h-[50px] w-6 my-3 cursor-grab active:cursor-grabbing"
@@ -100,6 +104,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
 }
 
 function Mixer() {
+    const { t } = useI18n();
     const [decks, setDecks] = useState<DeckState[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [visibleDeckCount, setVisibleDeckCount] = useState<number>(2);
@@ -118,7 +123,7 @@ function Mixer() {
             } catch (err) {
                 console.error("Mixer: failed to load decks", err);
                 if (isMounted) {
-                    dispatchAppError("No se pudo cargar el mixer", "Mixer");
+                    dispatchAppError(t("errors.mixerLoad"), "Mixer");
                 }
             } finally {
                 if (isMounted) {
@@ -183,7 +188,7 @@ function Mixer() {
                 window.removeEventListener(FILE_SELECTED_EVENT, handleFileSelection as EventListener);
             }
         };
-    }, []);
+    }, [t]);
 
     const handleVolumeChange = useCallback((deckId: number, volume: number) => {
         setDecks((prev) =>
@@ -199,9 +204,9 @@ function Mixer() {
             .setDeckVolume(deckId, volume)
             .catch((err: Error) => {
                 console.error("Mixer: failed to set volume", err);
-                dispatchAppError("No se pudo actualizar el volumen de ese deck", "Mixer");
+                dispatchAppError(t("errors.updateVolume"), "Mixer");
             });
-    }, []);
+    }, [t]);
 
     const extractFileName = (pathValue: string) => {
         const normalized = pathValue.replace(/\\/g, "/");
@@ -216,7 +221,7 @@ function Mixer() {
             }
             const api = (window as any).nevealdj;
             if (!api?.loadDeck) {
-                dispatchAppError("No se pudo acceder al cargador de decks", "Mixer");
+                dispatchAppError(t("errors.deckLoader"), "Mixer");
                 return;
             }
             setLoadingDeckId(deckId);
@@ -241,12 +246,12 @@ function Mixer() {
                 });
             } catch (err) {
                 console.error("Mixer: failed to load track", err);
-                dispatchAppError("No se pudo cargar la canción seleccionada", "Mixer");
+                dispatchAppError(t("errors.trackLoad"), "Mixer");
             } finally {
                 setLoadingDeckId((current) => (current === deckId ? null : current));
             }
         },
-        [selectedFilePath],
+        [selectedFilePath, t],
     );
 
     const decksToRender = decks.slice(0, visibleDeckCount);
@@ -262,7 +267,7 @@ function Mixer() {
                     }`}
                 >
                     {isLoading ? (
-                        <span className="text-sm text-gray-400">Cargando mixer...</span>
+                        <span className="text-sm text-gray-400">{t("mixer.loading")}</span>
                     ) : hasDecks ? (
                         decksToRender.map((deck) => (
                             <MixerFader
@@ -275,7 +280,7 @@ function Mixer() {
                             />
                         ))
                     ) : (
-                        <span className="text-sm text-gray-400">No hay decks disponibles.</span>
+                        <span className="text-sm text-gray-400">{t("mixer.noDecks")}</span>
                     )}
                 </div>
             </div>

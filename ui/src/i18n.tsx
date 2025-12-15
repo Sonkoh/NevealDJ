@@ -1,0 +1,74 @@
+import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from "react";
+
+type LocaleStrings = Record<string, string>;
+
+const DEFAULT_STRINGS: LocaleStrings = {
+    "app.name": "NevealDJ",
+    "deck.label": "Deck",
+    "browser.loadingTree": "Loading tree...",
+    "browser.noFiles": "No .mp3 or .wav files in this folder.",
+    "browser.selectFolder": "Select a folder from the tree.",
+    "browser.unknownArtist": "Unknown",
+    "browser.wave": "Wave",
+    "browser.title": "Title",
+    "browser.artist": "Artist",
+    "browser.bpm": "BPM",
+    "browser.time": "Time",
+    "browser.statusPrefix": "Browser:",
+    "errors.loadRoot": "Failed to load root directory",
+    "errors.readFolder": "Failed to read the selected folder",
+    "mixer.loading": "Loading mixer...",
+    "mixer.noDecks": "No decks available.",
+    "mixer.load": "LOAD",
+    "mixer.loadingTrack": "LOADING",
+    "deck.noTrack": "No Track",
+    "deck.bpmLabel": "BPM",
+};
+
+type I18nContextValue = {
+    strings: LocaleStrings;
+    t: (key: string, fallback?: string) => string;
+    language: string;
+};
+
+const I18nContext = createContext<I18nContextValue>({
+    strings: DEFAULT_STRINGS,
+    t: (key: string, fallback?: string) => DEFAULT_STRINGS[key] || fallback || key,
+    language: "en",
+});
+
+export const I18nProvider = ({ children }: { children: ReactNode }) => {
+    const [strings, setStrings] = useState<LocaleStrings>(DEFAULT_STRINGS);
+    const [language, setLanguage] = useState<string>("en");
+
+    useEffect(() => {
+        const load = async () => {
+            try {
+                const locale = await (window as any).nevealdj?.getLocale?.();
+                if (locale?.strings && typeof locale.strings === "object") {
+                    setStrings({ ...DEFAULT_STRINGS, ...locale.strings });
+                }
+                if (locale?.language) {
+                    setLanguage(String(locale.language));
+                }
+            } catch (error) {
+                // fallback to defaults
+                console.warn("[i18n] Failed to load locale", error);
+            }
+        };
+        load();
+    }, []);
+
+    const value = useMemo(
+        () => ({
+            strings,
+            language,
+            t: (key: string, fallback?: string) => strings[key] || fallback || key,
+        }),
+        [strings, language],
+    );
+
+    return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+};
+
+export const useI18n = () => useContext(I18nContext);

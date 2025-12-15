@@ -6,6 +6,7 @@ import {
     dispatchAppError,
     dispatchFileSelection,
 } from "../utils/appEvents";
+import { useI18n } from "../i18n";
 
 type HotCueMetadata = {
     positionSeconds: number;
@@ -177,6 +178,7 @@ const MiniWave = ({ bins }: { bins?: MiniWaveBin[] }) => {
 };
 
 function Browser() {
+    const { t } = useI18n();
     const [rootNode, setRootNode] = useState<DirectoryNode | null>(null);
     const [selectedPath, setSelectedPath] = useState<string | null>(null);
     const [selectedFiles, setSelectedFiles] = useState<BrowserFile[]>([]);
@@ -213,13 +215,13 @@ function Browser() {
                 setSelectedFilePath(null);
                 dispatchFileSelection(null);
             } catch (err) {
-                const message = (err as Error).message || "No se pudo cargar el directorio raíz";
+                const message = (err as Error).message || t("errors.loadRoot");
                 dispatchAppError(message, "Browser");
             }
         };
 
         loadRoot();
-    }, []);
+    }, [t]);
 
     useEffect(() => {
         const api = (window as any).nevealdj;
@@ -404,7 +406,7 @@ function Browser() {
                       }))
                     : prev,
             );
-            const message = (err as Error).message || "No se pudo leer la carpeta seleccionada";
+            const message = (err as Error).message || t("errors.readFolder");
             dispatchAppError(message, "Browser");
         }
     };
@@ -437,7 +439,7 @@ function Browser() {
                     <MiniWave bins={bins} />
                 </td>
                 <td className="py-2 px-3">{file.title || file.name.replace(/\.[^.]+$/, "")}</td>
-                <td className="py-2 px-3 text-gray-300">{file.artist?.trim() || "Desconocido"}</td>
+                <td className="py-2 px-3 text-gray-300">{file.artist?.trim() || t("browser.unknownArtist")}</td>
                 <td className="py-2 px-3">{formatBpm(file.bpm)}</td>
                 <td className="py-2 px-3">{formatDuration(file.durationSeconds)}</td>
             </tr>
@@ -469,24 +471,28 @@ function Browser() {
         <>
             <div className="flex flex-1 min-h-0 gap-px overflow-hidden">
                 <div className="module-1 w-[320px] h-full overflow-y-scroll">
-                    {rootNode ? renderNode(rootNode) : <div className="p-3 text-sm text-gray-400">Cargando árbol...</div>}
+                    {rootNode ? (
+                        renderNode(rootNode)
+                    ) : (
+                        <div className="p-3 text-sm text-gray-400">{t("browser.loadingTree")}</div>
+                    )}
                 </div>
                 <div className="module-1 flex-1 h-full text-sm overflow-auto">
                     <table className="w-full text-left text-sm">
                         <thead className="text-gray-400">
                             <tr>
-                                <th className="py-1 px-3 w-32">Wave</th>
-                                <th className="py-1 px-3">Title</th>
-                                <th className="py-1 px-3">Artist</th>
-                                <th className="py-1 px-3">BPM</th>
-                                <th className="py-1 px-3">Time</th>
+                                <th className="py-1 px-3 w-32">{t("browser.wave")}</th>
+                                <th className="py-1 px-3">{t("browser.title")}</th>
+                                <th className="py-1 px-3">{t("browser.artist")}</th>
+                                <th className="py-1 px-3">{t("browser.bpm")}</th>
+                                <th className="py-1 px-3">{t("browser.time")}</th>
                             </tr>
                         </thead>
                         <tbody>
                             {selectedFiles.length === 0 ? (
                                 <tr>
                                     <td colSpan={5} className="py-2 px-3 text-gray-500 text-sm">
-                                        No hay archivos .mp3 o .wav en esta carpeta.
+                                        {t("browser.noFiles")}
                                     </td>
                                 </tr>
                             ) : (
@@ -512,10 +518,12 @@ function Browser() {
                     </div>
                 ) : selectedPath ? (
                     <div>
-                        <p className="text-gray-300 break-all">Browser: {selectedPath}</p>
+                        <p className="text-gray-300 break-all">
+                            {t("browser.statusPrefix")} {selectedPath}
+                        </p>
                     </div>
                 ) : (
-                    <p className="text-gray-400">Selecciona una carpeta del árbol.</p>
+                    <p className="text-gray-400">{t("browser.selectFolder")}</p>
                 )}
             </div>
         </>

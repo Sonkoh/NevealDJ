@@ -4,7 +4,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const { DjEngine, init, getTrackMetadata, updateTrackMetadata } = require("../sound_engine");
-const { loadConfig } = require("./config");
+const { loadConfig, loadLocale } = require("./config");
 
 init();
 
@@ -290,6 +290,12 @@ module.exports = () => {
 
     ipcMain.handle("config:get", () => {
         return loadConfig();
+    });
+
+    ipcMain.handle("config:get-locale", () => {
+        const config = loadConfig();
+        const strings = loadLocale(config.language);
+        return { language: config.language, strings };
     });
 
     // loadTestDeck();
