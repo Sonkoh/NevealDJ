@@ -64,7 +64,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
     const faderTop = `${(1 - safeVolume) * 100}%`;
 
     return (
-        <div className="flex flex-col items-center px-2 py-2 w-20 min-h-0 select-none">
+        <div className="flex flex-col items-center px-px py-2 w-16 min-h-0 select-none">
             <button
                 type="button"
                 className={`border-0 module py-1 w-full text-[.7em] font-bold rounded-xs text-gray-200 mb-2 ${
