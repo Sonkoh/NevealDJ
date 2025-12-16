@@ -9,6 +9,7 @@ import TopBar from './components/TopBar.tsx';
 import Deck from './components/Deck.tsx';
 import { I18nProvider, useI18n } from './i18n';
 import Mixer from './components/Mixer.tsx';
+import SoundWave from './components/SoundWave.tsx';
 
 const searchParams = new URLSearchParams(window.location.search);
 const view = searchParams.get('view');
@@ -19,17 +20,17 @@ const deckId = deckIdParam ?? 1;
 
 const App = () => {
   const { t } = useI18n();
-  const [visible, setVisible] = useState(2);
-
+  const [visible, setVisible] = useState(0);
+  const decks = Array.from({ length: visible }, (_, i) => i + 1);
   const oddDecks = useMemo(
-    () => Array.from({ length: visible }, (_, i) => i + 1).filter((n) => n % 2 === 1),
+    () => decks.filter((n) => n % 2 === 1),
     [visible],
   );
   const evenDecks = useMemo(
-    () => Array.from({ length: visible }, (_, i) => i + 1).filter((n) => n % 2 === 0),
+    () => decks.filter((n) => n % 2 === 0),
     [visible],
   );
-  
+
   useEffect(() => {
     (async () => {
       try {
@@ -56,6 +57,9 @@ const App = () => {
     <>
       <TopBar />
       <main className="h-full flex flex-col min-h-0">
+        {decks.map((id) => (
+          <SoundWave key={id} />
+        ))}
         <main className="grid grid-cols-[1fr_auto_1fr]">
           <main>
             {oddDecks.map((id) => (

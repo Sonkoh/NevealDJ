@@ -35,6 +35,7 @@ pub struct DeckState {
     pub volume: f64,
     pub pitch_percent: f64,
     pub is_playing: bool,
+    pub position_seconds: f64,
     pub loaded_track: Option<String>,
 }
 
@@ -45,6 +46,7 @@ impl From<&Deck> for DeckState {
             volume: deck.volume() as f64,
             pitch_percent: deck.pitch_percent() as f64,
             is_playing: deck.is_playing(),
+            position_seconds: deck.position_seconds() as f64,
             loaded_track: deck.loaded_track().cloned(),
         }
     }

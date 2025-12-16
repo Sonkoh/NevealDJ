@@ -20,6 +20,7 @@ export interface DeckState {
   volume: number
   pitchPercent: number
   isPlaying: boolean
+  positionSeconds: number
   loadedTrack?: string
 }
 

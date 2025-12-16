@@ -27,6 +27,8 @@ type DeckState = {
     pitchPercent: number;
     pitch_percent?: number;
     isPlaying: boolean;
+    positionSeconds?: number;
+    position_seconds?: number;
     loadedTrack?: string | null;
 };
 
@@ -331,6 +333,22 @@ function Deck({ id, disableExpand = false }: DeckProps) {
         return sliderToPitch(pitch);
     };
 
+    const getDeckPositionSeconds = (state?: DeckState | null) => {
+        if (!state || typeof state !== "object") {
+            return null;
+        }
+        const raw =
+            (state as any).positionSeconds ??
+            (state as any).position_seconds ??
+            null;
+        if (typeof raw !== "number" || !Number.isFinite(raw)) {
+            return null;
+        }
+        return Math.max(0, raw);
+    };
+
+    const deckPositionSeconds = getDeckPositionSeconds(deckData);
+
     const handleExpand = (event: MouseEvent<HTMLButtonElement>) => {
         if (disableExpand) {
             return;
@@ -394,9 +412,15 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     }, [deckData, isPitchDragging]);
 
     useEffect(() => {
-        setPlaybackPosition(0);
+        if (!deckData?.loadedTrack) {
+            setPlaybackPosition(0);
+            lastProgressTimestampRef.current = null;
+            return;
+        }
+        const nextPosition = deckPositionSeconds ?? 0;
+        setPlaybackPosition(nextPosition);
         lastProgressTimestampRef.current = null;
-    }, [deckData?.loadedTrack]);
+    }, [deckData?.loadedTrack, deckPositionSeconds]);
 
     useEffect(() => {
         const handleResize = () => updateTitleOverflow();
@@ -578,14 +602,47 @@ function Deck({ id, disableExpand = false }: DeckProps) {
         return fixed.endsWith(".00") ? value.toFixed(0) : fixed;
     };
 
+    const formatChrono = (seconds?: number | null): { main: string; decimals: string | null } => {
+        if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
+            return { main: "--:--", decimals: null };
+        }
+        const totalSeconds = Math.max(0, seconds);
+        const wholeSeconds = Math.floor(totalSeconds);
+        const mins = Math.floor(wholeSeconds / 60)
+            .toString()
+            .padStart(2, "0");
+        const secs = (wholeSeconds % 60).toString().padStart(2, "0");
+        const hundredths = Math.floor((totalSeconds - wholeSeconds) * 100)
+            .toString()
+            .padStart(2, "0");
+        return {
+            main: `${mins}:${secs}`,
+            decimals: `.${hundredths}`,
+        };
+    };
+
     const durationLabel = formatDuration(trackDuration);
     const bpmLabel = formatBpm(trackBpm);
     const currentPitchPercent = getDeckPitchPercent();
     const adjustedBpm = calculateAdjustedBpm(trackBpm, currentPitchPercent);
     const platterBpmParts = formatPlatterBpmParts(adjustedBpm);
+    const safePlaybackPosition = Number.isFinite(playbackPosition)
+        ? Math.max(0, playbackPosition)
+        : 0;
+    const clampedPlaybackPosition =
+        typeof trackDuration === "number" && trackDuration > 0
+            ? clampValue(safePlaybackPosition, 0, trackDuration)
+            : safePlaybackPosition;
+    const remainingSeconds =
+        typeof trackDuration === "number" && trackDuration > 0
+            ? Math.max(trackDuration - clampedPlaybackPosition, 0)
+            : null;
+    const remainingPrefix = remainingSeconds !== null ? "-" : "";
+    const elapsedDisplay = formatChrono(clampedPlaybackPosition);
+    const remainingDisplay = formatChrono(remainingSeconds);
 
     useEffect(() => {
-        if (!deckData?.isPlaying || typeof trackDuration !== "number" || trackDuration <= 0) {
+        if (!deckData?.isPlaying) {
             lastProgressTimestampRef.current = null;
             return;
         }
@@ -601,7 +658,10 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                 : 1;
             setPlaybackPosition((prev) => {
                 const advanced = prev + deltaSeconds * multiplier;
-                return Math.min(trackDuration, advanced);
+                if (typeof trackDuration === "number" && trackDuration > 0) {
+                    return Math.min(trackDuration, advanced);
+                }
+                return Math.max(0, advanced);
             });
             frame = window.requestAnimationFrame(step);
         };
@@ -615,7 +675,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
 
     const waveformProgress =
         typeof trackDuration === "number" && trackDuration > 0
-            ? playbackPosition / trackDuration
+            ? clampedPlaybackPosition / trackDuration
             : 0;
 
     return (
@@ -659,10 +719,27 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                                     )}
                                 </h1>
                             </div>
-                            <p className="text-[.9em] font-boblackld text-orange-200">
-                                {durationLabel} {bpmLabel}
-                                <span className="text-[.8em]"> {t("deck.bpmLabel")}</span>
-                            </p>
+                            <div className="flex justify-between">
+                                <p className="text-[.9em] font-boblackld text-orange-200">
+                                    {durationLabel} {bpmLabel}
+                                    <span className="text-[.8em]"> {t("deck.bpmLabel")}</span>
+                                </p>
+                                <p>
+                                    <span className="text-gray-400">
+                                        {remainingPrefix}
+                                        {remainingDisplay.main}
+                                        {remainingDisplay.decimals && (
+                                            <span className="text-[.8em]">{remainingDisplay.decimals}</span>
+                                        )}
+                                    </span>{" "}
+                                    <span className="text-gray-500">
+                                        {elapsedDisplay.main}
+                                        {elapsedDisplay.decimals && (
+                                            <span className="text-[.8em]">{elapsedDisplay.decimals}</span>
+                                        )}
+                                    </span>
+                                </p>
+                            </div>
                         </div>
                     </div>
                     {deckData?.loadedTrack ? (
