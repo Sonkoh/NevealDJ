@@ -91,7 +91,13 @@ case "$TARGET" in
     ARCH="$(uname -m)"
     ;;
 esac
+
+# Ensure electron is available in the staged app node_modules for packaging
+if [ ! -d "$STAGE_DIR/node_modules/electron" ]; then
+  echo "Installing electron in staged app (for packaging)..."
+  npm install --no-save electron@39.2.6
+fi
+
 npx --yes @electron/packager . NevealDJ --out="$DIST_DIR" --overwrite --electron-version=39.2.6 --platform="$PLATFORM" --arch="$ARCH"
 
 echo "==> Done. Executable bundle(s) in dist/"
-

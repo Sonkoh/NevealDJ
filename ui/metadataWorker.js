@@ -1,5 +1,15 @@
 const { parentPort } = require("node:worker_threads");
-const { getTrackMetadata } = require("../sound_engine");
+const path = require("node:path");
+const fs = require("node:fs");
+
+const resolveEngineModule = () => {
+    const packaged = path.join(__dirname, "sound_engine", "index.js");
+    const dev = path.join(__dirname, "..", "sound_engine", "index.js");
+    if (fs.existsSync(packaged)) return packaged;
+    return dev;
+};
+
+const { getTrackMetadata } = require(resolveEngineModule());
 
 parentPort.on("message", (msg) => {
     const { id, filePath } = msg || {};

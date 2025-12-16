@@ -3,8 +3,17 @@ const { Worker } = require("node:worker_threads");
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
-const { DjEngine, init, getTrackMetadata, updateTrackMetadata } = require("../sound_engine");
 const { loadConfig, loadLocale } = require("./config");
+
+const resolveEngineModule = () => {
+    const packaged = path.join(__dirname, "sound_engine", "index.js");
+    const dev = path.join(__dirname, "..", "sound_engine", "index.js");
+    if (fs.existsSync(packaged)) return packaged;
+    return dev;
+};
+
+const engineModulePath = resolveEngineModule();
+const { DjEngine, init, getTrackMetadata, updateTrackMetadata } = require(engineModulePath);
 
 init();
 
