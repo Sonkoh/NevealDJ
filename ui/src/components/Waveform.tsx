@@ -128,8 +128,7 @@ function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
             }}
         >
             {binCount === 0 ? (
-                <div className="flex h-full items-center justify-center text-[.7em] text-gray-500 m-auto">
-                    Analizando waveform...
+                <div className="flex h-full w-full module-1">
                 </div>
             ) : (
                 <>
