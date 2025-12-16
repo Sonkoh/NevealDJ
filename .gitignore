@@ -1,1 +1,9 @@
 dist
+
+npm-debug.log*
+
+**/node_modules
+**/target
+**.node
+
+.env
