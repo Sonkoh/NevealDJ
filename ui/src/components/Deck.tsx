@@ -307,11 +307,12 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             return Number(baseBpm);
         }
         const adjusted = baseBpm * (1 + percent / 100);
-        return Number.isFinite(adjusted) && adjusted > 0 ? adjusted : null;
+        if (!Number.isFinite(adjusted)) return null;
+        return adjusted > 0 ? adjusted : 0;
     };
 
     const formatPlatterBpmParts = (value?: number | null): { main: string; decimals: string | null } => {
-        if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
             return { main: "", decimals: null };
         }
         const formatted = value.toFixed(2);
@@ -517,7 +518,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     }, [deckId]);
 
     const applyPitchChange = (value: number) => {
-        const sliderValue = clampValue(value, -99, 100);
+        const sliderValue = clampValue(value, -100, 100);
         const targetPitch = sliderToPitch(sliderValue);
         setPitch(sliderValue);
         setDeckData((prev) => {

@@ -1,11 +1,11 @@
+use biquad::{Biquad, Coefficients, DirectForm1, ToHertz, Type as BiquadType};
 use rodio::{Decoder, OutputStreamHandle, Sink, Source};
-use biquad::{Biquad, DirectForm1, Coefficients, Type as BiquadType, ToHertz};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 // Representa una “bandeja” (Deck A, Deck B, etc.)
 pub struct Deck {
@@ -25,6 +25,7 @@ pub struct Deck {
     output_handle: OutputStreamHandle,
     eq_shared: Option<Arc<EqShared>>,
     meter_shared: Arc<MeterShared>,
+    volume_shared: Arc<VolumeShared>,
 }
 
 impl Deck {
@@ -46,6 +47,7 @@ impl Deck {
             output_handle,
             eq_shared: None,
             meter_shared: Arc::new(MeterShared::new()),
+            volume_shared: Arc::new(VolumeShared::new(1.0)),
         }
     }
 
@@ -86,7 +88,10 @@ impl Deck {
     }
 
     pub fn position_seconds(&self) -> f32 {
-        if let (true, Some(started_at)) = (self.is_playing && !self.pitch_muted, self.playback_started_at) {
+        if let (true, Some(started_at)) = (
+            self.is_playing && !self.pitch_muted,
+            self.playback_started_at,
+        ) {
             let elapsed = started_at.elapsed().as_secs_f32();
             return self.position_seconds + elapsed * self.current_speed();
         }
@@ -99,7 +104,8 @@ impl Deck {
             .map_err(|err| err.to_string())?
             .convert_samples::<f32>();
         let filtered = self.apply_eq_chain(source);
-        let sink = Sink::try_new(&self.output_handle).map_err(|err| format!("Audio sink error: {}", err))?;
+        let sink = Sink::try_new(&self.output_handle)
+            .map_err(|err| format!("Audio sink error: {}", err))?;
 
         sink.append(filtered);
         sink.pause();
@@ -183,6 +189,7 @@ impl Deck {
     pub fn set_volume(&mut self, volume: f32) {
         let clamped = volume.clamp(0.0, 1.0);
         self.volume = clamped;
+        self.update_shared_volume();
         if let Some(sink) = self.sink.as_ref() {
             if !self.pitch_muted {
                 sink.set_volume(clamped);
@@ -192,25 +199,29 @@ impl Deck {
 
     pub fn set_pitch_percent(&mut self, percent: f32) {
         self.sync_position_with_clock();
-        let clamped = percent.clamp(-100.0, 100.0);
+        let clamped = percent.clamp(-99.99, 100.0);
         self.pitch_percent = clamped;
         if let Some(sink) = self.sink.as_ref() {
             if clamped <= Self::PITCH_STOP_THRESHOLD {
-                if !self.pitch_muted {
-                    self.pitch_muted = true;
-                }
+                self.pitch_muted = true;
                 sink.pause();
                 sink.set_speed(Self::MIN_PLAYBACK_SPEED);
                 sink.set_volume(0.0);
+                self.update_shared_volume();
                 self.playback_started_at = None;
             } else {
-                self.pitch_muted = false;
                 sink.set_speed(Self::pitch_to_speed(clamped));
-                sink.set_volume(self.volume);
+                self.update_shared_volume();
                 if self.is_playing {
                     sink.play();
                     self.playback_started_at = Some(Instant::now());
                 }
+                if self.pitch_muted {
+                    println!("Leaving from pitch muted state");
+                }
+                self.pitch_muted = false;
+                sink.set_volume(self.volume);
+
             }
         }
     }
@@ -228,7 +239,10 @@ impl Deck {
     }
 
     fn sync_position_with_clock(&mut self) {
-        if let (true, Some(started_at)) = (self.is_playing && !self.pitch_muted, self.playback_started_at.take()) {
+        if let (true, Some(started_at)) = (
+            self.is_playing && !self.pitch_muted,
+            self.playback_started_at.take(),
+        ) {
             let elapsed = started_at.elapsed().as_secs_f32();
             self.position_seconds += elapsed * self.current_speed();
             self.playback_started_at = Some(Instant::now());
@@ -256,10 +270,12 @@ impl Deck {
             self.pitch_muted = true;
             sink.append(filtered.speed(Self::MIN_PLAYBACK_SPEED));
             sink.set_volume(0.0);
+            self.update_shared_volume();
         } else {
             self.pitch_muted = false;
             sink.append(filtered.speed(Self::pitch_to_speed(self.pitch_percent)));
             sink.set_volume(self.volume);
+            self.update_shared_volume();
         }
 
         if self.is_playing && !self.pitch_muted {
@@ -282,8 +298,9 @@ impl Deck {
 }
 
 impl Deck {
-    const PITCH_STOP_THRESHOLD: f32 = -99.0;
-    const MIN_PLAYBACK_SPEED: f32 = 0.0001;
+    const PITCH_STOP_THRESHOLD: f32 = -99.99;
+    // Mantener el resampler lejos de 0 Hz para evitar pánicos en rodio
+    const MIN_PLAYBACK_SPEED: f32 = 0.01;
 
     fn design_low_shelf(sample_rate: f32, gain_db: f32) -> Coefficients<f32> {
         Coefficients::<f32>::from_params(
@@ -293,8 +310,13 @@ impl Deck {
             0.707,
         )
         .unwrap_or_else(|_| {
-            Coefficients::<f32>::from_params(BiquadType::LowPass, sample_rate.hz(), 200.0.hz(), 0.707)
-                .unwrap()
+            Coefficients::<f32>::from_params(
+                BiquadType::LowPass,
+                sample_rate.hz(),
+                200.0.hz(),
+                0.707,
+            )
+            .unwrap()
         })
     }
 
@@ -306,7 +328,13 @@ impl Deck {
             0.7,
         )
         .unwrap_or_else(|_| {
-            Coefficients::<f32>::from_params(BiquadType::BandPass, sample_rate.hz(), 1000.0.hz(), 0.7).unwrap()
+            Coefficients::<f32>::from_params(
+                BiquadType::BandPass,
+                sample_rate.hz(),
+                1000.0.hz(),
+                0.7,
+            )
+            .unwrap()
         })
     }
 
@@ -318,8 +346,13 @@ impl Deck {
             0.707,
         )
         .unwrap_or_else(|_| {
-            Coefficients::<f32>::from_params(BiquadType::HighPass, sample_rate.hz(), 8000.0.hz(), 0.707)
-                .unwrap()
+            Coefficients::<f32>::from_params(
+                BiquadType::HighPass,
+                sample_rate.hz(),
+                8000.0.hz(),
+                0.707,
+            )
+            .unwrap()
         })
     }
 
@@ -345,7 +378,7 @@ impl Deck {
 
         let coeffs = shared.snapshot();
         let eq = EqSource::new(source, coeffs, shared);
-        MeterSource::new(eq, self.meter_shared.clone())
+        MeterSource::new(eq, self.meter_shared.clone(), self.volume_shared.clone())
     }
 
     pub fn set_eq(&mut self, low_db: f32, mid_db: f32, high_db: f32) {
@@ -355,6 +388,11 @@ impl Deck {
         if let Some(shared) = &self.eq_shared {
             shared.update(self.eq_low_db, self.eq_mid_db, self.eq_high_db);
         }
+    }
+
+    fn update_shared_volume(&self) {
+        let gain = if self.pitch_muted { 0.0 } else { self.volume };
+        self.volume_shared.store(gain);
     }
 }
 
@@ -409,7 +447,8 @@ impl EqShared {
     }
 
     fn update_sample_rate(&self, sample_rate: u32) {
-        self.sample_rate.store(sample_rate.max(1), Ordering::Relaxed);
+        self.sample_rate
+            .store(sample_rate.max(1), Ordering::Relaxed);
     }
 
     fn update(&self, low_db: f32, mid_db: f32, high_db: f32) {
@@ -471,12 +510,33 @@ impl MeterShared {
     }
 }
 
+struct VolumeShared {
+    bits: AtomicU32,
+}
+
+impl VolumeShared {
+    fn new(initial: f32) -> Self {
+        Self {
+            bits: AtomicU32::new(initial.to_bits()),
+        }
+    }
+
+    fn store(&self, value: f32) {
+        self.bits.store(value.to_bits(), Ordering::Relaxed);
+    }
+
+    fn load(&self) -> f32 {
+        f32::from_bits(self.bits.load(Ordering::Relaxed))
+    }
+}
+
 struct MeterSource<S>
 where
     S: Source<Item = f32>,
 {
     inner: S,
     shared: Arc<MeterShared>,
+    volume: Arc<VolumeShared>,
     sum_sq: f64,
     count: u32,
     peak: f32,
@@ -486,10 +546,11 @@ impl<S> MeterSource<S>
 where
     S: Source<Item = f32>,
 {
-    fn new(inner: S, shared: Arc<MeterShared>) -> Self {
+    fn new(inner: S, shared: Arc<MeterShared>, volume: Arc<VolumeShared>) -> Self {
         Self {
             inner,
             shared,
+            volume,
             sum_sq: 0.0,
             count: 0,
             peak: 0.0,
@@ -518,7 +579,7 @@ where
 
     fn next(&mut self) -> Option<Self::Item> {
         self.inner.next().map(|sample| {
-            let v = sample;
+            let v = sample * self.volume.load();
             let abs = v.abs().min(1.0);
             if abs > self.peak {
                 self.peak = abs;

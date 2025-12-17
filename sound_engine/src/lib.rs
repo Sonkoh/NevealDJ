@@ -206,7 +206,7 @@ impl DjEngine {
             return Err(Error::from_reason("Pitch value must be finite".to_string()));
         }
         let deck = self.deck_mut(deck_id)?;
-        let clamped = pitch_percent.clamp(-99.0, 100.0) as f32;
+        let clamped = pitch_percent.clamp(-100.0, 100.0) as f32;
         deck.set_pitch_percent(clamped);
         Ok(DeckState::from(&*deck))
     }
