@@ -258,6 +258,22 @@ module.exports = () => {
         return deckState;
     });
 
+    ipcMain.handle("engine:set-deck-eq", (_, payload) => {
+        const id = Number(payload?.deckId);
+        const low = Number(payload?.lowDb);
+        const mid = Number(payload?.midDb);
+        const high = Number(payload?.highDb);
+        if (!id || id < 1 || id > 6) {
+            throw new Error("Invalid deck id");
+        }
+        if (![low, mid, high].every((v) => Number.isFinite(v))) {
+            throw new Error("Invalid EQ values");
+        }
+        const deckState = engine.setDeckEq(id, low, mid, high);
+        broadcastEngineState();
+        return deckState;
+    });
+
     ipcMain.handle("browser:list-directories", async (_, targetPath) => {
         try {
             return await listDirectories(targetPath);

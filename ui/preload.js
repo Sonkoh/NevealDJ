@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
   setDeckPitch: (deckId, pitchPercent) => ipcRenderer.invoke('engine:set-deck-pitch', { deckId, pitchPercent }),
   setDeckPosition: (deckId, positionSeconds) =>
     ipcRenderer.invoke('engine:set-deck-position', { deckId, positionSeconds }),
+  setDeckEq: (deckId, lowDb, midDb, highDb) =>
+    ipcRenderer.invoke('engine:set-deck-eq', { deckId, lowDb, midDb, highDb }),
   clearDeck: (deckId) => ipcRenderer.invoke('engine:clear-deck', deckId),
   listDirectories: (targetPath) => ipcRenderer.invoke('browser:list-directories', targetPath),
   getTrackMetadata: (filePath) => ipcRenderer.invoke('metadata:get-track', filePath),

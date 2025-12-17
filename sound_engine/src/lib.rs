@@ -34,6 +34,9 @@ pub struct DeckState {
     pub id: u8,
     pub volume: f64,
     pub pitch_percent: f64,
+    pub eq_low_db: f64,
+    pub eq_mid_db: f64,
+    pub eq_high_db: f64,
     pub is_playing: bool,
     pub position_seconds: f64,
     pub loaded_track: Option<String>,
@@ -45,6 +48,9 @@ impl From<&Deck> for DeckState {
             id: deck.id(),
             volume: deck.volume() as f64,
             pitch_percent: deck.pitch_percent() as f64,
+            eq_low_db: deck.eq_low_db() as f64,
+            eq_mid_db: deck.eq_mid_db() as f64,
+            eq_high_db: deck.eq_high_db() as f64,
             is_playing: deck.is_playing(),
             position_seconds: deck.position_seconds() as f64,
             loaded_track: deck.loaded_track().cloned(),
@@ -197,6 +203,16 @@ impl DjEngine {
         let deck = self.deck_mut(deck_id)?;
         let clamped = pitch_percent.clamp(-99.0, 100.0) as f32;
         deck.set_pitch_percent(clamped);
+        Ok(DeckState::from(&*deck))
+    }
+
+    #[napi]
+    pub fn set_deck_eq(&mut self, deck_id: u8, low_db: f64, mid_db: f64, high_db: f64) -> Result<DeckState> {
+        if !low_db.is_finite() || !mid_db.is_finite() || !high_db.is_finite() {
+            return Err(Error::from_reason("EQ values must be finite".to_string()));
+        }
+        let deck = self.deck_mut(deck_id)?;
+        deck.set_eq(low_db as f32, mid_db as f32, high_db as f32);
         Ok(DeckState::from(&*deck))
     }
 

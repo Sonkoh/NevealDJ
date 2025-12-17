@@ -1,4 +1,5 @@
 use rodio::{Decoder, OutputStreamHandle, Sink, Source};
+use biquad::{Biquad, DirectForm2Transposed, Coefficients, Type as BiquadType, ToHertz};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,9 @@ pub struct Deck {
     volume: f32,
     pitch_percent: f32,
     pitch_muted: bool,
+    eq_low_db: f32,
+    eq_mid_db: f32,
+    eq_high_db: f32,
     is_playing: bool,
     position_seconds: f32,
     playback_started_at: Option<Instant>,
@@ -26,6 +30,9 @@ impl Deck {
             volume: 1.0,
             pitch_percent: 0.0,
             pitch_muted: false,
+            eq_low_db: 0.0,
+            eq_mid_db: 0.0,
+            eq_high_db: 0.0,
             is_playing: false,
             position_seconds: 0.0,
             playback_started_at: None,
@@ -48,6 +55,18 @@ impl Deck {
         self.pitch_percent
     }
 
+    pub fn eq_low_db(&self) -> f32 {
+        self.eq_low_db
+    }
+
+    pub fn eq_mid_db(&self) -> f32 {
+        self.eq_mid_db
+    }
+
+    pub fn eq_high_db(&self) -> f32 {
+        self.eq_high_db
+    }
+
     pub fn is_playing(&self) -> bool {
         self.is_playing
     }
@@ -66,11 +85,13 @@ impl Deck {
 
     pub fn load_track(&mut self, track_path: &Path) -> Result<(), String> {
         let file = File::open(track_path).map_err(|err| err.to_string())?;
-        let source = Decoder::new(BufReader::new(file)).map_err(|err| err.to_string())?;
-        let sink = Sink::try_new(&self.output_handle)
-            .map_err(|err| format!("Audio sink error: {}", err))?;
+        let source = Decoder::new(BufReader::new(file))
+            .map_err(|err| err.to_string())?
+            .convert_samples::<f32>();
+        let filtered = self.apply_eq_chain(source);
+        let sink = Sink::try_new(&self.output_handle).map_err(|err| format!("Audio sink error: {}", err))?;
 
-        sink.append(source);
+        sink.append(filtered);
         sink.pause();
         sink.set_speed(Self::pitch_to_speed(self.pitch_percent));
         self.apply_volume_to_sink(&sink);
@@ -212,19 +233,22 @@ impl Deck {
         }
 
         let file = File::open(track_path).map_err(|err| err.to_string())?;
-        let source = Decoder::new(BufReader::new(file)).map_err(|err| err.to_string())?;
+        let source = Decoder::new(BufReader::new(file))
+            .map_err(|err| err.to_string())?
+            .convert_samples::<f32>();
         let skipped = source.skip_duration(Duration::from_secs_f32(seconds.max(0.0)));
 
+        let filtered = self.apply_eq_chain(skipped);
         let sink = Sink::try_new(&self.output_handle)
             .map_err(|err| format!("Audio sink error: {}", err))?;
 
         if self.pitch_percent <= Self::PITCH_STOP_THRESHOLD {
             self.pitch_muted = true;
-            sink.append(skipped.speed(Self::MIN_PLAYBACK_SPEED));
+            sink.append(filtered.speed(Self::MIN_PLAYBACK_SPEED));
             sink.set_volume(0.0);
         } else {
             self.pitch_muted = false;
-            sink.append(skipped.speed(Self::pitch_to_speed(self.pitch_percent)));
+            sink.append(filtered.speed(Self::pitch_to_speed(self.pitch_percent)));
             sink.set_volume(self.volume);
         }
 
@@ -250,4 +274,127 @@ impl Deck {
 impl Deck {
     const PITCH_STOP_THRESHOLD: f32 = -99.0;
     const MIN_PLAYBACK_SPEED: f32 = 0.0001;
+
+    fn design_low_shelf(sample_rate: f32, gain_db: f32) -> Coefficients<f32> {
+        Coefficients::<f32>::from_params(
+            BiquadType::LowShelf(gain_db),
+            sample_rate.hz(),
+            200.0.hz(),
+            0.707,
+        )
+        .unwrap_or_else(|_| {
+            Coefficients::<f32>::from_params(BiquadType::LowPass, sample_rate.hz(), 200.0.hz(), 0.707)
+                .unwrap()
+        })
+    }
+
+    fn design_mid_peak(sample_rate: f32, gain_db: f32) -> Coefficients<f32> {
+        Coefficients::<f32>::from_params(
+            BiquadType::PeakingEQ(gain_db),
+            sample_rate.hz(),
+            1000.0.hz(),
+            0.7,
+        )
+        .unwrap_or_else(|_| {
+            Coefficients::<f32>::from_params(BiquadType::BandPass, sample_rate.hz(), 1000.0.hz(), 0.7).unwrap()
+        })
+    }
+
+    fn design_high_shelf(sample_rate: f32, gain_db: f32) -> Coefficients<f32> {
+        Coefficients::<f32>::from_params(
+            BiquadType::HighShelf(gain_db),
+            sample_rate.hz(),
+            8000.0.hz(),
+            0.707,
+        )
+        .unwrap_or_else(|_| {
+            Coefficients::<f32>::from_params(BiquadType::HighPass, sample_rate.hz(), 8000.0.hz(), 0.707)
+                .unwrap()
+        })
+    }
+
+    fn apply_eq_chain<S>(&self, source: S) -> EqSource<S>
+    where
+        S: Source<Item = f32> + Send + 'static,
+    {
+        let sample_rate = source.sample_rate() as f32;
+        let low = Self::design_low_shelf(sample_rate, self.eq_low_db);
+        let mid = Self::design_mid_peak(sample_rate, self.eq_mid_db);
+        let high = Self::design_high_shelf(sample_rate, self.eq_high_db);
+
+        EqSource::new(source, low, mid, high)
+    }
+
+    pub fn set_eq(&mut self, low_db: f32, mid_db: f32, high_db: f32) {
+        self.eq_low_db = low_db.clamp(-15.0, 15.0);
+        self.eq_mid_db = mid_db.clamp(-15.0, 15.0);
+        self.eq_high_db = high_db.clamp(-15.0, 15.0);
+
+        // If playing, rebuild to apply new filters
+        if let Some(path) = self.track_path.clone() {
+            let pos = self.position_seconds();
+            let _ = self.rebuild_sink_at_position(&path, pos);
+        }
+    }
+}
+
+// Wrapper to apply three biquad filters while preserving Source semantics
+struct EqSource<S>
+where
+    S: Source<Item = f32>,
+{
+    inner: S,
+    low: DirectForm2Transposed<f32>,
+    mid: DirectForm2Transposed<f32>,
+    high: DirectForm2Transposed<f32>,
+}
+
+impl<S> EqSource<S>
+where
+    S: Source<Item = f32>,
+{
+    fn new(inner: S, low: Coefficients<f32>, mid: Coefficients<f32>, high: Coefficients<f32>) -> Self {
+        Self {
+            inner,
+            low: DirectForm2Transposed::<f32>::new(low),
+            mid: DirectForm2Transposed::<f32>::new(mid),
+            high: DirectForm2Transposed::<f32>::new(high),
+        }
+    }
+}
+
+impl<S> Iterator for EqSource<S>
+where
+    S: Source<Item = f32>,
+{
+    type Item = f32;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.next().map(|sample| {
+            let l = self.low.run(sample);
+            let m = self.mid.run(l);
+            self.high.run(m)
+        })
+    }
+}
+
+impl<S> Source for EqSource<S>
+where
+    S: Source<Item = f32>,
+{
+    fn current_frame_len(&self) -> Option<usize> {
+        self.inner.current_frame_len()
+    }
+
+    fn channels(&self) -> u16 {
+        self.inner.channels()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.inner.total_duration()
+    }
 }

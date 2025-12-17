@@ -11,6 +11,7 @@ export declare class DjEngine {
   toggleDeckPlayback(deckId: number): DeckState
   setDeckVolume(deckId: number, volume: number): DeckState
   setDeckPitch(deckId: number, pitchPercent: number): DeckState
+  setDeckEq(deckId: number, lowDb: number, midDb: number, highDb: number): DeckState
   setDeckPosition(deckId: number, positionSeconds: number): DeckState
   clearDeck(deckId: number): DeckState
 }
@@ -19,6 +20,9 @@ export interface DeckState {
   id: number
   volume: number
   pitchPercent: number
+  eqLowDb: number
+  eqMidDb: number
+  eqHighDb: number
   isPlaying: boolean
   positionSeconds: number
   loadedTrack?: string

@@ -18,6 +18,7 @@ type WaveformProps = {
     waveform?: WaveformData | null;
     progressRatio: number;
     onSeek?: (ratio: number) => void;
+    showPlayhead?: boolean;
 };
 
 const VIEWBOX_HEIGHT = 100;
@@ -28,7 +29,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 const binAmp = (bin: WaveformBin) => Math.max(Math.abs(bin.min), Math.abs(bin.max), bin.rms);
 
-function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
+function Waveform({ waveform, progressRatio, onSeek, showPlayhead = true }: WaveformProps) {
     const bins = waveform?.bins ?? [];
     const prevSmoothedRef = useRef<WaveformBin[]>([]);
     useEffect(() => {
@@ -128,8 +129,7 @@ function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
             }}
         >
             {binCount === 0 ? (
-                <div className="flex h-full w-full module-1">
-                </div>
+                <div className="flex h-full w-full module-1" />
             ) : (
                 <>
                     <div className="absolute inset-0 bg-gradient-to-b from-[#0c1a2b] via-[#0a1321] to-[#050910]" />
@@ -141,8 +141,7 @@ function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
                         aria-label="Waveform preview"
                     >
                         {(() => {
-                            const width = Math.max(binCount, 1);
-                            const binRects = (SMOOTH_WAVEFORM ? smoothedBins : bins).map((bin, idx) => {
+                            const binRects = displayBins.map((bin, idx) => {
                                 const normAmp =
                                     Math.max(binAmp(bin) - (isFinite(stats.minAmp) ? stats.minAmp : 0), 0) /
                                     ampRange;
@@ -232,10 +231,12 @@ function Waveform({ waveform, progressRatio, onSeek }: WaveformProps) {
                             );
                         })()}
                     </svg>
-                    <div
-                        className="absolute inset-y-0 w-px bg-white/80 shadow-[0_0_10px_rgba(255,255,255,0.7)]"
-                        style={{ left: pointerPosition, transform: "translateX(-1px)" }}
-                    />
+                    {showPlayhead && (
+                        <div
+                            className="absolute inset-y-0 w-px bg-white/80 shadow-[0_0_10px_rgba(255,255,255,0.7)]"
+                            style={{ left: pointerPosition, transform: "translateX(-1px)" }}
+                        />
+                    )}
                 </>
             )}
         </div>

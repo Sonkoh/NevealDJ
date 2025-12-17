@@ -1,5 +1,6 @@
 import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
+import { Knob } from "primereact/knob";
 import {
     FILE_SELECTED_EVENT,
     dispatchAppError,
@@ -11,6 +12,9 @@ type DeckState = {
     id: number;
     volume: number;
     pitchPercent: number;
+    eq_low_db?: number;
+    eq_mid_db?: number;
+    eq_high_db?: number;
     isPlaying?: boolean;
     loadedTrack?: string | null;
 };
@@ -27,6 +31,17 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 const sortDecks = (list?: DeckState[] | null) =>
     Array.isArray(list) ? [...list].sort((a, b) => a.id - b.id) : [];
+
+const toEqValue = (value?: number | null) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+    return Math.round(clamp(value, -15, 15));
+};
+
+const getDeckEq = (deck: DeckState) => ({
+    low: toEqValue((deck as any).eqLowDb),
+    mid: toEqValue((deck as any).eqMidDb),
+    high: toEqValue((deck as any).eqHighDb),
+});
 
 function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack }: MixerFaderProps) {
     const { t } = useI18n();
@@ -63,22 +78,116 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
     const safeVolume = clamp(deck.volume ?? 0, 0, 1);
     const faderTop = `${(1 - safeVolume) * 100}%`;
 
+    const initialEq = getDeckEq(deck);
+    const [eqLow, setEqLow] = useState(initialEq.low);
+    const [eqMid, setEqMid] = useState(initialEq.mid);
+    const [eqHigh, setEqHigh] = useState(initialEq.high);
+
+    const eqUpdateTimerRef = useRef<number | null>(null);
+    const scheduleEqUpdate = useCallback(
+        (low: number, mid: number, high: number) => {
+            if (eqUpdateTimerRef.current !== null) {
+                window.clearTimeout(eqUpdateTimerRef.current);
+            }
+            const api = (window as any).nevealdj;
+            eqUpdateTimerRef.current = window.setTimeout(() => {
+                eqUpdateTimerRef.current = null;
+                api?.setDeckEq?.(deck.id, low, mid, high)?.catch?.(() => { /* ignore */ });
+            }, 60);
+        },
+        [deck.id],
+    );
+
+    useEffect(() => {
+        const next = getDeckEq(deck);
+        setEqLow(next.low);
+        setEqMid(next.mid);
+        setEqHigh(next.high);
+    }, [deck]);
+
     return (
-        <div className="flex flex-col items-center px-px py-2 w-16 min-h-0 select-none">
+        <div className="flex flex-col items-center gap-0.5 px-px py-2 w-16 min-h-0 select-none">
             <button
                 type="button"
-                className={`border-0 module py-1 w-full text-[.7em] font-bold rounded-xs text-gray-200 mb-2 ${
-                    canLoad ? "cursor-pointer" : "cursor-not-allowed opacity-50 text-gray-500"
-                }`}
+                className={`border-0 module py-1 w-full text-[.7em] font-bold rounded-xs text-gray-200 mb-2 ${canLoad ? "cursor-pointer" : "cursor-not-allowed opacity-50 text-gray-500"
+                    }`}
                 onClick={() => canLoad && onLoadTrack(deck.id)}
                 disabled={!canLoad}
                 aria-disabled={!canLoad}
             >
                 {isLoadingTrack ? t("mixer.loadingTrack") : t("mixer.load")}
             </button>
-            <span className="text-xs uppercase tracking-wide text-gray-300">
-                {t("deck.label")} {deck.id}
-            </span>
+            <div className="flex">
+                <div className="flex h-full w-0.5 bg-gray-900 rounded"></div>
+                <div className="flex flex-col gap-1 ps-1 pe-1.5">
+                    <div>
+                        <Knob
+                            value={eqHigh}
+                            onChange={async (e) => {
+                                const next = clamp(e.value, -15, 15);
+                                setEqHigh(next);
+                                scheduleEqUpdate(eqLow, eqMid, next);
+                            }}
+
+                            min={-15}
+                            max={15}
+                            step={1}
+
+                            showValue={false}
+                            size={24}
+                            strokeWidth={12}
+                            valueColor="#fff"
+                            rangeColor="var(--color-gray-700)"
+                            className="cursor-grab active:cursor-grabbing"
+                        />
+                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">HIGH</p>
+                    </div>
+                    <div>
+                        <Knob
+                            value={eqMid}
+                            onChange={(e) => {
+                                const next = clamp(e.value, -15, 15);
+                                setEqMid(next);
+                                scheduleEqUpdate(eqLow, next, eqHigh);
+                            }}
+
+                            min={-15}
+                            max={15}
+                            step={1}
+
+                            showValue={false}
+                            size={24}
+                            strokeWidth={12}
+                            valueColor="#fff"
+                            rangeColor="var(--color-gray-700)"
+                            className="cursor-grab active:cursor-grabbing"
+                        />
+                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">MID</p>
+                    </div>
+                    <div>
+                        <Knob
+                            value={eqLow}
+                            onChange={(e) => {
+                                const next = clamp(e.value, -15, 15);
+                                setEqLow(next);
+                                scheduleEqUpdate(next, eqMid, eqHigh);
+                            }}
+
+                            min={-15}
+                            max={15}
+                            step={1}
+
+                            showValue={false}
+                            size={24}
+                            strokeWidth={12}
+                            valueColor="#fff"
+                            rangeColor="var(--color-gray-700)"
+                            className="cursor-grab active:cursor-grabbing"
+                        />
+                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">LOW</p>
+                    </div>
+                </div>
+            </div>
             <div
                 ref={trackRef}
                 className="relative flex-1 max-h-[50px] w-6 my-3 cursor-grab active:cursor-grabbing"
@@ -262,9 +371,8 @@ function Mixer() {
         <div className="module-1 h-full flex flex-col">
             <div className="flex-1 overflow-x-auto">
                 <div
-                    className={`flex h-full ${
-                        hasDecks ? "min-w-max" : "items-center justify-center"
-                    }`}
+                    className={`flex h-full ${hasDecks ? "min-w-max" : "items-center justify-center"
+                        }`}
                 >
                     {isLoading ? (
                         <span className="text-sm text-gray-400">{t("mixer.loading")}</span>

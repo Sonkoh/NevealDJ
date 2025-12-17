@@ -10,6 +10,8 @@ import Deck from './components/Deck.tsx';
 import { I18nProvider, useI18n } from './i18n';
 import Mixer from './components/Mixer.tsx';
 import SoundWave from './components/SoundWave.tsx';
+import 'primereact/resources/primereact.min.css'
+import 'primeicons/primeicons.css'
 
 const searchParams = new URLSearchParams(window.location.search);
 const view = searchParams.get('view');
@@ -58,7 +60,7 @@ const App = () => {
       <TopBar />
       <main className="h-full flex flex-col min-h-0">
         {decks.map((id) => (
-          <SoundWave key={id} />
+          <SoundWave key={id} deckId={id} />
         ))}
         <main className="grid grid-cols-[1fr_auto_1fr]">
           <main>
