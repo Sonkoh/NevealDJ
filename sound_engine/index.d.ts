@@ -23,6 +23,8 @@ export interface DeckState {
   eqLowDb: number
   eqMidDb: number
   eqHighDb: number
+  meterPeak: number
+  meterRms: number
   isPlaying: boolean
   positionSeconds: number
   loadedTrack?: string

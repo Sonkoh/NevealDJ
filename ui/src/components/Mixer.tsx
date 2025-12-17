@@ -15,6 +15,8 @@ type DeckState = {
     eq_low_db?: number;
     eq_mid_db?: number;
     eq_high_db?: number;
+    meterPeak?: number;
+    meterRms?: number;
     isPlaying?: boolean;
     loadedTrack?: string | null;
 };
@@ -42,6 +44,49 @@ const getDeckEq = (deck: DeckState) => ({
     mid: toEqValue((deck as any).eqMidDb),
     high: toEqValue((deck as any).eqHighDb),
 });
+
+const getLevelFromDeck = (deck: DeckState) => {
+    if (!deck.isPlaying) return 0;
+    const peak = typeof deck.meterPeak === "number" ? deck.meterPeak : null;
+    const rms = typeof deck.meterRms === "number" ? deck.meterRms : null;
+    const candidate = peak ?? rms ?? deck.volume ?? 0;
+    return clamp(candidate, 0, 1);
+};
+
+type LevelMeterProps = { level: number };
+
+const LevelMeter = ({ level }: LevelMeterProps) => {
+    const clamped = clamp(level, 0, 1);
+    const segments = 20;
+    const active = Math.round(clamped * segments);
+    const colors = [
+        "#22c55e", "#22c55e", "#22c55e", "#22c55e",
+        "#22c55e", "#16a34a", "#16a34a", "#16a34a",
+        "#84cc16", "#a3e635", "#eab308", "#eab308",
+        "#f59e0b", "#f97316", "#f97316", "#f97316",
+        "#fb923c", "#facc15", "#f97316", "#ef4444",
+        "#ef4444", "#b91c1c", "#991b1b", "#7f1d1d",
+    ];
+
+    return (
+        <div className="flex flex-col justify-end rounded-sm bg-gray-900/80 px-[2px] py-[3px] h-full transform-[rotate(180deg)]">
+            {Array.from({ length: segments }, (_, idx) => {
+                const filled = idx < active;
+                const color = colors[idx] ?? "#22c55e";
+                return (
+                    <div
+                        key={idx}
+                        className="w-[4px] h-[4px] mb-[2px] last:mb-0 rounded-[1px]"
+                        style={{
+                            backgroundColor: filled ? color : "#1f2937",
+                            opacity: filled ? 1 : 0.35,
+                        }}
+                    />
+                );
+            })}
+        </div>
+    );
+};
 
 function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack }: MixerFaderProps) {
     const { t } = useI18n();
@@ -76,6 +121,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
     };
 
     const safeVolume = clamp(deck.volume ?? 0, 0, 1);
+    const meterLevel = getLevelFromDeck(deck);
     const faderTop = `${(1 - safeVolume) * 100}%`;
 
     const initialEq = getDeckEq(deck);
@@ -118,8 +164,8 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
                 {isLoadingTrack ? t("mixer.loadingTrack") : t("mixer.load")}
             </button>
             <div className="flex">
-                <div className="flex h-full w-0.5 bg-gray-900 rounded"></div>
-                <div className="flex flex-col gap-1 ps-1 pe-1.5">
+                <LevelMeter level={meterLevel} />
+                <div className="flex flex-col gap-1 ps-1 pe-3">
                     <div>
                         <Knob
                             value={eqHigh}
@@ -364,6 +410,13 @@ function Mixer() {
     );
 
     const decksToRender = decks.slice(0, visibleDeckCount);
+    const orderedDecks = [...decksToRender].sort((a, b) => {
+        const aOdd = a.id % 2 !== 0;
+        const bOdd = b.id % 2 !== 0;
+        if (aOdd && bOdd) return b.id - a.id; // impares en descendente (3 antes que 1)
+        if (!aOdd && !bOdd) return a.id - b.id; // pares en ascendente (2 antes que 4)
+        return aOdd ? -1 : 1;
+    });
     const hasDecks = decksToRender.length > 0;
     const hasSelectedTrack = Boolean(selectedFilePath);
 
@@ -375,9 +428,9 @@ function Mixer() {
                         }`}
                 >
                     {isLoading ? (
-                        <span className="text-sm text-gray-400">{t("mixer.loading")}</span>
+                        <></>
                     ) : hasDecks ? (
-                        decksToRender.map((deck) => (
+                        orderedDecks.map((deck) => (
                             <MixerFader
                                 key={deck.id}
                                 deck={deck}

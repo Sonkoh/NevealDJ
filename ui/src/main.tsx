@@ -24,13 +24,22 @@ const App = () => {
   const { t } = useI18n();
   const [visible, setVisible] = useState(0);
   const decks = Array.from({ length: visible }, (_, i) => i + 1);
+  const orderedDecks = useMemo(() => {
+    return [...decks].sort((a, b) => {
+      const aOdd = a % 2 !== 0;
+      const bOdd = b % 2 !== 0;
+      if (aOdd && bOdd) return b - a; // impares en descendente (3 antes que 1)
+      if (!aOdd && !bOdd) return a - b; // pares en ascendente (2 antes que 4)
+      return aOdd ? -1 : 1; // impares primero
+    });
+  }, [decks]);
   const oddDecks = useMemo(
-    () => decks.filter((n) => n % 2 === 1),
-    [visible],
+    () => orderedDecks.filter((n) => n % 2 === 1),
+    [orderedDecks],
   );
   const evenDecks = useMemo(
-    () => decks.filter((n) => n % 2 === 0),
-    [visible],
+    () => orderedDecks.filter((n) => n % 2 === 0),
+    [orderedDecks],
   );
 
   useEffect(() => {
@@ -59,12 +68,12 @@ const App = () => {
     <>
       <TopBar />
       <main className="h-full flex flex-col min-h-0">
-        {decks.map((id) => (
+        {orderedDecks.map((id) => (
           <SoundWave key={id} deckId={id} />
         ))}
         <main className="grid grid-cols-[1fr_auto_1fr]">
           <main>
-            {oddDecks.map((id) => (
+            {oddDecks.reverse().map((id) => (
               <Deck key={id} id={id} />
             ))}
           </main>

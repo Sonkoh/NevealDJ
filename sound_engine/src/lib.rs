@@ -37,6 +37,8 @@ pub struct DeckState {
     pub eq_low_db: f64,
     pub eq_mid_db: f64,
     pub eq_high_db: f64,
+    pub meter_peak: f64,
+    pub meter_rms: f64,
     pub is_playing: bool,
     pub position_seconds: f64,
     pub loaded_track: Option<String>,
@@ -44,6 +46,7 @@ pub struct DeckState {
 
 impl From<&Deck> for DeckState {
     fn from(deck: &Deck) -> Self {
+        let (meter_peak, meter_rms) = deck.meter_levels();
         Self {
             id: deck.id(),
             volume: deck.volume() as f64,
@@ -51,6 +54,8 @@ impl From<&Deck> for DeckState {
             eq_low_db: deck.eq_low_db() as f64,
             eq_mid_db: deck.eq_mid_db() as f64,
             eq_high_db: deck.eq_high_db() as f64,
+            meter_peak: meter_peak as f64,
+            meter_rms: meter_rms as f64,
             is_playing: deck.is_playing(),
             position_seconds: deck.position_seconds() as f64,
             loaded_track: deck.loaded_track().cloned(),

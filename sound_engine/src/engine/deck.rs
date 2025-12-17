@@ -24,6 +24,7 @@ pub struct Deck {
     sink: Option<Sink>,
     output_handle: OutputStreamHandle,
     eq_shared: Option<Arc<EqShared>>,
+    meter_shared: Arc<MeterShared>,
 }
 
 impl Deck {
@@ -44,6 +45,7 @@ impl Deck {
             sink: None,
             output_handle,
             eq_shared: None,
+            meter_shared: Arc::new(MeterShared::new()),
         }
     }
 
@@ -69,6 +71,10 @@ impl Deck {
 
     pub fn eq_high_db(&self) -> f32 {
         self.eq_high_db
+    }
+
+    pub fn meter_levels(&self) -> (f32, f32) {
+        self.meter_shared.snapshot()
     }
 
     pub fn is_playing(&self) -> bool {
@@ -317,7 +323,7 @@ impl Deck {
         })
     }
 
-    fn apply_eq_chain<S>(&mut self, source: S) -> EqSource<S>
+    fn apply_eq_chain<S>(&mut self, source: S) -> MeterSource<EqSource<S>>
     where
         S: Source<Item = f32> + Send + 'static,
     {
@@ -338,7 +344,8 @@ impl Deck {
         };
 
         let coeffs = shared.snapshot();
-        EqSource::new(source, coeffs, shared)
+        let eq = EqSource::new(source, coeffs, shared);
+        MeterSource::new(eq, self.meter_shared.clone())
     }
 
     pub fn set_eq(&mut self, low_db: f32, mid_db: f32, high_db: f32) {
@@ -436,6 +443,124 @@ where
     ramp_target: Option<EqCoefficients>,
     ramp_steps_remaining: u32,
     ramp_total_steps: u32,
+}
+
+struct MeterShared {
+    peak_bits: AtomicU32,
+    rms_bits: AtomicU32,
+}
+
+impl MeterShared {
+    fn new() -> Self {
+        Self {
+            peak_bits: AtomicU32::new(0),
+            rms_bits: AtomicU32::new(0),
+        }
+    }
+
+    fn update(&self, peak: f32, rms: f32) {
+        self.peak_bits.store(peak.to_bits(), Ordering::Relaxed);
+        self.rms_bits.store(rms.to_bits(), Ordering::Relaxed);
+    }
+
+    fn snapshot(&self) -> (f32, f32) {
+        (
+            f32::from_bits(self.peak_bits.load(Ordering::Relaxed)),
+            f32::from_bits(self.rms_bits.load(Ordering::Relaxed)),
+        )
+    }
+}
+
+struct MeterSource<S>
+where
+    S: Source<Item = f32>,
+{
+    inner: S,
+    shared: Arc<MeterShared>,
+    sum_sq: f64,
+    count: u32,
+    peak: f32,
+}
+
+impl<S> MeterSource<S>
+where
+    S: Source<Item = f32>,
+{
+    fn new(inner: S, shared: Arc<MeterShared>) -> Self {
+        Self {
+            inner,
+            shared,
+            sum_sq: 0.0,
+            count: 0,
+            peak: 0.0,
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.count == 0 {
+            return;
+        }
+        let rms = (self.sum_sq / self.count as f64).sqrt() as f32;
+        let peak = self.peak;
+        self.shared.update(peak, rms);
+        self.sum_sq = 0.0;
+        self.count = 0;
+        // decay peak slightly so it falls when silence
+        self.peak *= 0.9;
+    }
+}
+
+impl<S> Iterator for MeterSource<S>
+where
+    S: Source<Item = f32>,
+{
+    type Item = f32;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner.next().map(|sample| {
+            let v = sample;
+            let abs = v.abs().min(1.0);
+            if abs > self.peak {
+                self.peak = abs;
+            }
+            self.sum_sq += (abs as f64) * (abs as f64);
+            self.count += 1;
+            if self.count >= 1024 {
+                self.flush();
+            }
+            v
+        })
+    }
+}
+
+impl<S> Drop for MeterSource<S>
+where
+    S: Source<Item = f32>,
+{
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
+impl<S> Source for MeterSource<S>
+where
+    S: Source<Item = f32>,
+{
+    fn current_frame_len(&self) -> Option<usize> {
+        self.inner.current_frame_len()
+    }
+
+    fn channels(&self) -> u16 {
+        self.inner.channels()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.inner.total_duration()
+    }
 }
 
 impl<S> EqSource<S>

@@ -58,6 +58,8 @@ const directoryCache = new Map();
 let metadataWorker = null;
 let metadataTaskId = 0;
 const metadataPending = new Map();
+const METER_BROADCAST_INTERVAL_MS = 50;
+let meterTimer = null;
 
 const ensureMetadataWorker = () => {
     if (metadataWorker) return;
@@ -92,6 +94,16 @@ const ensureMetadataWorker = () => {
         metadataWorker = null;
     });
 };
+
+// Meter broadcaster: keep UI VU meters in sync while audio plays
+const startMeterBroadcast = () => {
+    if (meterTimer) return;
+    meterTimer = setInterval(() => {
+        broadcastEngineState();
+    }, METER_BROADCAST_INTERVAL_MS);
+};
+
+startMeterBroadcast();
 
 const getTrackMetadataAsync = (filePath) =>
     new Promise((resolve, reject) => {
