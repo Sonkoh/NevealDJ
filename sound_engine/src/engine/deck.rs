@@ -1,9 +1,11 @@
 use rodio::{Decoder, OutputStreamHandle, Sink, Source};
-use biquad::{Biquad, DirectForm2Transposed, Coefficients, Type as BiquadType, ToHertz};
+use biquad::{Biquad, DirectForm1, Coefficients, Type as BiquadType, ToHertz};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 // Representa una “bandeja” (Deck A, Deck B, etc.)
 pub struct Deck {
@@ -21,6 +23,7 @@ pub struct Deck {
     track_path: Option<PathBuf>,
     sink: Option<Sink>,
     output_handle: OutputStreamHandle,
+    eq_shared: Option<Arc<EqShared>>,
 }
 
 impl Deck {
@@ -40,6 +43,7 @@ impl Deck {
             track_path: None,
             sink: None,
             output_handle,
+            eq_shared: None,
         }
     }
 
@@ -313,28 +317,107 @@ impl Deck {
         })
     }
 
-    fn apply_eq_chain<S>(&self, source: S) -> EqSource<S>
+    fn apply_eq_chain<S>(&mut self, source: S) -> EqSource<S>
     where
         S: Source<Item = f32> + Send + 'static,
     {
-        let sample_rate = source.sample_rate() as f32;
-        let low = Self::design_low_shelf(sample_rate, self.eq_low_db);
-        let mid = Self::design_mid_peak(sample_rate, self.eq_mid_db);
-        let high = Self::design_high_shelf(sample_rate, self.eq_high_db);
+        let sample_rate = source.sample_rate();
+        let shared = if let Some(shared) = &self.eq_shared {
+            shared.update_sample_rate(sample_rate);
+            shared.update(self.eq_low_db, self.eq_mid_db, self.eq_high_db);
+            shared.clone()
+        } else {
+            let created = Arc::new(EqShared::new(
+                sample_rate,
+                self.eq_low_db,
+                self.eq_mid_db,
+                self.eq_high_db,
+            ));
+            self.eq_shared = Some(created.clone());
+            created
+        };
 
-        EqSource::new(source, low, mid, high)
+        let coeffs = shared.snapshot();
+        EqSource::new(source, coeffs, shared)
     }
 
     pub fn set_eq(&mut self, low_db: f32, mid_db: f32, high_db: f32) {
         self.eq_low_db = low_db.clamp(-15.0, 15.0);
         self.eq_mid_db = mid_db.clamp(-15.0, 15.0);
         self.eq_high_db = high_db.clamp(-15.0, 15.0);
-
-        // If playing, rebuild to apply new filters
-        if let Some(path) = self.track_path.clone() {
-            let pos = self.position_seconds();
-            let _ = self.rebuild_sink_at_position(&path, pos);
+        if let Some(shared) = &self.eq_shared {
+            shared.update(self.eq_low_db, self.eq_mid_db, self.eq_high_db);
         }
+    }
+}
+
+#[derive(Copy, Clone)]
+struct EqCoefficients {
+    low: Coefficients<f32>,
+    mid: Coefficients<f32>,
+    high: Coefficients<f32>,
+}
+
+impl EqCoefficients {
+    fn build(sample_rate: f32, low_db: f32, mid_db: f32, high_db: f32) -> Self {
+        EqCoefficients {
+            low: Deck::design_low_shelf(sample_rate, low_db),
+            mid: Deck::design_mid_peak(sample_rate, mid_db),
+            high: Deck::design_high_shelf(sample_rate, high_db),
+        }
+    }
+
+    fn lerp(&self, target: &EqCoefficients, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let lerp_coeffs = |c1: &Coefficients<f32>, c2: &Coefficients<f32>| Coefficients::<f32> {
+            a1: mix(c1.a1, c2.a1),
+            a2: mix(c1.a2, c2.a2),
+            b0: mix(c1.b0, c2.b0),
+            b1: mix(c1.b1, c2.b1),
+            b2: mix(c1.b2, c2.b2),
+        };
+
+        EqCoefficients {
+            low: lerp_coeffs(&self.low, &target.low),
+            mid: lerp_coeffs(&self.mid, &target.mid),
+            high: lerp_coeffs(&self.high, &target.high),
+        }
+    }
+}
+
+struct EqShared {
+    version: AtomicU64,
+    sample_rate: AtomicU32,
+    coeffs: Mutex<EqCoefficients>,
+}
+
+impl EqShared {
+    fn new(sample_rate: u32, low_db: f32, mid_db: f32, high_db: f32) -> Self {
+        let coeffs = EqCoefficients::build(sample_rate as f32, low_db, mid_db, high_db);
+        Self {
+            version: AtomicU64::new(1),
+            sample_rate: AtomicU32::new(sample_rate),
+            coeffs: Mutex::new(coeffs),
+        }
+    }
+
+    fn update_sample_rate(&self, sample_rate: u32) {
+        self.sample_rate.store(sample_rate.max(1), Ordering::Relaxed);
+    }
+
+    fn update(&self, low_db: f32, mid_db: f32, high_db: f32) {
+        let sr = self.sample_rate.load(Ordering::Relaxed).max(1) as f32;
+        let mut guard = self.coeffs.lock().expect("EqShared poisoned");
+        *guard = EqCoefficients::build(sr, low_db, mid_db, high_db);
+        self.version.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn snapshot(&self) -> EqCoefficients {
+        *self.coeffs.lock().expect("EqShared poisoned")
+    }
+
+    fn version(&self) -> u64 {
+        self.version.load(Ordering::Relaxed)
     }
 }
 
@@ -344,21 +427,34 @@ where
     S: Source<Item = f32>,
 {
     inner: S,
-    low: DirectForm2Transposed<f32>,
-    mid: DirectForm2Transposed<f32>,
-    high: DirectForm2Transposed<f32>,
+    low: DirectForm1<f32>,
+    mid: DirectForm1<f32>,
+    high: DirectForm1<f32>,
+    shared: Arc<EqShared>,
+    last_version: u64,
+    current_coeffs: EqCoefficients,
+    ramp_target: Option<EqCoefficients>,
+    ramp_steps_remaining: u32,
+    ramp_total_steps: u32,
 }
 
 impl<S> EqSource<S>
 where
     S: Source<Item = f32>,
 {
-    fn new(inner: S, low: Coefficients<f32>, mid: Coefficients<f32>, high: Coefficients<f32>) -> Self {
+    fn new(inner: S, coeffs: EqCoefficients, shared: Arc<EqShared>) -> Self {
+        let last_version = shared.version();
         Self {
             inner,
-            low: DirectForm2Transposed::<f32>::new(low),
-            mid: DirectForm2Transposed::<f32>::new(mid),
-            high: DirectForm2Transposed::<f32>::new(high),
+            low: DirectForm1::<f32>::new(coeffs.low),
+            mid: DirectForm1::<f32>::new(coeffs.mid),
+            high: DirectForm1::<f32>::new(coeffs.high),
+            shared,
+            last_version,
+            current_coeffs: coeffs,
+            ramp_target: None,
+            ramp_steps_remaining: 0,
+            ramp_total_steps: 0,
         }
     }
 }
@@ -370,6 +466,37 @@ where
     type Item = f32;
 
     fn next(&mut self) -> Option<Self::Item> {
+        let current_version = self.shared.version();
+        if current_version != self.last_version {
+            let coeffs = self.shared.snapshot();
+            self.ramp_target = Some(coeffs);
+            let ramp = (self.inner.sample_rate() / 40).max(1); // ~25 ms ramp
+            self.ramp_total_steps = ramp;
+            self.ramp_steps_remaining = ramp;
+            self.last_version = current_version;
+        }
+
+        if self.ramp_steps_remaining > 0 {
+            if let Some(target) = self.ramp_target {
+                let done = self.ramp_total_steps - self.ramp_steps_remaining;
+                let t = (done as f32) / (self.ramp_total_steps as f32);
+                let blended = self.current_coeffs.lerp(&target, t);
+                self.low.update_coefficients(blended.low);
+                self.mid.update_coefficients(blended.mid);
+                self.high.update_coefficients(blended.high);
+                self.ramp_steps_remaining -= 1;
+                if self.ramp_steps_remaining == 0 {
+                    self.current_coeffs = target;
+                    self.ramp_target = None;
+                    self.low.reset_state();
+                    self.mid.reset_state();
+                    self.high.reset_state();
+                }
+            } else {
+                self.ramp_steps_remaining = 0;
+            }
+        }
+
         self.inner.next().map(|sample| {
             let l = self.low.run(sample);
             let m = self.mid.run(l);
