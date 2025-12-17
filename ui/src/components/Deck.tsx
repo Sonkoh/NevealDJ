@@ -277,16 +277,19 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     const pitchCurve = 2;
     const TITLE_SCROLL_SPEED_PX_PER_SEC = 10;
     const sliderToPitch = (sliderValue: number) => {
-        const normalized = Math.abs(sliderValue) / 100;
+        // sliderValue: -1000..1000 => representa -100%..100%
+        const normalized = Math.abs(sliderValue) / 1000;
         const curved = Math.pow(normalized, pitchCurve);
         const finalValue = Math.sign(sliderValue) * curved * 100;
-        return clampValue(finalValue, -100, 100);
+        const snapped = Math.round(finalValue * 100) / 100; // centésimas, siempre pasa por .00
+        return clampValue(snapped, -100, 100);
     };
     const pitchToSlider = (pitchValue: number) => {
         const normalized = Math.abs(pitchValue) / 100;
         const curved = Math.pow(normalized, 1 / pitchCurve);
-        const sliderValue = Math.sign(pitchValue) * curved * 100;
-        return clampValue(sliderValue, -100, 100);
+        const sliderValue = Math.sign(pitchValue) * curved * 1000;
+        const snapped = Math.round(sliderValue); // pasos de 0.1%
+        return clampValue(snapped, -1000, 1000);
     };
 
     const updateTitleOverflow = useCallback(() => {
@@ -381,6 +384,16 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                 setTrackArtist(null);
                 setTrackBpm(null);
                 setTrackDuration(null);
+                // Notificar para que SoundWave se borre
+                dispatchDeckTrackMetadata({
+                    deckId,
+                    title: t("deck.noTrack"),
+                    artist: null,
+                    bpm: null,
+                    durationSeconds: null,
+                    path: null,
+                    waveform: null as any,
+                });
             }
         } catch (error) {
             console.error("failed to clear deck", error);
@@ -409,7 +422,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             setIsPitchDragging(false);
         }
 
-        setPitch(Math.round(pitchToSlider(rawPitch)));
+        setPitch(Math.round(rawPitch * 100) / 100);
     }, [deckData, isPitchDragging]);
 
     useEffect(() => {
@@ -518,9 +531,9 @@ function Deck({ id, disableExpand = false }: DeckProps) {
     }, [deckId]);
 
     const applyPitchChange = (value: number) => {
-        const sliderValue = clampValue(value, -100, 100);
+        const sliderValue = clampValue(value, -1000, 1000);
         const targetPitch = sliderToPitch(sliderValue);
-        setPitch(sliderValue);
+        setPitch(targetPitch);
         setDeckData((prev) => {
             if (!prev) {
                 return prev;
@@ -531,20 +544,6 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                 pitch_percent: targetPitch,
             };
         });
-        const targetBpm = calculateAdjustedBpm(trackBpm, targetPitch);
-        if (targetBpm !== null) {
-            console.log(
-                `Deck ${deckId} pitch slider: ${sliderValue}% -> pitch real: ${targetPitch.toFixed(
-                    2,
-                )}% -> Target BPM: ${targetBpm.toFixed(2)}`,
-            );
-        } else {
-            console.log(
-                `Deck ${deckId} pitch slider: ${sliderValue}% -> real pitch: ${targetPitch.toFixed(
-                    2,
-                )}% (original BPM not available)`,
-            );
-        }
         desiredPitchRef.current = targetPitch;
         pendingPitchRef.current = targetPitch;
         flushPitchQueue();
@@ -556,13 +555,14 @@ function Deck({ id, disableExpand = false }: DeckProps) {
         const rect = track.getBoundingClientRect();
         const relativeY = clampValue(clientY - rect.top, 0, rect.height);
         const percent = 1 - relativeY / rect.height;
-        const sliderValue = Math.round(percent * 200 - 100);
+        const sliderValue = Math.round(percent * 2000 - 1000); // -1000..1000 (0.1% pasos)
         applyPitchChange(sliderValue);
     };
 
     const handlePitchPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
         event.preventDefault();
         event.stopPropagation();
+        (window as any).__tempoDragging = true;
         setIsPitchDragging(true);
         updatePitchFromPointer(event.clientY);
 
@@ -577,6 +577,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
             if (desiredPitchRef.current === null) {
                 setIsPitchDragging(false);
             }
+            (window as any).__tempoDragging = false;
         };
 
         window.addEventListener("pointermove", handleMove);

@@ -90,21 +90,35 @@ function SoundWave({ deckId }: SoundWaveProps) {
     };
 
     const applyMetadata = (metadata: DeckTrackDetail | null | undefined) => {
-        if (!metadata) return;
+        if (!metadata || metadata.path === null) {
+            setTrackDuration(null);
+            setTrackWaveform(null);
+            setTrackBpm(null);
+            setBeatOffsetSeconds(null);
+            return;
+        }
         if (typeof metadata.durationSeconds === "number" && Number.isFinite(metadata.durationSeconds)) {
             setTrackDuration(metadata.durationSeconds);
+        } else if (metadata.durationSeconds === null) {
+            setTrackDuration(null);
         }
         if (metadata.waveform && Array.isArray((metadata as any).waveform?.bins)) {
             setTrackWaveform(metadata.waveform as TrackWaveform);
+        } else if (metadata.waveform === null) {
+            setTrackWaveform(null);
         }
         if (typeof metadata.bpm === "number" && Number.isFinite(metadata.bpm) && metadata.bpm > 0) {
             setTrackBpm(metadata.bpm);
+        } else if (metadata.bpm === null) {
+            setTrackBpm(null);
         }
         if (
             typeof (metadata as any).beatOffsetSeconds === "number" &&
             Number.isFinite((metadata as any).beatOffsetSeconds)
         ) {
             setBeatOffsetSeconds((metadata as any).beatOffsetSeconds);
+        } else if ((metadata as any).beatOffsetSeconds === null) {
+            setBeatOffsetSeconds(null);
         }
     };
 
@@ -333,6 +347,7 @@ function SoundWave({ deckId }: SoundWaveProps) {
 
     const handleScratchStart = useCallback(
         (event: ReactPointerEvent<HTMLDivElement>) => {
+            if ((window as any).__tempoDragging) return;
             if (typeof trackDuration !== "number" || trackDuration <= 0) return;
             scratchStartXRef.current = event.clientX;
             scratchStartPosRef.current = playbackPosition;
