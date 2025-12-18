@@ -34,7 +34,8 @@ type SoundWaveProps = {
 };
 
 const clampValue = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const ZOOM_FACTOR = 3;
+const PIXELS_PER_SECOND = 50; // fallback when BPM is unknown: 50 px por segundo
+const PIXELS_PER_BEAT = 50; // escala fija: cada beat ocupa 50 px
 const SCRATCH_SENSITIVITY = 0.6;
 const WAVE_VIEWBOX_HEIGHT = 140;
 const LOW_VISUAL_GAIN = 1;
@@ -47,6 +48,7 @@ function SoundWave({ deckId }: SoundWaveProps) {
     const [deckData, setDeckData] = useState<DeckState | null>(null);
     const [trackDuration, setTrackDuration] = useState<number | null>(null);
     const [trackWaveform, setTrackWaveform] = useState<TrackWaveform | null>(null);
+    const lastTrackPathRef = useRef<string | null>(null);
     const [trackBpm, setTrackBpm] = useState<number | null>(null);
     const [beatOffsetSeconds, setBeatOffsetSeconds] = useState<number | null>(null);
     const [playbackPosition, setPlaybackPosition] = useState(0);
@@ -55,6 +57,8 @@ function SoundWave({ deckId }: SoundWaveProps) {
     const scratchStartXRef = useRef(0);
     const scratchStartPosRef = useRef(0);
     const wasPlayingRef = useRef(false);
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const [viewportWidth, setViewportWidth] = useState<number>(600);
 
     const getDeckPitchPercent = (state?: DeckState | null) => {
         if (!state || typeof state !== "object") return 0;
@@ -74,10 +78,7 @@ function SoundWave({ deckId }: SoundWaveProps) {
     };
 
     const currentPitchPercent = getDeckPitchPercent(deckData);
-    const effectiveBpm =
-        trackBpm && Number.isFinite(trackBpm)
-            ? trackBpm * (1 + (Number.isFinite(currentPitchPercent) ? currentPitchPercent / 100 : 0))
-            : null;
+    // Ya está calculado pxPerSecond arriba para la wave
 
     const requestDeckState = async () => {
         try {
@@ -90,6 +91,14 @@ function SoundWave({ deckId }: SoundWaveProps) {
     };
 
     const applyMetadata = (metadata: DeckTrackDetail | null | undefined) => {
+        const incomingPath = metadata?.path ?? null;
+        const previousPath = lastTrackPathRef.current;
+        if (incomingPath !== previousPath) {
+            lastTrackPathRef.current = incomingPath;
+            setPlaybackPosition(0);
+            lastProgressTimestampRef.current = null;
+        }
+
         if (!metadata || metadata.path === null) {
             setTrackDuration(null);
             setTrackWaveform(null);
@@ -240,6 +249,9 @@ function SoundWave({ deckId }: SoundWaveProps) {
             ? playbackPosition / trackDuration
             : 0;
 
+    const baseBpm = trackBpm && Number.isFinite(trackBpm) ? trackBpm : null;
+    const pxPerSecond = baseBpm && baseBpm > 0 ? (PIXELS_PER_BEAT * baseBpm) / 60 : PIXELS_PER_SECOND;
+
     const waveShape = useMemo(() => {
         if (!trackWaveform?.bins?.length) return null;
         const baseBins = trackWaveform.bins;
@@ -273,7 +285,13 @@ function SoundWave({ deckId }: SoundWaveProps) {
         const binCount = bins.length;
         const maxAmp =
             bins.reduce((acc, bin) => Math.max(acc, Math.abs(bin.min), Math.abs(bin.max)), 0) || 1e-6;
-        const width = Math.max(binCount - 1, 1);
+        const binDuration =
+            typeof trackWaveform.binDurationSeconds === "number" && Number.isFinite(trackWaveform.binDurationSeconds)
+                ? trackWaveform.binDurationSeconds
+                : trackDuration && binCount > 0
+                  ? trackDuration / binCount
+                  : 0.01;
+        const width = Math.max(binCount, 1) * binDuration * pxPerSecond;
         const halfHeight = WAVE_VIEWBOX_HEIGHT / 2;
 
         const shapeAmp = (value: number, curve = 0.7, floor = 0.01) => {
@@ -291,7 +309,7 @@ function SoundWave({ deckId }: SoundWaveProps) {
             for (let i = 0; i < binCount; i++) {
                 const bin = bins[i];
                 const norm = shapeAmp(getValue(bin), 0.85, 0.005);
-                const x = (i / Math.max(binCount - 1, 1)) * width;
+                const x = i * binDuration * pxPerSecond;
                 const topY = halfHeight - norm * halfHeight * 0.95;
                 const bottomY = halfHeight + norm * halfHeight * 0.95;
                 topPoints.push(`${x},${topY}`);
@@ -320,11 +338,13 @@ function SoundWave({ deckId }: SoundWaveProps) {
 
         return {
             viewWidth: width,
+            durationSeconds: binCount * binDuration,
             full,
             bands: { low, mid, high },
             bandOrder,
+            binDuration,
         };
-    }, [trackWaveform]);
+    }, [trackWaveform, trackDuration, pxPerSecond]);
 
     const pausePlayback = useCallback(async () => {
         if (!deckData?.isPlaying) return;
@@ -388,7 +408,14 @@ function SoundWave({ deckId }: SoundWaveProps) {
         resumePlayback();
     }, [isScratching, resumePlayback]);
 
-    const translationRatio = 0.5 - waveformProgress * ZOOM_FACTOR;
+    const clampedPlaybackPosition =
+        typeof trackDuration === "number" && trackDuration > 0
+            ? Math.min(playbackPosition, trackDuration)
+            : playbackPosition;
+
+    const timeToPx = useCallback((seconds: number) => seconds * pxPerSecond, [pxPerSecond]);
+
+    const translationOffsetPx = timeToPx(clampedPlaybackPosition);
     const derivedBeatOffset = useMemo(() => {
         if (!trackWaveform?.bins?.length) return null;
         const bins = trackWaveform.bins;
@@ -409,36 +436,56 @@ function SoundWave({ deckId }: SoundWaveProps) {
         return idx * binDuration;
     }, [trackWaveform, trackDuration]);
     const beatLines = useMemo(() => {
-        if (!trackDuration || !effectiveBpm || effectiveBpm <= 0) return [];
-        const secondsPerBeat = 60 / effectiveBpm;
+        const duration = trackDuration ?? waveShape?.durationSeconds ?? 0;
+        const bpmForGrid = baseBpm;
+        if (!bpmForGrid || bpmForGrid <= 0 || duration <= 0) return [];
+        const secondsPerBeat = 60 / bpmForGrid;
         const startOffset = beatOffsetSeconds ?? derivedBeatOffset ?? 0;
-        const lines: Array<{ ratio: number; isBar: boolean }> = [];
+        const lines: Array<{ x: number; isBar: boolean }> = [];
 
-        const firstBeatIdx = Math.floor((Math.max(0, playbackPosition) - startOffset) / secondsPerBeat) - 8;
-        const beginIdx = Math.max(0, firstBeatIdx);
-        let idx = beginIdx;
-        while (true) {
-            const time = startOffset + idx * secondsPerBeat;
-            if (time < 0) {
-                idx += 1;
-                continue;
-            }
-            const ratio = time / trackDuration;
-            if (ratio > 1.1) break;
-            lines.push({ ratio, isBar: idx % BEATS_PER_BAR === 0 });
+        // Primer compás (barra roja) en el primer beat >= 0
+        const beatsToZero = Math.max(0, Math.ceil(-startOffset / secondsPerBeat));
+        const firstBarIdx = Math.ceil(beatsToZero / BEATS_PER_BAR) * BEATS_PER_BAR;
+        let idx = firstBarIdx;
+        let time = startOffset + idx * secondsPerBeat;
+
+        const maxTime = duration + secondsPerBeat * 16;
+        while (time <= maxTime) {
+            const isBar = idx % BEATS_PER_BAR === 0;
+            const x = timeToPx(time);
+            lines.push({ x, isBar });
             idx += 1;
+            time = startOffset + idx * secondsPerBeat;
         }
         return lines;
-    }, [trackDuration, effectiveBpm, beatOffsetSeconds, derivedBeatOffset, playbackPosition]);
+    }, [
+        baseBpm,
+        beatOffsetSeconds,
+        derivedBeatOffset,
+        trackDuration,
+        waveShape?.durationSeconds,
+        timeToPx,
+    ]);
+
+    useEffect(() => {
+        const updateWidth = () => {
+            const w = containerRef.current?.clientWidth ?? 600;
+            setViewportWidth(w);
+        };
+        updateWidth();
+        window.addEventListener("resize", updateWidth);
+        return () => window.removeEventListener("resize", updateWidth);
+    }, []);
 
     return (
         <div className="module-1 py-2 px-3 relative overflow-hidden">
             <div className="absolute inset-y-0 left-1/2 w-px bg-white/60 pointer-events-none z-10" />
-            <div className="relative h-12 overflow-hidden flex">
+            <div ref={containerRef} className="relative h-12 overflow-hidden flex">
                 <div
-                    className="pointer-events-none"
+                    className="pointer-events-none relative"
                     style={{
-                        transform: `translateX(${translationRatio * 100}%) scaleX(${ZOOM_FACTOR})`,
+                        width: waveShape ? waveShape.viewWidth : "100%",
+                        transform: `translateX(${viewportWidth / 2 - translationOffsetPx}px)`,
                         transformOrigin: "left center",
                         transition:
                             deckData?.isPlaying && !isScratching ? "transform 40ms linear" : undefined,
@@ -449,8 +496,21 @@ function SoundWave({ deckId }: SoundWaveProps) {
                         <svg
                             viewBox={`0 0 ${waveShape.viewWidth} ${WAVE_VIEWBOX_HEIGHT}`}
                             preserveAspectRatio="none"
-                            className="relative w-full h-full bg-black"
+                            className="relative h-full bg-black"
+                            style={{ width: waveShape.viewWidth }}
                         >
+                            {beatLines.map((beat, idx) => (
+                                <line
+                                    key={`beat-${idx}`}
+                                    x1={beat.x}
+                                    x2={beat.x}
+                                    y1={0}
+                                    y2={WAVE_VIEWBOX_HEIGHT}
+                                    stroke={beat.isBar ? "#ff4545" : "#9ca3af"}
+                                    strokeWidth={beat.isBar ? 1.4 : 1}
+                                    opacity={0.9}
+                                />
+                            ))}
                             <path d={waveShape.full.fillPath} fill="#0f172a" fillOpacity="0.28" />
                             {waveShape.bandOrder.map((key) => {
                                 const palette: Record<typeof key, string> = {
@@ -472,18 +532,6 @@ function SoundWave({ deckId }: SoundWaveProps) {
                                     />
                                 );
                             })}
-                            {beatLines.map((beat, idx) => (
-                                <line
-                                    key={`beat-${idx}`}
-                                    x1={`${beat.ratio * 100}%`}
-                                    x2={`${beat.ratio * 100}%`}
-                                    y1={0}
-                                    y2={WAVE_VIEWBOX_HEIGHT}
-                                    stroke={beat.isBar ? "#ff4545" : "#9ca3af"}
-                                    strokeWidth={beat.isBar ? 1.4 : 1}
-                                    opacity={0.9}
-                                />
-                            ))}
                         </svg>
                     ) : (
                         <div className="h-full w-full bg-[#0b0f15]" />
