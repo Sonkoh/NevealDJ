@@ -22,6 +22,16 @@ contextBridge.exposeInMainWorld('nevealdj', {
   setConfig: (config) => ipcRenderer.invoke('config:set', config),
   getLocale: () => ipcRenderer.invoke('config:get-locale'),
   getDeckTrackMetadata: (deckId) => ipcRenderer.invoke('deck:get-track-metadata', deckId),
+  lightingPing: () => ipcRenderer.invoke('lighting:ping'),
+  createLightingScene: (name) => ipcRenderer.invoke('lighting:create-scene', name),
+  listLightingScenes: () => ipcRenderer.invoke('lighting:list-scenes'),
+  getLightingScenesDir: () => ipcRenderer.invoke('lighting:get-scenes-dir'),
+  readLightingScene: (path) => ipcRenderer.invoke('lighting:read-scene', path),
+  createLightingDevice: () => ipcRenderer.invoke('lighting:new-device'),
+  addLightingDevice: (path) => ipcRenderer.invoke('lighting:add-device', path),
+  setActiveLightingScene: (path) => ipcRenderer.invoke('lighting:set-active', path),
+  getActiveLightingScene: () => ipcRenderer.invoke('lighting:get-active'),
+  openLightingScenesDir: () => ipcRenderer.invoke('lighting:open-scenes-dir'),
   subscribeToEngineState: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('engine:state', listener);

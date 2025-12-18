@@ -100,6 +100,10 @@ ipcMain.handle('config:set', async (_event, partial) => {
         ...(current.mixer || DEFAULTS.mixer),
         ...(partial?.mixer || {}),
       },
+      lighting: {
+        ...(current.lighting || DEFAULTS.lighting),
+        ...(partial?.lighting || {}),
+      },
     };
     fs.writeFileSync(configPath, JSON.stringify(next, null, 2));
     return next;

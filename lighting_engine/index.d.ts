@@ -5,4 +5,63 @@ export declare class LightingEngine {
   ping(): string
 }
 
+export declare function addDeviceToScene(path?: string | undefined | null): Scene
+
+export declare function createDeviceTemplate(): LightingDevice
+
+export declare function createScene(name: string): SceneMeta
+
+export interface DeviceChannel {
+  id: string
+  key: number
+  value: number
+}
+
+export declare const enum DeviceType {
+  FogMachine = 'FogMachine',
+  ParLed = 'ParLed',
+  Beam = 'Beam'
+}
+
+export declare function getActiveScene(): SceneMeta | null
+
 export declare function init(): void
+
+export interface LightingDevice {
+  id: string
+  name: string
+  icon?: string
+  children?: Array<LightingDevice>
+  enabled?: boolean
+  deviceType?: DeviceType
+  channels?: Array<DeviceChannel>
+  assignedChannel?: number
+  position?: number
+}
+
+export declare function lightingScenesDir(): string
+
+export declare function listScenes(): Array<SceneMeta>
+
+export declare function readScene(path?: string | undefined | null): Scene
+
+export interface Scene {
+  name: string
+  createdAt: string
+  devices: Array<LightingDevice>
+  cues: Array<SceneCue>
+  path: string
+}
+
+export interface SceneCue {
+  id: string
+  name: string
+}
+
+export interface SceneMeta {
+  name: string
+  fileName: string
+  path: string
+}
+
+export declare function setActiveScene(path: string): SceneMeta

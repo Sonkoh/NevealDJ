@@ -8,6 +8,10 @@ const DEFAULTS = Object.freeze({
     mixer: {
         visibleDeckCount: 2,
     },
+    lighting: {
+        path: null,
+        dir: null,
+    },
 });
 
 const MAX_DECKS = 6;
@@ -29,11 +33,25 @@ const normalizeConfig = (input) => {
         ...DEFAULTS.mixer,
         ...(input?.mixer ?? {}),
     };
+    const lightingPath = (() => {
+        const candidate = input?.lighting?.path;
+        if (typeof candidate === "string" && candidate.trim()) return candidate;
+        return null;
+    })();
+    const lightingDir = (() => {
+        const candidate = input?.lighting?.dir;
+        if (typeof candidate === "string" && candidate.trim()) return candidate;
+        return null;
+    })();
     const visible = clampVisibleDecks(Number(mixer.visibleDeckCount));
     return {
         language,
         mixer: {
             visibleDeckCount: visible,
+        },
+        lighting: {
+            path: lightingPath,
+            dir: lightingDir,
         },
     };
 };

@@ -1,0 +1,293 @@
+use crate::engine;
+use crate::{LightingDevice, Scene, SceneCue, SceneMeta};
+use anyhow::Context;
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Serialize, Deserialize)]
+struct SceneFile {
+    name: String,
+    #[serde(default = "now_iso", alias = "createdAt")]
+    created_at: String,
+    #[serde(default, alias = "fixtures")]
+    devices: Vec<LightingDevice>,
+    #[serde(default)]
+    cues: Vec<SceneCue>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct StateFile {
+    active_scene: Option<String>,
+}
+
+pub fn scenes_dir() -> anyhow::Result<PathBuf> {
+    engine::scenes_dir()
+}
+
+pub fn list_scenes() -> anyhow::Result<Vec<SceneMeta>> {
+    let dir = scenes_dir()?;
+    let entries = fs::read_dir(&dir)
+        .with_context(|| format!("Reading scenes dir {}", dir.display()))?;
+    let mut items = Vec::new();
+    for entry in entries {
+        if let Ok(entry) = entry {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let file_name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_string();
+            let name = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("scene")
+                .to_string();
+            items.push(SceneMeta {
+                name,
+                file_name,
+                path: path.to_string_lossy().to_string(),
+            });
+        }
+    }
+    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(items)
+}
+
+pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
+    let dir = scenes_dir()?;
+    let safe_name = sanitize_name(&name);
+    let timestamp = Utc::now().to_rfc3339();
+    let file_name = format!("{}-{}.json", safe_name, timestamp.replace(':', "-"));
+    let path = dir.join(&file_name);
+
+    let scene = SceneFile {
+        name: name.clone(),
+        created_at: timestamp.clone(),
+        devices: Vec::new(),
+        cues: Vec::new(),
+    };
+    let payload = serde_json::to_string_pretty(&scene)?;
+    fs::write(&path, payload)?;
+
+    let meta = SceneMeta {
+        name,
+        file_name,
+        path: path.to_string_lossy().to_string(),
+    };
+    persist_active_scene(Some(meta.path.clone()))?;
+    Ok(meta)
+}
+
+pub fn read_scene(path: Option<String>) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    let raw = fs::read_to_string(&resolved)
+        .with_context(|| format!("Reading scene {}", resolved.display()))?;
+    let parsed: SceneFile = serde_json::from_str(&raw)?;
+    let created = if parsed.created_at.trim().is_empty() {
+        now_iso()
+    } else {
+        parsed.created_at.clone()
+    };
+    let devices = normalize_devices(parsed.devices);
+    Ok(Scene {
+        name: parsed.name,
+        created_at: created,
+        devices,
+        cues: parsed.cues,
+        path: resolved.to_string_lossy().to_string(),
+    })
+}
+
+pub fn set_active_scene(path: String) -> anyhow::Result<SceneMeta> {
+    let resolved = resolve_scene_path(Some(path.clone()))?;
+    let file_name = resolved
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let name = resolved
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("scene")
+        .to_string();
+    let meta = SceneMeta {
+        name,
+        file_name,
+        path: resolved.to_string_lossy().to_string(),
+    };
+    persist_active_scene(Some(meta.path.clone()))?;
+    Ok(meta)
+}
+
+pub fn get_active_scene() -> anyhow::Result<Option<SceneMeta>> {
+    let state = read_state()?;
+    if let Some(path) = state.active_scene {
+        let resolved = PathBuf::from(path);
+        if resolved.exists() {
+            let file_name = resolved
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_string();
+            let name = resolved
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("scene")
+                .to_string();
+            return Ok(Some(SceneMeta {
+                name,
+                file_name,
+                path: resolved.to_string_lossy().to_string(),
+            }));
+        }
+    }
+    Ok(None)
+}
+
+pub fn create_device_template() -> anyhow::Result<LightingDevice> {
+    Ok(LightingDevice {
+        id: format!("device-{}", now_millis()),
+        name: "Device".to_string(),
+        icon: None,
+        children: None,
+        enabled: Some(true),
+        device_type: None,
+        channels: Some(Vec::new()),
+        assigned_channel: Some(0),
+        position: None,
+    })
+}
+
+pub fn add_device_to_scene(path: Option<String>) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    let raw = fs::read_to_string(&resolved)
+        .with_context(|| format!("Reading scene {}", resolved.display()))?;
+    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
+    let mut device = create_device_template()?;
+    device.position = Some(parsed.devices.len() as u32);
+    parsed.devices.push(device);
+    let payload = serde_json::to_string_pretty(&parsed)?;
+    fs::write(&resolved, payload)?;
+    let devices = normalize_devices(parsed.devices);
+    let created_at = if parsed.created_at.trim().is_empty() {
+        now_iso()
+    } else {
+        parsed.created_at.clone()
+    };
+    Ok(Scene {
+        name: parsed.name,
+        created_at,
+        devices,
+        cues: parsed.cues,
+        path: resolved.to_string_lossy().to_string(),
+    })
+}
+
+fn resolve_scene_path(path: Option<String>) -> anyhow::Result<PathBuf> {
+    if let Some(p) = path {
+        let candidate = PathBuf::from(p.clone());
+        if candidate.is_absolute() {
+            return Ok(candidate);
+        }
+        return Ok(scenes_dir()?.join(candidate));
+    }
+    let state = read_state()?;
+    if let Some(active) = state.active_scene {
+        return Ok(PathBuf::from(active));
+    }
+    Err(anyhow::anyhow!("No scene path provided or active scene set"))
+}
+
+fn sanitize_name(name: &str) -> String {
+    let trimmed = name.trim();
+    let replaced = trimmed
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect::<String>();
+    let cleaned = replaced.trim_matches('-');
+    if cleaned.is_empty() {
+        "scene".to_string()
+    } else {
+        cleaned.to_lowercase()
+    }
+}
+
+fn persist_active_scene(path: Option<String>) -> anyhow::Result<()> {
+    let state_path = state_file_path()?;
+    let parent = state_path
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| state_path.clone());
+    fs::create_dir_all(&parent)?;
+    let state = StateFile { active_scene: path };
+    let payload = serde_json::to_string_pretty(&state)?;
+    fs::write(state_path, payload)?;
+    Ok(())
+}
+
+fn read_state() -> anyhow::Result<StateFile> {
+    let state_path = state_file_path()?;
+    if !state_path.exists() {
+        return Ok(StateFile::default());
+    }
+    let raw = fs::read_to_string(&state_path)?;
+    let parsed: StateFile = serde_json::from_str(&raw)?;
+    Ok(parsed)
+}
+
+fn state_file_path() -> anyhow::Result<PathBuf> {
+    let scenes_dir = scenes_dir()?;
+    let base = scenes_dir
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| scenes_dir.clone());
+    Ok(base.join("state.json"))
+}
+
+fn now_millis() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+fn now_iso() -> String {
+    Utc::now().to_rfc3339()
+}
+
+fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
+    devs.into_iter()
+        .enumerate()
+        .map(|(idx, mut d)| {
+            d.children = None; // only root holds children
+            if d.assigned_channel.is_none() {
+                d.assigned_channel = Some(0);
+            }
+            if d.position.is_none() {
+                d.position = Some(idx as u32);
+            }
+            if d.icon.is_none() {
+                d.icon = icon_for_device_type(d.device_type.as_ref());
+            }
+            d
+        })
+        .collect()
+}
+
+fn icon_for_device_type(device_type: Option<&crate::DeviceType>) -> Option<String> {
+    match device_type {
+        Some(crate::DeviceType::FogMachine) => Some("fog".to_string()),
+        Some(crate::DeviceType::ParLed) => Some("par-led".to_string()),
+        Some(crate::DeviceType::Beam) => Some("beam".to_string()),
+        None => None,
+    }
+}

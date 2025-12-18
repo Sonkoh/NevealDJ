@@ -1,9 +1,9 @@
-const { ipcMain, BrowserWindow } = require("electron");
+const { ipcMain, BrowserWindow, app, shell } = require("electron");
 const { Worker } = require("node:worker_threads");
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
-const { loadConfig, loadLocale } = require("./config");
+const { loadConfig, loadLocale, configPath, defaults: CONFIG_DEFAULTS } = require("./config");
 
 const resolveEngineModule = () => {
     const packaged = path.join(__dirname, "sound_engine", "index.js");
@@ -12,16 +12,37 @@ const resolveEngineModule = () => {
     return dev;
 };
 
+const resolveLightingEngineModule = () => {
+    const packaged = path.join(__dirname, "lighting_engine", "index.js");
+    const dev = path.join(__dirname, "..", "lighting_engine", "index.js");
+    if (fs.existsSync(packaged)) return packaged;
+    return dev;
+};
+
 const engineModulePath = resolveEngineModule();
+const lightingModulePath = resolveLightingEngineModule();
 const { DjEngine, init, getTrackMetadata, updateTrackMetadata } = require(engineModulePath);
+const {
+    LightingEngine,
+    init: initLightingEngine,
+    lightingScenesDir,
+    listScenes,
+    createScene,
+    readScene,
+    setActiveScene,
+    getActiveScene,
+    createDeviceTemplate,
+    addDeviceToScene,
+} = require(lightingModulePath);
 
 init();
+initLightingEngine();
 
 const engine = new DjEngine();
+const lightingEngine = new LightingEngine();
 const projectRoot = path.join(__dirname, "..");
 const filesDir = path.join(projectRoot, "files");
 const systemRoot = path.parse(process.cwd()).root || path.sep;
-
 const resolveFilePath = (filePath) => {
     if (!filePath) return null;
     if (path.isAbsolute(filePath)) {
@@ -164,6 +185,10 @@ const listDirectories = async (targetPath) => {
 module.exports = () => {
     ipcMain.handle("ping-engine", () => {
         return engine.ping();
+    });
+
+    ipcMain.handle("lighting:ping", () => {
+        return lightingEngine.ping();
     });
 
     ipcMain.handle("engine:get-decks", () => {
@@ -333,6 +358,106 @@ module.exports = () => {
         const config = loadConfig();
         const strings = loadLocale(config.language);
         return { language: config.language, strings };
+    });
+
+    ipcMain.handle("lighting:create-scene", async (_, sceneName) => {
+        const name = typeof sceneName === "string" ? sceneName.trim() : "";
+        if (!name) {
+            throw new Error("Scene name is required");
+        }
+        const created = createScene(name);
+        try {
+            const current = loadConfig();
+            const dir = lightingScenesDir();
+            const next = {
+                ...CONFIG_DEFAULTS,
+                ...current,
+                lighting: {
+                    ...(current?.lighting || CONFIG_DEFAULTS.lighting),
+                    path: created?.path,
+                    dir,
+                },
+            };
+            await fsp.writeFile(configPath, JSON.stringify(next, null, 2), "utf-8");
+        } catch (err) {
+            console.warn("[lighting:create-scene] failed to persist config", err);
+        }
+        return created;
+    });
+
+    ipcMain.handle("lighting:list-scenes", async () => {
+        try {
+            return listScenes();
+        } catch (err) {
+            console.warn("[lighting:list-scenes] failed", err);
+            return [];
+        }
+    });
+
+    ipcMain.handle("lighting:get-scenes-dir", async () => {
+        return lightingScenesDir();
+    });
+
+    ipcMain.handle("lighting:read-scene", async (_event, targetPath) => {
+        try {
+            const input = typeof targetPath === "string" && targetPath.trim() ? targetPath : undefined;
+            return readScene(input);
+        } catch (err) {
+            console.warn("[lighting:read-scene] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-active", async (_event, targetPath) => {
+        if (!targetPath || typeof targetPath !== "string") {
+            throw new Error("Scene path is required");
+        }
+        try {
+            const meta = setActiveScene(targetPath);
+            return meta;
+        } catch (err) {
+            console.warn("[lighting:set-active] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:get-active", async () => {
+        try {
+            return getActiveScene();
+        } catch (err) {
+            console.warn("[lighting:get-active] failed", err);
+            return null;
+        }
+    });
+
+    ipcMain.handle("lighting:new-device", () => {
+        try {
+            return createDeviceTemplate();
+        } catch (err) {
+            console.warn("[lighting:new-device] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:add-device", async (_event, targetPath) => {
+        try {
+            const input = typeof targetPath === "string" && targetPath.trim() ? targetPath : undefined;
+            return addDeviceToScene(input);
+        } catch (err) {
+            console.warn("[lighting:add-device] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:open-scenes-dir", async () => {
+        const dir = lightingScenesDir();
+        try {
+            await shell.openPath(dir);
+        } catch (err) {
+            console.warn("[lighting:open-scenes-dir] failed", err);
+            throw err;
+        }
+        return dir;
     });
 
     // loadTestDeck();
