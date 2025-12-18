@@ -1,17 +1,16 @@
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/nunito/400.css';
 import '@fontsource/nunito/600.css';
 import '@fontsource/nunito/700.css';
 import './index.css';
-import Browser from './components/Browser.tsx';
-import TopBar from './components/TopBar.tsx';
+import TopBar, { type ModeKey } from './components/TopBar.tsx';
 import Deck from './components/Deck.tsx';
 import { I18nProvider, useI18n } from './i18n';
-import Mixer from './components/Mixer.tsx';
-import SoundWave from './components/SoundWave.tsx';
 import 'primereact/resources/primereact.min.css'
 import 'primeicons/primeicons.css'
+import DJMode from './DJMode.tsx';
+import LightingMode from './LightingMode.tsx';
 
 const searchParams = new URLSearchParams(window.location.search);
 const view = searchParams.get('view');
@@ -22,25 +21,8 @@ const deckId = deckIdParam ?? 1;
 
 const App = () => {
   const { t } = useI18n();
-  const [visible, setVisible] = useState(0);
-  const decks = Array.from({ length: visible }, (_, i) => i + 1);
-  const orderedDecks = useMemo(() => {
-    return [...decks].sort((a, b) => {
-      const aOdd = a % 2 !== 0;
-      const bOdd = b % 2 !== 0;
-      if (aOdd && bOdd) return b - a; // impares en descendente (3 antes que 1)
-      if (!aOdd && !bOdd) return a - b; // pares en ascendente (2 antes que 4)
-      return aOdd ? -1 : 1; // impares primero
-    });
-  }, [decks]);
-  const oddDecks = useMemo(
-    () => orderedDecks.filter((n) => n % 2 === 1),
-    [orderedDecks],
-  );
-  const evenDecks = useMemo(
-    () => orderedDecks.filter((n) => n % 2 === 0),
-    [orderedDecks],
-  );
+  const [visible, setVisible] = useState(2);
+  const [mode, setMode] = useState<ModeKey>("dj");
 
   useEffect(() => {
     (async () => {
@@ -66,26 +48,17 @@ const App = () => {
     <Deck id={deckId} disableExpand />
   ) : (
     <>
-      <TopBar />
-      <main className="h-full flex flex-col min-h-0">
-        {orderedDecks.map((id) => (
-          <SoundWave key={id} deckId={id} />
-        ))}
-        <main className="grid grid-cols-[1fr_auto_1fr]">
-          <main>
-            {oddDecks.reverse().map((id) => (
-              <Deck key={id} id={id} />
-            ))}
-          </main>
-          <Mixer />
-          <main>
-            {evenDecks.map((id) => (
-              <Deck key={id} id={id} />
-            ))}
-          </main>
-        </main>
-        <Browser />
-      </main>
+      <TopBar
+        visibleCount={visible}
+        onChangeVisibleCount={setVisible}
+        mode={mode}
+        onChangeMode={setMode}
+      />
+      {mode === "lighting" ? (
+        <LightingMode />
+      ) : (
+        <DJMode visible={visible} setVisible={setVisible} />
+      )}
     </>
   );
 };

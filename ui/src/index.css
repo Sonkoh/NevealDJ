@@ -37,12 +37,6 @@ main {
   gap: 1px;
 }
 
-#root #top_bar {
-  height: 24px;
-  width: 100%;
-  background-color: #0e1116;
-}
-
 .module {
   background-color: #0e1116;
 }

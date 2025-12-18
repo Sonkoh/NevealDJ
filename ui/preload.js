@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
   listDirectories: (targetPath) => ipcRenderer.invoke('browser:list-directories', targetPath),
   getTrackMetadata: (filePath) => ipcRenderer.invoke('metadata:get-track', filePath),
   getConfig: () => ipcRenderer.invoke('config:get'),
+  setConfig: (config) => ipcRenderer.invoke('config:set', config),
+  setConfig: (config) => ipcRenderer.invoke('config:set', config),
   getLocale: () => ipcRenderer.invoke('config:get-locale'),
   getDeckTrackMetadata: (deckId) => ipcRenderer.invoke('deck:get-track-metadata', deckId),
   subscribeToEngineState: (callback) => {

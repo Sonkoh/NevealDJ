@@ -258,13 +258,24 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
     );
 }
 
-function Mixer() {
+type MixerProps = {
+    visibleDeckCount?: number;
+    onVisibleDeckCountChange?: (count: number) => void;
+};
+
+function Mixer({ visibleDeckCount: visibleProp, onVisibleDeckCountChange }: MixerProps) {
     const { t } = useI18n();
     const [decks, setDecks] = useState<DeckState[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [visibleDeckCount, setVisibleDeckCount] = useState<number>(2);
+    const [visibleDeckCount, setVisibleDeckCount] = useState<number>(visibleProp ?? 2);
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
     const [loadingDeckId, setLoadingDeckId] = useState<number | null>(null);
+
+    useEffect(() => {
+        if (typeof visibleProp === "number" && Number.isFinite(visibleProp) && visibleProp > 0) {
+            setVisibleDeckCount(visibleProp);
+        }
+    }, [visibleProp]);
 
     useEffect(() => {
         let isMounted = true;
@@ -290,6 +301,10 @@ function Mixer() {
         loadDecks();
 
         const loadConfig = async () => {
+            if (typeof visibleProp === "number") {
+                // controlado externamente
+                return;
+            }
             const api = (window as any).nevealdj;
             if (!api?.getConfig) {
                 return;
@@ -301,7 +316,9 @@ function Mixer() {
                 }
                 const requested = Number(config?.mixer?.visibleDeckCount);
                 if (Number.isFinite(requested) && requested > 0) {
-                    setVisibleDeckCount(Math.floor(requested));
+                    const next = Math.floor(requested);
+                    setVisibleDeckCount(next);
+                    onVisibleDeckCountChange?.(next);
                 }
             } catch (err) {
                 console.warn("Mixer: failed to load config", err);
@@ -343,7 +360,7 @@ function Mixer() {
                 window.removeEventListener(FILE_SELECTED_EVENT, handleFileSelection as EventListener);
             }
         };
-    }, [t]);
+    }, [t, visibleProp, onVisibleDeckCountChange]);
 
     const handleVolumeChange = useCallback((deckId: number, volume: number) => {
         setDecks((prev) =>

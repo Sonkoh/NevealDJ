@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
-const { loadConfig, loadLocale } = require('./config');
+const { loadConfig, loadLocale, defaults: DEFAULTS, configPath } = require('./config');
+const fs = require('node:fs');
 
 const loadAppStrings = () => {
   try {
@@ -88,6 +89,25 @@ app.whenReady().then(() => {
 });
 
 require("./endpoints")();
+
+ipcMain.handle('config:set', async (_event, partial) => {
+  try {
+    const current = loadConfig();
+    const next = {
+      ...current,
+      ...partial,
+      mixer: {
+        ...(current.mixer || DEFAULTS.mixer),
+        ...(partial?.mixer || {}),
+      },
+    };
+    fs.writeFileSync(configPath, JSON.stringify(next, null, 2));
+    return next;
+  } catch (error) {
+    console.error('[config:set] failed', error);
+    throw error;
+  }
+});
 
 ipcMain.on('ui:expand-window', (event, payload) => {
   try {
