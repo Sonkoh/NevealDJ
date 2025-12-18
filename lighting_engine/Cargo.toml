@@ -1,0 +1,11 @@
+[package]
+name = "nevealdj_lighting_engine"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "3.7.0", features = ["napi4"] }
+napi-derive = "3.4.0"
