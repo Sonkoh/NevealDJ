@@ -1,5 +1,6 @@
-import { Tree, type NodeRendererProps } from "react-arborist";
+import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { useEffect, useState } from "react";
+import type { RefObject } from "react";
 import { type LightingDevice } from "../types/lighting";
 
 type Props = {
@@ -7,7 +8,14 @@ type Props = {
     refreshToken?: number;
     focusDeviceId?: string | number | null;
     onSelectDevice?: (device: LightingDevice | null) => void;
+    treeRef?: RefObject<TreeApi<LightingDevice>>;
 };
+
+const type_to_icon = {
+    "FOG_MACHINE": "pi pi-cloud",
+    "BEAM_LIGHT": "pi pi-lightbulb",
+    "PAR_LED": "pi pi-circle-on",
+}
 
 const normalizeDevices = (input: any[], parentId = "device"): LightingDevice[] => {
     if (!Array.isArray(input)) return [];
@@ -45,11 +53,20 @@ function Node({ node, style, dragHandle }: NodeRendererProps<any>) {
     );
 }
 
-function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDevice }: Props) {
+function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
     const [devices, setDevices] = useState<LightingDevice[]>([]);
     const [sceneTitle, setSceneTitle] = useState<string>("Scene");
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!focusDeviceId || !treeRef?.current || !devices.length) return;
+        const id = String(focusDeviceId);
+        const raf = requestAnimationFrame(() => {
+            treeRef.current?.select(id);
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [focusDeviceId, devices, treeRef]);
 
     useEffect(() => {
         if (!scenePath) {
@@ -102,7 +119,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         {
             name: sceneTitle,
             id: "root",
-            children: devices,
+            children: [...devices].sort((a, b) => a.position - b.position),
             icon: "pi pi-sliders-v",
             open: true,
         },
@@ -110,6 +127,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
 
     return (
         <Tree
+            ref={treeRef ?? undefined}
             data={treeData}
             openByDefault
             disableDrag={(data) => data?.id === "root"}
@@ -124,10 +142,9 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                 if (!onSelectDevice) return;
                 const first = nodes?.[0];
                 if (!first || first.data?.id === "root") {
-                    onSelectDevice(null);
-                } else {
-                    onSelectDevice(first.data as LightingDevice);
+                    return; // keep current focus; root/empty shouldn't clear selection
                 }
+                onSelectDevice(first.data as LightingDevice);
             }}
             className="p-1"
         >

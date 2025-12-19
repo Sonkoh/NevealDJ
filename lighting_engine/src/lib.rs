@@ -82,7 +82,7 @@ pub enum DeviceType {
     FogMachine,
     #[serde(rename = "PAR_LED")]
     ParLed,
-    #[serde(rename = "BEAM")]
+    #[serde(rename = "BEAM_LIGHT")]
     Beam,
 }
 

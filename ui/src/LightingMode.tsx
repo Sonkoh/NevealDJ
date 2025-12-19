@@ -1,9 +1,10 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import Workspace from './components/WorkSpace';
 import DMXDevicesList from './components/DMXDevicesList';
 import { useI18n } from './i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
 import type { LightingDevice } from './types/lighting';
+import type { TreeApi } from 'react-arborist';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -20,6 +21,7 @@ function LightingMode() {
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
   const [focusDeviceId, setFocusDeviceId] = useState<string | number | null>(null);
   const [activeDevice, setActiveDevice] = useState<LightingDevice | null>(null);
+  const tree = useRef<TreeApi<LightingDevice> | null>(null);
   const {
     sceneName,
     setSceneName,
@@ -109,6 +111,15 @@ function LightingMode() {
     loadScenes();
   }, []);
 
+  useEffect(() => {
+    if (!focusDeviceId || !tree.current) return;
+    const id = String(focusDeviceId);
+    const raf = requestAnimationFrame(() => {
+      tree.current?.select(id);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [focusDeviceId, devicesRefresh]);
+
   return (
     <main className="h-full flex flex-col min-h-0 relative">
       {showCreator && (
@@ -190,6 +201,7 @@ function LightingMode() {
               scenePath={configScenePath}
               refreshToken={devicesRefresh}
               focusDeviceId={focusDeviceId}
+              treeRef={tree}
               onSelectDevice={(device) => {
                 setActiveDevice(device);
                 setFocusDeviceId(device?.id ?? null);
