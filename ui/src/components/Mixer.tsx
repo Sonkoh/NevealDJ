@@ -1,6 +1,7 @@
-import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import { Knob } from "primereact/knob";
+import Fader from "./Fader";
 import {
     FILE_SELECTED_EVENT,
     dispatchAppError,
@@ -90,39 +91,8 @@ const LevelMeter = ({ level }: LevelMeterProps) => {
 
 function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack }: MixerFaderProps) {
     const { t } = useI18n();
-    const trackRef = useRef<HTMLDivElement | null>(null);
-
-    const updateFromPointer = (clientY: number) => {
-        const track = trackRef.current;
-        if (!track) return;
-        const rect = track.getBoundingClientRect();
-        const relativeY = clamp(clientY - rect.top, 0, rect.height);
-        const percent = 1 - relativeY / rect.height;
-        onVolumeChange(deck.id, clamp(percent, 0, 1));
-    };
-
-    const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-        event.preventDefault();
-        event.stopPropagation();
-        updateFromPointer(event.clientY);
-
-        const handleMove = (moveEvent: PointerEvent) => {
-            moveEvent.preventDefault();
-            updateFromPointer(moveEvent.clientY);
-        };
-
-        const handleUp = () => {
-            window.removeEventListener("pointermove", handleMove);
-            window.removeEventListener("pointerup", handleUp);
-        };
-
-        window.addEventListener("pointermove", handleMove);
-        window.addEventListener("pointerup", handleUp);
-    };
-
     const safeVolume = clamp(deck.volume ?? 0, 0, 1);
     const meterLevel = getLevelFromDeck(deck);
-    const faderTop = `${(1 - safeVolume) * 100}%`;
 
     const initialEq = getDeckEq(deck);
     const [eqLow, setEqLow] = useState(initialEq.low);
@@ -235,22 +205,14 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
                 </div>
             </div>
             <div
-                ref={trackRef}
-                className="relative flex-1 max-h-[50px] w-6 my-3 cursor-grab active:cursor-grabbing"
-                onPointerDown={handlePointerDown}
+                className="flex-1"
             >
-                <div className="absolute inset-x-1/2 -translate-x-1/2 h-full w-[2px] bg-gray-700" />
-                <div className="absolute inset-0 flex flex-col items-center justify-between pointer-events-none">
-                    {[...Array(3)].map((_, idx) => (
-                        <div
-                            key={idx}
-                            className={`h-px w-6 bg-gray-500`}
-                        />
-                    ))}
-                </div>
-                <div
-                    className="absolute left-1/2 w-6 h-2 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10"
-                    style={{ top: faderTop }}
+                <Fader
+                    value={safeVolume}
+                    onChange={(v) => onVolumeChange(deck.id, clamp(v, 0, 1))}
+                    min={0}
+                    max={1}
+                    height={50}
                     title={`${Math.round(safeVolume * 100)}%`}
                 />
             </div>
