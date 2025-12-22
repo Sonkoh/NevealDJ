@@ -27,6 +27,7 @@ const {
     init: initLightingEngine,
     lightingScenesDir,
     listScenes,
+    listDeviceTypes,
     createScene,
     readScene,
     setActiveScene,
@@ -480,13 +481,23 @@ module.exports = () => {
             payload?.enabled === undefined || payload?.enabled === null
                 ? undefined
                 : Boolean(payload.enabled);
+        const deviceType = typeof payload?.deviceType === "string" ? payload.deviceType : undefined;
         if (typeof deviceId !== "string" || !deviceId.trim()) {
             throw new Error("deviceId is required");
         }
         try {
-            return setDeviceMeta(path, deviceId, name, enabled);
+            return setDeviceMeta(path, deviceId, name, enabled, deviceType);
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:list-device-types", async () => {
+        try {
+            return listDeviceTypes();
+        } catch (err) {
+            console.warn("[lighting:list-device-types] failed", err);
             throw err;
         }
     });

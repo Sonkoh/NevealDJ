@@ -1,9 +1,13 @@
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use serde::{Deserialize, Serialize};
 
+mod types;
+mod device_defs;
 mod engine;
 mod scenes;
+
+pub use types::*;
+pub use device_defs::*;
 
 #[napi]
 pub fn init() -> Result<()> {
@@ -25,65 +29,6 @@ impl LightingEngine {
     pub fn ping(&self) -> String {
         "lighting_engine base ready".to_string()
     }
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[napi(object)]
-pub struct SceneMeta {
-    pub name: String,
-    pub file_name: String,
-    pub path: String,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[napi(object)]
-pub struct Scene {
-    pub name: String,
-    pub created_at: String,
-    pub devices: Vec<LightingDevice>,
-    pub cues: Vec<SceneCue>,
-    pub path: String,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[napi(object)]
-pub struct SceneCue {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[napi(object)]
-pub struct LightingDevice {
-    pub id: String,
-    pub name: String,
-    pub icon: Option<String>,
-    pub children: Option<Vec<LightingDevice>>,
-    pub enabled: Option<bool>,
-    #[serde(rename = "type")]
-    pub device_type: Option<DeviceType>,
-    pub channels: Option<Vec<DeviceChannel>>,
-    pub assigned_channel: Option<u32>,
-    pub position: Option<u32>,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[napi(object)]
-pub struct DeviceChannel {
-    pub id: String,
-    pub key: u32,
-    pub value: u32,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-#[napi(string_enum)]
-pub enum DeviceType {
-    #[serde(rename = "FOG_MACHINE")]
-    FogMachine,
-    #[serde(rename = "PAR_LED")]
-    ParLed,
-    #[serde(rename = "BEAM_LIGHT")]
-    Beam,
 }
 
 #[napi]
@@ -143,8 +88,14 @@ pub fn set_device_meta(
     device_id: String,
     name: Option<String>,
     enabled: Option<bool>,
+    device_type: Option<String>,
 ) -> Result<Scene> {
-    scenes::set_device_meta(path, device_id, name, enabled).map_err(to_napi)
+    scenes::set_device_meta(path, device_id, name, enabled, device_type).map_err(to_napi)
+}
+
+#[napi]
+pub fn list_device_types() -> Vec<DeviceTypeInfo> {
+    device_defs::device_type_infos()
 }
 
 fn to_napi(err: anyhow::Error) -> Error {

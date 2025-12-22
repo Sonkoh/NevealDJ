@@ -160,14 +160,13 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
     Ok(LightingDevice {
         id: format!("device-{}", now_millis()),
         name: "Device".to_string(),
-        icon: None,
         children: None,
-    enabled: Some(true),
-    device_type: None,
-    channels: Some(Vec::new()),
-    assigned_channel: None,
-    position: None,
-  })
+        enabled: Some(true),
+        device_type: Some(crate::DeviceType::Custom),
+        channels: Some(Vec::new()),
+        assigned_channel: None,
+        position: None,
+    })
 }
 
 pub fn add_device_to_scene(path: Option<String>) -> anyhow::Result<Scene> {
@@ -240,6 +239,7 @@ pub fn set_device_meta(
     device_id: String,
     name: Option<String>,
     enabled: Option<bool>,
+    device_type: Option<String>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     let raw = fs::read_to_string(&resolved)
@@ -253,6 +253,12 @@ pub fn set_device_meta(
             }
             if let Some(flag) = enabled {
                 dev.enabled = Some(flag);
+            }
+            if let Some(dt) = device_type
+                .as_ref()
+                .and_then(|s| parse_device_type(s.as_str()))
+            {
+                dev.device_type = Some(dt);
             }
             found = true;
             break;
@@ -362,19 +368,33 @@ fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
             if d.position.is_none() {
                 d.position = Some(idx as u32);
             }
-            if d.icon.is_none() {
-                d.icon = icon_for_device_type(d.device_type.as_ref());
+            if d.device_type.is_none() {
+                d.device_type = Some(crate::DeviceType::Custom);
             }
             d
         })
         .collect()
 }
 
-fn icon_for_device_type(device_type: Option<&crate::DeviceType>) -> Option<String> {
-    match device_type {
-        Some(crate::DeviceType::FogMachine) => Some("fog".to_string()),
-        Some(crate::DeviceType::ParLed) => Some("par-led".to_string()),
-        Some(crate::DeviceType::Beam) => Some("beam".to_string()),
-        None => None,
+fn parse_device_type(input: &str) -> Option<crate::DeviceType> {
+    match input.to_uppercase().as_str() {
+        "CUSTOM" => Some(crate::DeviceType::Custom),
+        "FOG_MACHINE" => Some(crate::DeviceType::FogMachine),
+        "PAR_LED" => Some(crate::DeviceType::ParLed),
+        "BEAM_LIGHT" | "BEAM_MOVING_HEAD" | "BEAM" => Some(crate::DeviceType::BeamMovingHead),
+        "WASH_MOVING_HEAD" | "WASH" => Some(crate::DeviceType::WashMovingHead),
+        "SPOT_MOVING_HEAD" | "SPOT" => Some(crate::DeviceType::SpotMovingHead),
+        "STROBE" => Some(crate::DeviceType::Strobe),
+        "HAZER" => Some(crate::DeviceType::Hazer),
+        "CO2" => Some(crate::DeviceType::Co2),
+        "SPARKULAR" => Some(crate::DeviceType::Sparkular),
+        "DMX_FAN" => Some(crate::DeviceType::DmxFan),
+        "PIXEL_BAR" => Some(crate::DeviceType::PixelBar),
+        "MATRIX_PANEL" => Some(crate::DeviceType::MatrixPanel),
+        "LASER" => Some(crate::DeviceType::Laser),
+        "DMX_NODE" => Some(crate::DeviceType::DmxNode),
+        "DIMMER_PACK" => Some(crate::DeviceType::DimmerPack),
+        "RELAY" => Some(crate::DeviceType::Relay),
+        _ => None,
     }
 }

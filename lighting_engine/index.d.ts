@@ -17,10 +17,37 @@ export interface DeviceChannel {
   value: number
 }
 
+export interface DeviceChannelInfo {
+  id: string
+  name: string
+  description: string
+}
+
 export declare const enum DeviceType {
+  Custom = 'Custom',
   FogMachine = 'FogMachine',
   ParLed = 'ParLed',
-  Beam = 'Beam'
+  WashMovingHead = 'WashMovingHead',
+  BeamMovingHead = 'BeamMovingHead',
+  SpotMovingHead = 'SpotMovingHead',
+  Strobe = 'Strobe',
+  Hazer = 'Hazer',
+  Co2 = 'Co2',
+  Sparkular = 'Sparkular',
+  DmxFan = 'DmxFan',
+  PixelBar = 'PixelBar',
+  MatrixPanel = 'MatrixPanel',
+  Laser = 'Laser',
+  DmxNode = 'DmxNode',
+  DimmerPack = 'DimmerPack',
+  Relay = 'Relay'
+}
+
+export interface DeviceTypeInfo {
+  id: string
+  description: string
+  translationKey: string
+  channels: Array<DeviceChannelInfo>
 }
 
 export declare function getActiveScene(): SceneMeta | null
@@ -30,7 +57,6 @@ export declare function init(): void
 export interface LightingDevice {
   id: string
   name: string
-  icon?: string
   children?: Array<LightingDevice>
   enabled?: boolean
   deviceType?: DeviceType
@@ -40,6 +66,8 @@ export interface LightingDevice {
 }
 
 export declare function lightingScenesDir(): string
+
+export declare function listDeviceTypes(): Array<DeviceTypeInfo>
 
 export declare function listScenes(): Array<SceneMeta>
 
@@ -68,4 +96,4 @@ export declare function setActiveScene(path: string): SceneMeta
 
 export declare function setDeviceChannel(path: string | undefined | null, deviceId: string, channel?: number | undefined | null): Scene
 
-export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null): Scene
+export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null): Scene

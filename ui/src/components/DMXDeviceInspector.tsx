@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "../i18n";
 import type { LightingDevice } from "../types/lighting";
 
 type Props = {
@@ -32,19 +33,80 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     return null;
   }
 
+  const { t } = useI18n();
+  const normalizeType = (raw: any) => {
+    const val = raw ?? "";
+    const str = String(val);
+    if (!str) return "CUSTOM";
+    const snake = str
+      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+      .replace(/[\s-]+/g, "_")
+      .toUpperCase();
+    return snake || "CUSTOM";
+  };
+
+  const [availableTypes, setAvailableTypes] = useState<
+    {
+      id: string;
+      description: string;
+      translation_key?: string;
+      channels: { id: string; name: string; description: string }[];
+    }[]
+  >([]);
   const [channelDigits, setChannelDigits] = useState<string>(() =>
     sanitizeChannelDigits(getAssignedChannel(device)),
   );
   const [name, setName] = useState<string>(device.name ?? "");
   const [enabled, setEnabled] = useState<boolean>(Boolean(device.enabled ?? true));
+  const [deviceType, setDeviceType] = useState<string>(
+    normalizeType((device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM"),
+  );
 
   useEffect(() => {
     setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
     setName(device.name ?? "");
     setEnabled(Boolean(device.enabled ?? true));
+    setDeviceType(
+      normalizeType((device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM"),
+    );
   }, [device]);
 
-  const displayChannel = formatChannel(channelDigits);
+  useEffect(() => {
+    (async () => {
+      try {
+        const list =
+          ((await (window as any).nevealdj?.listLightingDeviceTypes?.()) as
+            | { id: string; description: string; channels: any[] }[]
+            | null
+            | undefined) ?? [];
+        if (Array.isArray(list) && list.length) {
+          setAvailableTypes(
+            list.map((t) => ({
+              ...t,
+              id: normalizeType(t.id),
+            })),
+          );
+        }
+      } catch (err) {
+        console.warn("Failed to load device types", err);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!availableTypes.length) return;
+    const current = normalizeType(
+      (device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM",
+    );
+    const hasCurrent = availableTypes.some((t) => t.id === current);
+    if (hasCurrent) {
+      setDeviceType(current);
+    } else {
+      setDeviceType(availableTypes[0].id);
+    }
+  }, [availableTypes, device]);
+
+  const displayChannel = "d" +formatChannel(channelDigits);
 
   const persistChannel = (digits: string) => {
     const formatted = formatChannel(digits);
@@ -66,13 +128,14 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     }
   };
 
-  const persistMeta = (nextName?: string, nextEnabled?: boolean) => {
+  const persistMeta = (nextName?: string, nextEnabled?: boolean, nextType?: string) => {
     const payload: any = {
       path: scenePath ?? undefined,
       deviceId: String(device.id),
     };
     if (nextName !== undefined) payload.name = nextName;
     if (nextEnabled !== undefined) payload.enabled = nextEnabled;
+    if (nextType !== undefined) payload.deviceType = nextType || null;
     try {
       (window as any).nevealdj?.setLightingDeviceMeta?.(payload);
       window.dispatchEvent(
@@ -81,6 +144,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
             deviceId: String(device.id),
             name: nextName,
             enabled: nextEnabled,
+            device_type: nextType,
           },
         }),
       );
@@ -129,7 +193,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
           className="text-2xl text-gray-500 sevenseg appearance-none w-full bg-transparent border-0 outline-none text-center"
         />
       </div>
-      <div className="module-1 p-2 h-full">
+      <div className="module-1 p-2">
         <div className="grid gap-2">
 
           <div className="grid grid-cols-2 gap-2">
@@ -161,6 +225,60 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
             />
           </div>
         </div>
+      </div>
+      <div className="module p-1">
+        <label
+          htmlFor="topbar-decks"
+          className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
+        >
+          <i className="pi pi-angle-left"></i>
+          <select
+            value={deviceType}
+            onChange={(e) => {
+              const nextType = normalizeType(e.target.value);
+              setDeviceType(nextType);
+              persistMeta(undefined, undefined, nextType);
+            }}
+            className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
+          >
+            {(availableTypes.length
+              ? availableTypes
+              : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
+            ).map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.id.replace(/_/g, " ")} ({type.channels.length})
+              </option>
+            ))}
+          </select>
+          <i className="pi pi-angle-right"></i>
+        </label>
+      </div>
+      <div className="module-1 p-1">
+        <p className="text-gray-500 text-[.8em]">
+          {
+            (availableTypes.length
+              ? availableTypes
+              : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
+            ).find((t) => t.id === deviceType)?.translation_key
+              ? t(
+                  (availableTypes.length
+                    ? availableTypes
+                    : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
+                  ).find((t) => t.id === deviceType)!.translation_key as string,
+                  (availableTypes.length
+                    ? availableTypes
+                    : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
+                  ).find((t) => t.id === deviceType)!.description,
+                )
+              : (availableTypes.length
+                  ? availableTypes
+                  : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
+                ).find((t) => t.id === deviceType)?.description || ""
+          }
+        </p>
+      </div>
+      <div className="module-1 p-1 h-full">
+        
       </div>
     </main>
   );

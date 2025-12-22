@@ -1,7 +1,6 @@
 export type LightingDevice = {
   id: string | number;
   name: string;
-  icon?: any;
   children?: LightingDevice[];
   enabled?: boolean;
   type?: DeviceType;
@@ -17,4 +16,21 @@ export type DeviceChannel = {
   value: number;
 };
 
-export type DeviceType = "FOG_MACHINE" | "PAR_LED" | "BEAM";
+export type DeviceType =
+  | "CUSTOM"
+  | "FOG_MACHINE"
+  | "PAR_LED"
+  | "WASH_MOVING_HEAD"
+  | "BEAM_MOVING_HEAD"
+  | "SPOT_MOVING_HEAD"
+  | "STROBE"
+  | "HAZER"
+  | "CO2"
+  | "SPARKULAR"
+  | "DMX_FAN"
+  | "PIXEL_BAR"
+  | "MATRIX_PANEL"
+  | "LASER"
+  | "DMX_NODE"
+  | "DIMMER_PACK"
+  | "RELAY";

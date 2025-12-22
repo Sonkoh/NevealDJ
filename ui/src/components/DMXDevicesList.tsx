@@ -11,11 +11,15 @@ type Props = {
     treeRef?: RefObject<TreeApi<LightingDevice>>;
 };
 
-const type_to_icon = {
-    "FOG_MACHINE": "pi pi-cloud",
-    "BEAM_LIGHT": "pi pi-lightbulb",
-    "PAR_LED": "pi pi-circle-on",
-}
+const normalizeTypeId = (val: any): string | undefined => {
+    if (val === null || val === undefined) return undefined;
+    const str = String(val);
+    if (!str) return undefined;
+    return str
+        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+        .replace(/[\s-]+/g, "_")
+        .toUpperCase();
+};
 
 const normalizeDevices = (input: any[], parentId = "device"): LightingDevice[] => {
     if (!Array.isArray(input)) return [];
@@ -25,12 +29,15 @@ const normalizeDevices = (input: any[], parentId = "device"): LightingDevice[] =
             typeof item?.name === "string" && item.name.trim()
                 ? item.name.trim()
                 : `Device ${index + 1}`;
+        const device_type = normalizeTypeId(item?.device_type ?? item?.deviceType ?? item?.type);
         return {
             ...item,
             id,
             name,
+            device_type,
+            deviceType: undefined,
+            type: undefined,
             children: null,
-            icon: item?.icon ?? "pi pi-sliders-v",
         };
     });
 };
@@ -62,7 +69,6 @@ type NodeExtras = {
 };
 
 function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any> & NodeExtras) {
-    const iconClass = node.data.icon ? String(node.data.icon) : "pi pi-sliders-v";
     const isSelected = node.isSelected;
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -85,7 +91,6 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
         >
             {node.data.id === "root" ?
                 <b className="px-1">
-                    <i className={`${iconClass} text-[.8em] mr-1`} />
                     {node.data.name}
                 </b>
                 :
@@ -180,7 +185,8 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         const handleExternalUpdate = (event: CustomEvent) => {
             const deviceId = String(event?.detail?.deviceId ?? "");
             if (!deviceId) return;
-            const { channel, name, enabled } = event.detail || {};
+            const { channel, name, enabled, device_type, deviceType } = event.detail || {};
+            const nextType = device_type ?? deviceType;
 
             if (channel !== undefined) {
                 const digits = sanitizeChannelDigits(String(channel ?? ""));
@@ -191,7 +197,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                 }
             }
 
-            if (name !== undefined || enabled !== undefined) {
+            if (name !== undefined || enabled !== undefined || nextType !== undefined) {
                 setDevices((prev) =>
                     prev.map((d) =>
                         String(d.id) === deviceId
@@ -199,7 +205,8 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                                   ...d,
                                   name: name !== undefined ? name : d.name,
                                   enabled: enabled !== undefined ? enabled : d.enabled,
-                              }
+                                  device_type: nextType !== undefined ? nextType : (d as any).device_type,
+                            }
                             : d,
                     ),
                 );

@@ -121,6 +121,33 @@ function LightingMode() {
     return () => cancelAnimationFrame(raf);
   }, [focusDeviceId, devicesRefresh]);
 
+  useEffect(() => {
+    const handleDeviceUpdate = (event: CustomEvent) => {
+      const detail = event.detail || {};
+      const deviceId = detail.deviceId ?? detail.id;
+      if (!deviceId || !activeDevice || String(activeDevice.id) !== String(deviceId)) return;
+      setActiveDevice((prev) => {
+        if (!prev) return prev;
+        const nextType = detail.device_type ?? detail.deviceType;
+        return {
+          ...prev,
+          name: detail.name !== undefined ? detail.name : prev.name,
+          enabled: detail.enabled !== undefined ? detail.enabled : prev.enabled,
+          device_type: nextType !== undefined ? nextType : (prev as any).device_type,
+          deviceType: undefined,
+          assignedChannel:
+            detail.channel !== undefined ? detail.channel : (prev as any).assignedChannel,
+        };
+      });
+    };
+    // @ts-ignore CustomEvent typing
+    window.addEventListener("dmx-device-updated", handleDeviceUpdate as EventListener);
+    return () => {
+      // @ts-ignore
+      window.removeEventListener("dmx-device-updated", handleDeviceUpdate as EventListener);
+    };
+  }, [activeDevice]);
+
   return (
     <main className="h-full flex flex-col min-h-0 relative">
       {showCreator && (
