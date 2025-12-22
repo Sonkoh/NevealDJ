@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
   setActiveLightingScene: (path) => ipcRenderer.invoke('lighting:set-active', path),
   getActiveLightingScene: () => ipcRenderer.invoke('lighting:get-active'),
   openLightingScenesDir: () => ipcRenderer.invoke('lighting:open-scenes-dir'),
+  setLightingDeviceChannel: ({ path, deviceId, channel }) =>
+    ipcRenderer.invoke('lighting:set-device-channel', { path, deviceId, channel }),
   subscribeToEngineState: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('engine:state', listener);

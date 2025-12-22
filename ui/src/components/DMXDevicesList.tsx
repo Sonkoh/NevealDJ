@@ -43,6 +43,13 @@ const formatChannel = (digits: string) => {
     return base.padStart(3, "0").slice(-3);
 };
 
+const getAssignedChannel = (device: any): number | null => {
+    if (!device) return null;
+    if (device.assigned_channel !== undefined) return device.assigned_channel;
+    if (device.assignedChannel !== undefined) return device.assignedChannel;
+    return null;
+};
+
 const initialChannelDigits = (value: unknown) => {
     const num = Number(value);
     if (!Number.isFinite(num) || num < 0) return "";
@@ -162,7 +169,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
             const next: Record<string, string> = {};
             for (const device of devices) {
                 const id = String(device.id);
-                const existing = prev[id] ?? initialChannelDigits(device.assigned_channel);
+                const existing = prev[id] ?? initialChannelDigits(getAssignedChannel(device));
                 next[id] = formatChannel(existing);
             }
             return next;
@@ -184,6 +191,24 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
             }
             return changed ? next : prev;
         });
+        const channelNumber = Number(formatted);
+        if (!Number.isFinite(channelNumber)) return;
+        const payloads = ids
+            .filter((id) => id && id !== "root")
+            .map((id) => ({
+                path: scenePath ?? undefined,
+                deviceId: id,
+                channel: channelNumber,
+            }));
+        if (payloads.length) {
+            payloads.forEach((p) => {
+                try {
+                    (window as any).nevealdj?.setLightingDeviceChannel?.(p);
+                } catch (err) {
+                    console.warn("Failed to persist channel", err);
+                }
+            });
+        }
     };
 
     useEffect(() => {
@@ -238,7 +263,8 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     const renderNode = (nodeProps: NodeRendererProps<any>) => {
         const rawId = nodeProps?.node?.data?.id;
         const id = rawId == null ? "" : String(rawId);
-        const channelDigits = channelsById[id] ?? formatChannel(initialChannelDigits(nodeProps?.node?.data?.assigned_channel));
+        const channelDigits =
+            channelsById[id] ?? formatChannel(initialChannelDigits(getAssignedChannel(nodeProps?.node?.data)));
         return (
             <Node
                 {...nodeProps}

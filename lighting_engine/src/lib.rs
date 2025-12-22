@@ -128,6 +128,15 @@ pub fn add_device_to_scene(path: Option<String>) -> Result<Scene> {
     scenes::add_device_to_scene(path).map_err(to_napi)
 }
 
+#[napi]
+pub fn set_device_channel(
+    path: Option<String>,
+    device_id: String,
+    channel: Option<u32>,
+) -> Result<Scene> {
+    scenes::set_device_channel(path, device_id, channel).map_err(to_napi)
+}
+
 fn to_napi(err: anyhow::Error) -> Error {
     Error::new(Status::GenericFailure, err.to_string())
 }

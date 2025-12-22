@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import Workspace from './components/WorkSpace';
 import DMXDevicesList from './components/DMXDevicesList';
+import DMXDeviceInspector from './components/DMXDeviceInspector';
 import { useI18n } from './i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
 import type { LightingDevice } from './types/lighting';
@@ -277,15 +278,12 @@ function LightingMode() {
             )}
           </div>
         </main>
-        <div className="module-1">
-          <div className="p-2 overflow-auto h-full">
-            {configScenePath && !configError && activeDevice ? (
-              <pre className="text-xs text-gray-300 whitespace-pre-wrap break-words">
-                {JSON.stringify(activeDevice, null, 2)}
-              </pre>
-            ) : null}
-          </div>
-        </div>
+        <DMXDeviceInspector
+              device={activeDevice}
+              hasScene={Boolean(configScenePath)}
+              hasConfigError={configError}
+            />
+        
       </main>
       <main className="grid grid-cols-[300px_1fr] h-[300px]">
         <div className="module-1">

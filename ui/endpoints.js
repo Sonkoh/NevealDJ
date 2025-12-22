@@ -33,6 +33,7 @@ const {
     getActiveScene,
     createDeviceTemplate,
     addDeviceToScene,
+    setDeviceChannel,
 } = require(lightingModulePath);
 
 init();
@@ -445,6 +446,27 @@ module.exports = () => {
             return addDeviceToScene(input);
         } catch (err) {
             console.warn("[lighting:add-device] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-device-channel", async (_event, payload) => {
+        const deviceId = payload?.deviceId;
+        const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
+        const channel =
+            payload?.channel === null || payload?.channel === undefined
+                ? null
+                : Number(payload.channel);
+        if (typeof deviceId !== "string" || !deviceId.trim()) {
+            throw new Error("deviceId is required");
+        }
+        if (channel !== null && (!Number.isFinite(channel) || channel < 0)) {
+            throw new Error("channel must be a non-negative number or null");
+        }
+        try {
+            return setDeviceChannel(path, deviceId, channel === null ? null : Math.floor(channel));
+        } catch (err) {
+            console.warn("[lighting:set-device-channel] failed", err);
             throw err;
         }
     });
