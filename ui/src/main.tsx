@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource/nunito/400.css';
 import '@fontsource/nunito/600.css';
 import '@fontsource/nunito/700.css';
+import '@fontsource/dseg7-classic/400.css';
 import './index.css';
 import TopBar, { type ModeKey } from './components/TopBar.tsx';
 import Deck from './components/Deck.tsx';

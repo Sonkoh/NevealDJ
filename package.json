@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "@fontsource/dseg14-classic": "^5.2.5",
+    "@fontsource/dseg14-modern": "^5.2.5",
+    "@fontsource/dseg7-classic": "^5.2.5",
+    "@fontsource/dseg7-modern": "^5.2.5"
+  }
+}

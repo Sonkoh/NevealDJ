@@ -8,6 +8,7 @@
     "electron": "npm run build && electron ./main.js"
   },
   "dependencies": {
+    "@fontsource/dseg7-classic": "^5.2.5",
     "@fontsource/nunito": "^5.2.7",
     "primeicons": "^7.0.0",
     "primereact": "^10.9.7",

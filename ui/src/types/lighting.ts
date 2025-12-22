@@ -6,7 +6,7 @@ export type LightingDevice = {
   enabled?: boolean;
   type?: DeviceType;
   channels?: DeviceChannel[];
-  assigned_channel?: number;
+  assigned_channel?: number|null;
   position?: number;
   [key: string]: any;
 };

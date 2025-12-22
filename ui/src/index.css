@@ -50,3 +50,13 @@ main {
   width: 100%;
   background-color: #0e1116;
 }
+
+.sevenseg {
+  font-family: "DSEG7 Classic", monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+[role="treeitem"] {
+  outline: none;
+}

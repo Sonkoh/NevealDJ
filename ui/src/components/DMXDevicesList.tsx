@@ -1,5 +1,5 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { type LightingDevice } from "../types/lighting";
 
@@ -35,38 +35,92 @@ const normalizeDevices = (input: any[], parentId = "device"): LightingDevice[] =
     });
 };
 
-function Node({ node, style, dragHandle }: NodeRendererProps<any>) {
+const sanitizeChannelDigits = (raw: string) => raw.replace(/\D/g, "").slice(-3);
+
+const formatChannel = (digits: string) => {
+    const clean = sanitizeChannelDigits(digits);
+    const base = clean === "" ? "0" : clean;
+    return base.padStart(3, "0").slice(-3);
+};
+
+const initialChannelDigits = (value: unknown) => {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 0) return "";
+    const clamped = Math.min(999, Math.floor(num));
+    return sanitizeChannelDigits(clamped.toString());
+};
+
+type NodeExtras = {
+    channelDigits: string;
+};
+
+function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any> & NodeExtras) {
     const iconClass = node.data.icon ? String(node.data.icon) : "pi pi-sliders-v";
     const isSelected = node.isSelected;
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (!inputRef.current) return;
+        const displayChannel = (channelDigits || "").padStart(3, "0");
+        const nextPos = displayChannel.length;
+        inputRef.current.setSelectionRange(nextPos, nextPos);
+    }, [channelDigits]);
+
+    const displayChannel = (channelDigits || "").padStart(3, "0");
+
     return (
         <div
             style={{ ...style, backgroundColor: isSelected ? "var(--color-gray-900)" : undefined }}
             ref={dragHandle}
-            onClick={() => {
-                if (node.data.id === "root") return;
-                if (!node.isLeaf) node.toggle();
-            }}
+            data-selected={isSelected ? "true" : undefined}
+            tabIndex={node.data.id === "root" ? -1 : 0}
             className="cursor-pointer"
         >
-            <i className={`${iconClass} text-[.8em] mr-1`} /> {node.data.name}
+            {node.data.id === "root" ?
+                <b className="px-1">
+                    <i className={`${iconClass} text-[.8em] mr-1`} />
+                    {node.data.name}
+                </b>
+                :
+                <>
+                    <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
+                        <input
+                            ref={inputRef}
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]{0,3}"
+                            placeholder="---"
+                            value={displayChannel}
+                            readOnly
+                            tabIndex={-1}
+                            className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
+                        />
+                    </span>
+                    {node.data.name}
+                </>
+            }
         </div>
     );
 }
 
 function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
+    const internalTreeRef = treeRef ?? useRef<TreeApi<LightingDevice>>(null);
     const [devices, setDevices] = useState<LightingDevice[]>([]);
     const [sceneTitle, setSceneTitle] = useState<string>("Scene");
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
+    const [channelsById, setChannelsById] = useState<Record<string, string>>({});
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [channelInput, setChannelInput] = useState<string>("");
 
     useEffect(() => {
-        if (!focusDeviceId || !treeRef?.current || !devices.length) return;
+        if (!focusDeviceId || !internalTreeRef.current || !devices.length) return;
         const id = String(focusDeviceId);
         const raf = requestAnimationFrame(() => {
-            treeRef.current?.select(id);
+            internalTreeRef.current?.select(id);
         });
         return () => cancelAnimationFrame(raf);
-    }, [focusDeviceId, devices, treeRef]);
+    }, [focusDeviceId, devices, internalTreeRef]);
 
     useEffect(() => {
         if (!scenePath) {
@@ -103,6 +157,62 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         };
     }, [scenePath, refreshToken]);
 
+    useEffect(() => {
+        setChannelsById((prev) => {
+            const next: Record<string, string> = {};
+            for (const device of devices) {
+                const id = String(device.id);
+                const existing = prev[id] ?? initialChannelDigits(device.assigned_channel);
+                next[id] = formatChannel(existing);
+            }
+            return next;
+        });
+    }, [devices]);
+
+    const updateSelectedChannels = (digits: string, ids: string[] = selectedIds) => {
+        if (!ids.length) return;
+        const formatted = formatChannel(digits);
+        setChannelsById((prev) => {
+            const next = { ...prev };
+            let changed = false;
+            for (const id of ids) {
+                if (id === "root") continue;
+                if (next[id] !== formatted) {
+                    next[id] = formatted;
+                    changed = true;
+                }
+            }
+            return changed ? next : prev;
+        });
+    };
+
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (!selectedIds.length) return;
+            const target = event.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+                return;
+            }
+            const key = event.key;
+            let nextRaw: string | null = null;
+            // Ensure focus is within the tree
+            if (!(internalTreeRef.current as any)?.listEl?.current?.contains(document.activeElement))
+                return;
+            if (/^[0-9]$/.test(key) && parseInt(channelInput + key) < 1000) {
+                nextRaw = sanitizeChannelDigits((channelInput + key).slice(-3));
+            } else if (key === "Backspace") {
+                nextRaw = channelInput.slice(0, -1);
+            } else {
+                return;
+            }
+            event.preventDefault();
+            setChannelInput(nextRaw);
+            updateSelectedChannels(nextRaw);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [channelInput, selectedIds]);
+
     if (!scenePath) {
         return null;
     }
@@ -125,30 +235,50 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         },
     ];
 
+    const renderNode = (nodeProps: NodeRendererProps<any>) => {
+        const rawId = nodeProps?.node?.data?.id;
+        const id = rawId == null ? "" : String(rawId);
+        const channelDigits = channelsById[id] ?? formatChannel(initialChannelDigits(nodeProps?.node?.data?.assigned_channel));
+        return (
+            <Node
+                {...nodeProps}
+                channelDigits={channelDigits}
+            />
+        );
+    };
+
     return (
         <Tree
-            ref={treeRef ?? undefined}
+            ref={internalTreeRef}
             data={treeData}
             openByDefault
             disableDrag={(data) => data?.id === "root"}
             disableDrop={({ parentNode }) => parentNode?.data?.id !== "root"}
-            selection={focusDeviceId ? String(focusDeviceId) : undefined}
             onToggle={(id) => {
                 if (id === "root") {
                     return false;
                 }
             }}
             onSelect={(nodes) => {
-                if (!onSelectDevice) return;
-                const first = nodes?.[0];
-                if (!first || first.data?.id === "root") {
-                    return; // keep current focus; root/empty shouldn't clear selection
+                const ids = (nodes ?? [])
+                    .map((n) => String(n?.data?.id ?? ""))
+                    .filter((id) => id && id !== "root");
+                setSelectedIds(ids);
+                if (ids.length) {
+                    const primary = ids[0];
+                    const raw = channelsById[primary] ?? initialChannelDigits(nodes?.[0]?.data?.assigned_channel);
+                    setChannelInput(sanitizeChannelDigits(raw));
+                } else {
+                    setChannelInput("");
                 }
-                onSelectDevice(first.data as LightingDevice);
+                const first = nodes?.[0];
+                if (onSelectDevice && first && first.data?.id !== "root") {
+                    onSelectDevice(first.data as LightingDevice);
+                }
             }}
             className="p-1"
         >
-            {Node}
+            {renderNode}
         </Tree>
     );
 }

@@ -159,12 +159,12 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
         name: "Device".to_string(),
         icon: None,
         children: None,
-        enabled: Some(true),
-        device_type: None,
-        channels: Some(Vec::new()),
-        assigned_channel: Some(0),
-        position: None,
-    })
+    enabled: Some(true),
+    device_type: None,
+    channels: Some(Vec::new()),
+    assigned_channel: None,
+    position: None,
+  })
 }
 
 pub fn add_device_to_scene(path: Option<String>) -> anyhow::Result<Scene> {
@@ -269,9 +269,6 @@ fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
         .enumerate()
         .map(|(idx, mut d)| {
             d.children = None; // only root holds children
-            if d.assigned_channel.is_none() {
-                d.assigned_channel = Some(0);
-            }
             if d.position.is_none() {
                 d.position = Some(idx as u32);
             }
