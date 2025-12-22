@@ -35,8 +35,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
   listLightingDeviceTypes: () => ipcRenderer.invoke('lighting:list-device-types'),
   setLightingDeviceChannel: ({ path, deviceId, channel }) =>
     ipcRenderer.invoke('lighting:set-device-channel', { path, deviceId, channel }),
-  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType }) =>
-    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType }),
+  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType, channels }) =>
+    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, channels }),
   subscribeToEngineState: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('engine:state', listener);

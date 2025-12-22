@@ -1,5 +1,6 @@
 use crate::engine;
 use crate::{LightingDevice, Scene, SceneCue, SceneMeta};
+use crate::device_defs;
 use anyhow::Context;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -240,6 +241,7 @@ pub fn set_device_meta(
     name: Option<String>,
     enabled: Option<bool>,
     device_type: Option<String>,
+    channels: Option<Vec<crate::DeviceChannel>>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     let raw = fs::read_to_string(&resolved)
@@ -258,7 +260,23 @@ pub fn set_device_meta(
                 .as_ref()
                 .and_then(|s| parse_device_type(s.as_str()))
             {
-                dev.device_type = Some(dt);
+                let current_type = dev.device_type.clone();
+                let changed_type = current_type.as_ref().map(|x| x.id()) != Some(dt.id());
+                dev.device_type = Some(dt.clone());
+                if changed_type {
+                    if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
+                        dev.channels = Some(defaults);
+                    } else {
+                        dev.channels = Some(Vec::new());
+                    }
+                } else if dev.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) && channels.is_none() {
+                    if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
+                        dev.channels = Some(defaults);
+                    }
+                }
+            }
+            if let Some(ch) = channels.as_ref() {
+                dev.channels = Some(ch.clone());
             }
             found = true;
             break;
@@ -370,6 +388,13 @@ fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
             }
             if d.device_type.is_none() {
                 d.device_type = Some(crate::DeviceType::Custom);
+            }
+            if d.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
+                if let Some(dt) = d.device_type.as_ref() {
+                    if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
+                        d.channels = Some(defaults);
+                    }
+                }
             }
             d
         })

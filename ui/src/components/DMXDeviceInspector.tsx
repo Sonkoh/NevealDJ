@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 import type { LightingDevice } from "../types/lighting";
+import Fader from "./Fader";
 
 type Props = {
   device: LightingDevice | null;
@@ -16,6 +17,11 @@ const formatChannel = (digits: string) => {
   const base = clean === "" ? "0" : clean;
   return base.padStart(3, "0").slice(-3);
 };
+
+const clampValue = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+const findDeviceById = (scene: any, id: string) =>
+  Array.isArray(scene?.devices) ? scene.devices.find((d: any) => String(d.id) === id) : undefined;
 
 const getAssignedChannel = (dev: LightingDevice | null) => {
   if (!dev) return "";
@@ -108,7 +114,15 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     }
   }, [availableTypes, device]);
 
-  const displayChannel = "d" +formatChannel(channelDigits);
+  const displayChannel = "d" + formatChannel(channelDigits);
+  const deviceChannels = useMemo(
+    () => {
+      const fromDevice = Array.isArray((device as any)?.channels) ? (device as any).channels : [];
+      console.log("[Inspector] device channels", device?.id, fromDevice);
+      return fromDevice;
+    },
+    [device],
+  );
 
   const persistChannel = (digits: string) => {
     const formatted = formatChannel(digits);
@@ -130,7 +144,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     }
   };
 
-  const persistMeta = (nextName?: string, nextEnabled?: boolean, nextType?: string) => {
+  const persistMeta = async (nextName?: string, nextEnabled?: boolean, nextType?: string) => {
     const payload: any = {
       path: scenePath ?? undefined,
       deviceId: String(device.id),
@@ -139,7 +153,18 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     if (nextEnabled !== undefined) payload.enabled = nextEnabled;
     if (nextType !== undefined) payload.deviceType = nextType || null;
     try {
-      (window as any).nevealdj?.setLightingDeviceMeta?.(payload);
+      const scene = await (window as any).nevealdj?.setLightingDeviceMeta?.(payload);
+      let found = findDeviceById(scene, String(device.id));
+      let channels = Array.isArray(found?.channels) ? found.channels : undefined;
+      if (!channels && scenePath) {
+        try {
+          const refreshed = await (window as any).nevealdj?.readLightingScene?.(scenePath);
+          found = findDeviceById(refreshed, String(device.id));
+          channels = Array.isArray(found?.channels) ? found.channels : undefined;
+        } catch (err) {
+          console.warn("[Inspector] failed to refresh scene after meta update", err);
+        }
+      }
       window.dispatchEvent(
         new CustomEvent("dmx-device-updated", {
           detail: {
@@ -147,6 +172,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
             name: nextName,
             enabled: nextEnabled,
             device_type: nextType,
+            channels,
           },
         }),
       );
@@ -155,11 +181,42 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     }
   };
 
+  const persistChannels = async (channels: any[]) => {
+    try {
+      const scene = await (window as any).nevealdj?.setLightingDeviceMeta?.({
+        path: scenePath ?? undefined,
+        deviceId: String(device.id),
+        channels,
+      });
+      let found = findDeviceById(scene, String(device.id));
+      let persisted = Array.isArray(found?.channels) ? found.channels : undefined;
+      if (!persisted && scenePath) {
+        try {
+          const refreshed = await (window as any).nevealdj?.readLightingScene?.(scenePath);
+          found = findDeviceById(refreshed, String(device.id));
+          persisted = Array.isArray(found?.channels) ? found.channels : undefined;
+        } catch (err) {
+          console.warn("[Inspector] failed to refresh scene after channels update", err);
+        }
+      }
+      if (!persisted) {
+        persisted = channels;
+      }
+      window.dispatchEvent(
+        new CustomEvent("dmx-device-updated", {
+          detail: { deviceId: String(device.id), channels: persisted },
+        }),
+      );
+    } catch (err) {
+      console.warn("[Inspector] failed to persist channels", err);
+    }
+  };
+
   return (
     <main>
       <div className="module">
         <div className="p-2 overflow-auto h-full">
-          <pre className="text-xs text-gray-300 whitespace-pre-wrap break-words">
+          <pre className="text-xs text-gray-300 whitespace-pre-wrap wrap-break-words">
             {JSON.stringify(device, null, 2)}
           </pre>
         </div>
@@ -272,7 +329,78 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
         </p>
       </div>
       <div className="module-1 p-1 h-full">
-        
+        {(() => {
+          const list =
+            availableTypes.length
+              ? availableTypes
+              : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
+          const foundType = list.find((x) => x.id === deviceType);
+          const typeChannels = foundType?.channels || [];
+          const channels = deviceChannels.length ? deviceChannels : typeChannels;
+          if (!channels.length) return null;
+          return (
+            <div className="text-gray-400 text-xs space-y-1">
+              {channels.map((ch, idx) => {
+                const key = (ch as any).description;
+                const desc = key ? t(key, key) : "";
+                const label =
+                  ch.name ||
+                  typeChannels[idx]?.name ||
+                  ch.id ||
+                  `CH_${idx + 1}`;
+                const value = typeof (ch as any).value === "number" ? (ch as any).value : 0;
+                return (
+                  <div key={ch.id}>
+                    <div className="flex items-center gap-3">
+                      <div>
+                        <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]{0,3}"
+                            placeholder="---"
+                            value={(idx + 1).toString().padStart(3, "0").slice(-3)}
+                            readOnly
+                            tabIndex={-1}
+                            className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
+                          />
+                        </span>
+                        <input
+                          type="text"
+                          value={label}
+                          readOnly
+                          className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
+                          maxLength={48}
+                        />
+                      </div>
+                      <Fader
+                        value={value}
+                        onChange={async (next) => {
+                          const nextVal = clampValue(Math.round(next), 0, 255);
+                          const updated = channels.map((c, cIdx) =>
+                            cIdx === idx ? { ...c, value: nextVal } : c,
+                          );
+                          console.log("[Inspector] channel change", {
+                            deviceId: device.id,
+                            channelIndex: idx,
+                            channelId: ch.id,
+                            nextVal,
+                            payload: updated,
+                          });
+                          await persistChannels(updated);
+                        }}
+                        orientation="horizontal"
+                        height={80}
+                        className="w-24"
+                      />
+                    </div>
+                    <p className="text-gray-500 relative -top-2">{desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
     </main>
   );

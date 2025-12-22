@@ -185,7 +185,8 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         const handleExternalUpdate = (event: CustomEvent) => {
             const deviceId = String(event?.detail?.deviceId ?? "");
             if (!deviceId) return;
-            const { channel, name, enabled, device_type, deviceType } = event.detail || {};
+            const { channel, name, enabled, device_type, deviceType, channels } = event.detail || {};
+            console.log("[DevicesList] dmx-device-updated", { deviceId, channel, name, enabled, device_type, deviceType, channels });
             const nextType = device_type ?? deviceType;
 
             if (channel !== undefined) {
@@ -197,7 +198,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                 }
             }
 
-            if (name !== undefined || enabled !== undefined || nextType !== undefined) {
+            if (name !== undefined || enabled !== undefined || nextType !== undefined || channels !== undefined) {
                 setDevices((prev) =>
                     prev.map((d) =>
                         String(d.id) === deviceId
@@ -206,6 +207,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                                   name: name !== undefined ? name : d.name,
                                   enabled: enabled !== undefined ? enabled : d.enabled,
                                   device_type: nextType !== undefined ? nextType : (d as any).device_type,
+                                  channels: channels !== undefined ? channels : d.channels,
                             }
                             : d,
                     ),

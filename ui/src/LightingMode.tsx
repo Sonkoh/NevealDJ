@@ -125,6 +125,7 @@ function LightingMode() {
     const handleDeviceUpdate = (event: CustomEvent) => {
       const detail = event.detail || {};
       const deviceId = detail.deviceId ?? detail.id;
+      console.log("[LightingMode] dmx-device-updated", detail);
       if (!deviceId || !activeDevice || String(activeDevice.id) !== String(deviceId)) return;
       setActiveDevice((prev) => {
         if (!prev) return prev;
@@ -135,6 +136,7 @@ function LightingMode() {
           enabled: detail.enabled !== undefined ? detail.enabled : prev.enabled,
           device_type: nextType !== undefined ? nextType : (prev as any).device_type,
           deviceType: undefined,
+          channels: detail.channels !== undefined ? detail.channels : (prev as any).channels,
           assignedChannel:
             detail.channel !== undefined ? detail.channel : (prev as any).assignedChannel,
         };

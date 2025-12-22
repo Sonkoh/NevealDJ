@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use napi_derive::napi;
+use crate::DeviceChannel;
 
 #[derive(Clone, Copy)]
 pub struct DeviceChannelDef {
@@ -270,4 +271,18 @@ pub fn device_type_infos() -> Vec<DeviceTypeInfo> {
                 .collect(),
         })
         .collect()
+}
+
+pub fn default_channels_for_type(kind: &str) -> Option<Vec<DeviceChannel>> {
+    device_type_def(kind).map(|def| {
+        def.channels
+            .iter()
+            .enumerate()
+            .map(|(idx, ch)| DeviceChannel {
+                id: ch.id.to_string(),
+                key: idx as u32,
+                value: 0,
+            })
+            .collect()
+    })
 }

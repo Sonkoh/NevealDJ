@@ -482,11 +482,12 @@ module.exports = () => {
                 ? undefined
                 : Boolean(payload.enabled);
         const deviceType = typeof payload?.deviceType === "string" ? payload.deviceType : undefined;
+        const channels = Array.isArray(payload?.channels) ? payload.channels : undefined;
         if (typeof deviceId !== "string" || !deviceId.trim()) {
             throw new Error("deviceId is required");
         }
         try {
-            return setDeviceMeta(path, deviceId, name, enabled, deviceType);
+            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels);
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
             throw err;
