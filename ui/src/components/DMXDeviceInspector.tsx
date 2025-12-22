@@ -163,7 +163,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
         </div>
       </div>
       <div className="module flex justify-between p-1">
-        <p className="text-sm text-gray-400 font-bold">Inspector</p>
+        <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
         <div className="flex gap-1">
           <button
             className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'
@@ -197,7 +197,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
         <div className="grid gap-2">
 
           <div className="grid grid-cols-2 gap-2">
-            <strong className="text-[.9em] text-gray-400 text-end">Name:</strong>
+            <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.name")}</strong>
             <input
               type="text"
               value={name}
@@ -212,7 +212,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <strong className="text-[.9em] text-gray-400 text-end">Enabled:</strong>
+            <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.enabled")}</strong>
             <input
               type="checkbox"
               checked={enabled}
