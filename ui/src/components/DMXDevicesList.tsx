@@ -264,13 +264,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                     .map((n) => String(n?.data?.id ?? ""))
                     .filter((id) => id && id !== "root");
                 setSelectedIds(ids);
-                if (ids.length) {
-                    const primary = ids[0];
-                    const raw = channelsById[primary] ?? initialChannelDigits(nodes?.[0]?.data?.assigned_channel);
-                    setChannelInput(sanitizeChannelDigits(raw));
-                } else {
-                    setChannelInput("");
-                }
+                setChannelInput("");
                 const first = nodes?.[0];
                 if (onSelectDevice && first && first.data?.id !== "root") {
                     onSelectDevice(first.data as LightingDevice);
