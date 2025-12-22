@@ -279,10 +279,11 @@ function LightingMode() {
           </div>
         </main>
         <DMXDeviceInspector
-              device={activeDevice}
-              hasScene={Boolean(configScenePath)}
-              hasConfigError={configError}
-            />
+          device={activeDevice}
+          hasScene={Boolean(configScenePath)}
+          hasConfigError={configError}
+          scenePath={configScenePath}
+        />
         
       </main>
       <main className="grid grid-cols-[300px_1fr] h-[300px]">

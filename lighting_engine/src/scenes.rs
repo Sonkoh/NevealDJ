@@ -235,6 +235,49 @@ pub fn set_device_channel(
     })
 }
 
+pub fn set_device_meta(
+    path: Option<String>,
+    device_id: String,
+    name: Option<String>,
+    enabled: Option<bool>,
+) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    let raw = fs::read_to_string(&resolved)
+        .with_context(|| format!("Reading scene {}", resolved.display()))?;
+    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
+    let mut found = false;
+    for dev in parsed.devices.iter_mut() {
+        if dev.id == device_id {
+            if let Some(n) = name.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                dev.name = n.to_string();
+            }
+            if let Some(flag) = enabled {
+                dev.enabled = Some(flag);
+            }
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        anyhow::bail!("Device {} not found in scene", device_id);
+    }
+    let payload = serde_json::to_string_pretty(&parsed)?;
+    fs::write(&resolved, payload)?;
+    let devices = normalize_devices(parsed.devices);
+    let created_at = if parsed.created_at.trim().is_empty() {
+        now_iso()
+    } else {
+        parsed.created_at.clone()
+    };
+    Ok(Scene {
+        name: parsed.name,
+        created_at,
+        devices,
+        cues: parsed.cues,
+        path: resolved.to_string_lossy().to_string(),
+    })
+}
+
 fn resolve_scene_path(path: Option<String>) -> anyhow::Result<PathBuf> {
     if let Some(p) = path {
         let candidate = PathBuf::from(p.clone());

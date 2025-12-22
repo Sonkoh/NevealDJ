@@ -67,3 +67,5 @@ export interface SceneMeta {
 export declare function setActiveScene(path: string): SceneMeta
 
 export declare function setDeviceChannel(path: string | undefined | null, deviceId: string, channel?: number | undefined | null): Scene
+
+export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null): Scene

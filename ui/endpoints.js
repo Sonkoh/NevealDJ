@@ -34,6 +34,7 @@ const {
     createDeviceTemplate,
     addDeviceToScene,
     setDeviceChannel,
+    setDeviceMeta,
 } = require(lightingModulePath);
 
 init();
@@ -467,6 +468,25 @@ module.exports = () => {
             return setDeviceChannel(path, deviceId, channel === null ? null : Math.floor(channel));
         } catch (err) {
             console.warn("[lighting:set-device-channel] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-device-meta", async (_event, payload) => {
+        const deviceId = payload?.deviceId;
+        const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
+        const name = typeof payload?.name === "string" ? payload.name : undefined;
+        const enabled =
+            payload?.enabled === undefined || payload?.enabled === null
+                ? undefined
+                : Boolean(payload.enabled);
+        if (typeof deviceId !== "string" || !deviceId.trim()) {
+            throw new Error("deviceId is required");
+        }
+        try {
+            return setDeviceMeta(path, deviceId, name, enabled);
+        } catch (err) {
+            console.warn("[lighting:set-device-meta] failed", err);
             throw err;
         }
     });

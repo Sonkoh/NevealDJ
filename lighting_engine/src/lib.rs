@@ -137,6 +137,16 @@ pub fn set_device_channel(
     scenes::set_device_channel(path, device_id, channel).map_err(to_napi)
 }
 
+#[napi]
+pub fn set_device_meta(
+    path: Option<String>,
+    device_id: String,
+    name: Option<String>,
+    enabled: Option<bool>,
+) -> Result<Scene> {
+    scenes::set_device_meta(path, device_id, name, enabled).map_err(to_napi)
+}
+
 fn to_napi(err: anyhow::Error) -> Error {
     Error::new(Status::GenericFailure, err.to_string())
 }

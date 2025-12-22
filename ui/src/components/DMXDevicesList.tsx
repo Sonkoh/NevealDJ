@@ -176,6 +176,43 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         });
     }, [devices]);
 
+    useEffect(() => {
+        const handleExternalUpdate = (event: CustomEvent) => {
+            const deviceId = String(event?.detail?.deviceId ?? "");
+            if (!deviceId) return;
+            const { channel, name, enabled } = event.detail || {};
+
+            if (channel !== undefined) {
+                const digits = sanitizeChannelDigits(String(channel ?? ""));
+                const formatted = formatChannel(digits);
+                setChannelsById((prev) => ({ ...prev, [deviceId]: formatted }));
+                if (selectedIds.includes(deviceId)) {
+                    setChannelInput(digits);
+                }
+            }
+
+            if (name !== undefined || enabled !== undefined) {
+                setDevices((prev) =>
+                    prev.map((d) =>
+                        String(d.id) === deviceId
+                            ? {
+                                  ...d,
+                                  name: name !== undefined ? name : d.name,
+                                  enabled: enabled !== undefined ? enabled : d.enabled,
+                              }
+                            : d,
+                    ),
+                );
+            }
+        };
+        // @ts-ignore CustomEvent typing
+        window.addEventListener("dmx-device-updated", handleExternalUpdate as EventListener);
+        return () => {
+            // @ts-ignore
+            window.removeEventListener("dmx-device-updated", handleExternalUpdate as EventListener);
+        };
+    }, [selectedIds]);
+
     const updateSelectedChannels = (digits: string, ids: string[] = selectedIds) => {
         if (!ids.length) return;
         const formatted = formatChannel(digits);
@@ -204,6 +241,11 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
             payloads.forEach((p) => {
                 try {
                     (window as any).nevealdj?.setLightingDeviceChannel?.(p);
+                    window.dispatchEvent(
+                        new CustomEvent("dmx-device-updated", {
+                            detail: { deviceId: p.deviceId, channel: p.channel },
+                        }),
+                    );
                 } catch (err) {
                     console.warn("Failed to persist channel", err);
                 }
