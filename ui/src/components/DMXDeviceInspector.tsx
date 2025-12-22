@@ -50,6 +50,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
       id: string;
       description: string;
       translation_key?: string;
+      translationKey?: string;
       channels: { id: string; name: string; description: string }[];
     }[]
   >([]);
@@ -84,6 +85,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
             list.map((t) => ({
               ...t,
               id: normalizeType(t.id),
+              translation_key: (t as any).translation_key || (t as any).translationKey || t.description,
             })),
           );
         }
@@ -256,24 +258,16 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
       <div className="module-1 p-1">
         <p className="text-gray-500 text-[.8em]">
           {
-            (availableTypes.length
-              ? availableTypes
-              : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
-            ).find((t) => t.id === deviceType)?.translation_key
-              ? t(
-                  (availableTypes.length
-                    ? availableTypes
-                    : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
-                  ).find((t) => t.id === deviceType)!.translation_key as string,
-                  (availableTypes.length
-                    ? availableTypes
-                    : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
-                  ).find((t) => t.id === deviceType)!.description,
-                )
-              : (availableTypes.length
+            (() => {
+              const list =
+                availableTypes.length
                   ? availableTypes
-                  : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
-                ).find((t) => t.id === deviceType)?.description || ""
+                  : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
+              const found = list.find((x) => x.id === deviceType);
+              if (!found) return "";
+              const key = found.translation_key || (found as any).translationKey || found.description;
+              return t(key, found.description || key);
+            })()
           }
         </p>
       </div>
