@@ -12,6 +12,8 @@ struct SceneFile {
     name: String,
     #[serde(default = "now_iso", alias = "createdAt")]
     created_at: String,
+    #[serde(default = "default_device_index", alias = "nextDeviceIndex")]
+    next_device_index: u32,
     #[serde(default, alias = "fixtures")]
     devices: Vec<LightingDevice>,
     #[serde(default)]
@@ -72,6 +74,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
     let scene = SceneFile {
         name: name.clone(),
         created_at: timestamp.clone(),
+        next_device_index: default_device_index(),
         devices: Vec::new(),
         cues: Vec::new(),
     };
@@ -173,8 +176,11 @@ pub fn add_device_to_scene(path: Option<String>) -> anyhow::Result<Scene> {
         .with_context(|| format!("Reading scene {}", resolved.display()))?;
     let mut parsed: SceneFile = serde_json::from_str(&raw)?;
     let mut device = create_device_template()?;
+    let next_index = parsed.next_device_index;
+    device.name = format!("DMX_{}", next_index);
     device.position = Some(parsed.devices.len() as u32);
     parsed.devices.push(device);
+    parsed.next_device_index = next_index.saturating_add(1);
     let payload = serde_json::to_string_pretty(&parsed)?;
     fs::write(&resolved, payload)?;
     let devices = normalize_devices(parsed.devices);
@@ -262,6 +268,10 @@ fn now_millis() -> u128 {
 
 fn now_iso() -> String {
     Utc::now().to_rfc3339()
+}
+
+fn default_device_index() -> u32 {
+    1
 }
 
 fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
