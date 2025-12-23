@@ -323,7 +323,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     };
 
     return (
-        <div ref={containerRef} className="p-1 h-full min-h-0">
+        <div className="p-1 h-full min-h-0">
             <Tree
                 ref={internalTreeRef}
                 data={treeData}
