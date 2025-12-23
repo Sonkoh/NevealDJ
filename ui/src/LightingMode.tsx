@@ -317,7 +317,7 @@ function LightingMode() {
         />
       </main>
       <main className="h-[300px]">
-        <DMXView range={Array(16).keys()} />
+        <DMXView range={Array(100).keys()} />
       </main>
     </main>
   );

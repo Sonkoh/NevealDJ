@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 import type { LightingDevice } from "../types/lighting";
+import DMXChannel from "./DMXChannel";
 
 type Props = {
   device: LightingDevice | null;
@@ -363,18 +364,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
                   <div key={channelKey}>
                     <div className="flex items-center gap-3">
                       <div>
-                        <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="[0-9]{0,3}"
-                            placeholder="---"
-                            value={displayNumber}
-                            readOnly
-                            tabIndex={-1}
-                            className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
-                          />
-                        </span>
+                        <DMXChannel value={displayNumber} />
                         <input
                           type="text"
                           value={label}
