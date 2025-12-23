@@ -71,7 +71,6 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
   const deviceChannels = useMemo(
     () => {
       const fromDevice = Array.isArray((device as any)?.channels) ? (device as any).channels : [];
-      console.log("[Inspector] device channels", device?.id, fromDevice);
       return fromDevice;
     },
     [device],
@@ -219,7 +218,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
   };
 
   return (
-    <main className="grid grid-rows-[28px_calc(100%-29px)]">
+    <main className="grid grid-rows-[28px_calc(100%-29px)] h-full min-h-0 overflow-hidden">
       {/* <div className="module">
         <div className="p-2 overflow-auto h-full">
           <pre className="text-xs text-gray-300 whitespace-pre-wrap wrap-break-words">
@@ -237,7 +236,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
           </button>
         </div>
       </div>
-      <main className="overflow-y-scroll module-1">
+      <main className="module-1 h-full min-h-0 overflow-y-auto">
         <div className="module py-2 flex justify-center">
           <input
             type="text"

@@ -36,6 +36,7 @@ const {
     addDeviceToScene,
     setDeviceChannel,
     setDeviceMeta,
+    setSceneTrusses,
     getDmxValue,
     setDmxValue,
     getDmxUniverse,
@@ -62,7 +63,6 @@ const loadTestDeck = () => {
     if (fs.existsSync(testFile)) {
         try {
             engine.loadTrack(1, testFile);
-            console.log("[engine] test.mp3 loaded on Deck 1");
         } catch (error) {
             console.error("[engine] failed to load test deck", error);
         }
@@ -493,6 +493,17 @@ module.exports = () => {
             return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels);
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-trusses", async (_event, payload) => {
+        const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
+        const trusses = Array.isArray(payload?.trusses) ? payload.trusses : [];
+        try {
+            return setSceneTrusses(path, trusses);
+        } catch (err) {
+            console.warn("[lighting:set-trusses] failed", err);
             throw err;
         }
     });

@@ -10,6 +10,16 @@ export type LightingDevice = {
   [key: string]: any;
 };
 
+export type TrussLayout = {
+  id: string;
+  label?: string;
+  x: number;
+  y: number;
+  width: number;
+  rotation?: number;
+  color?: string;
+};
+
 export type DeviceChannel = {
   key: number;
   name?: string;

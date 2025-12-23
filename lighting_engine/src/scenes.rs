@@ -19,6 +19,8 @@ struct SceneFile {
     devices: Vec<LightingDevice>,
     #[serde(default)]
     cues: Vec<SceneCue>,
+    #[serde(default)]
+    trusses: Vec<crate::TrussLayout>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -78,6 +80,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
         next_device_index: default_device_index(),
         devices: Vec::new(),
         cues: Vec::new(),
+        trusses: Vec::new(),
     };
     let payload = serde_json::to_string_pretty(&scene)?;
     fs::write(&path, payload)?;
@@ -107,6 +110,7 @@ pub fn read_scene(path: Option<String>) -> anyhow::Result<Scene> {
         created_at: created,
         devices,
         cues: parsed.cues,
+        trusses: parsed.trusses,
         path: resolved.to_string_lossy().to_string(),
     })
 }
@@ -194,6 +198,7 @@ pub fn add_device_to_scene(path: Option<String>) -> anyhow::Result<Scene> {
         created_at,
         devices,
         cues: parsed.cues,
+        trusses: parsed.trusses,
         path: resolved.to_string_lossy().to_string(),
     })
 }
@@ -231,6 +236,7 @@ pub fn set_device_channel(
         created_at,
         devices,
         cues: parsed.cues,
+        trusses: parsed.trusses,
         path: resolved.to_string_lossy().to_string(),
     })
 }
@@ -298,6 +304,34 @@ pub fn set_device_meta(
         created_at,
         devices,
         cues: parsed.cues,
+        trusses: parsed.trusses,
+        path: resolved.to_string_lossy().to_string(),
+    })
+}
+
+pub fn set_trusses(
+    path: Option<String>,
+    trusses: Vec<crate::TrussLayout>,
+) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    let raw = fs::read_to_string(&resolved)
+        .with_context(|| format!("Reading scene {}", resolved.display()))?;
+    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
+    parsed.trusses = trusses;
+    let payload = serde_json::to_string_pretty(&parsed)?;
+    fs::write(&resolved, payload)?;
+    let devices = normalize_devices(parsed.devices);
+    let created_at = if parsed.created_at.trim().is_empty() {
+        now_iso()
+    } else {
+        parsed.created_at.clone()
+    };
+    Ok(Scene {
+        name: parsed.name,
+        created_at,
+        devices,
+        cues: parsed.cues,
+        trusses: parsed.trusses,
         path: resolved.to_string_lossy().to_string(),
     })
 }

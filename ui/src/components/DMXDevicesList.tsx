@@ -106,7 +106,7 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
                             className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
                         />
                     </span>
-                    <span className={node.data.enabled ? "text-gray-300" : "text-gray-500"}>{node.data.name}</span>
+                    {node.data.name}
                 </>
             }
         </div>
@@ -115,6 +115,8 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
 
 function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<LightingDevice>>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const [containerHeight, setContainerHeight] = useState<number>(300);
     const [devices, setDevices] = useState<LightingDevice[]>([]);
     const [sceneTitle, setSceneTitle] = useState<string>("Scene");
     const [loading, setLoading] = useState<boolean>(false);
@@ -122,6 +124,21 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [channelInput, setChannelInput] = useState<string>("");
+
+    useEffect(() => {
+        if (!scenePath) return;
+        const el = containerRef.current;
+        if (!el) return;
+        const updateHeight = () => setContainerHeight(el.clientHeight || 300);
+        updateHeight();
+        if (typeof ResizeObserver !== "undefined") {
+            const observer = new ResizeObserver(updateHeight);
+            observer.observe(el);
+            return () => observer.disconnect();
+        }
+        window.addEventListener("resize", updateHeight);
+        return () => window.removeEventListener("resize", updateHeight);
+    }, [scenePath]);
 
     useEffect(() => {
         if (!focusDeviceId || !internalTreeRef.current || !devices.length) return;
@@ -201,11 +218,11 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                     prev.map((d) =>
                         String(d.id) === deviceId
                             ? {
-                                ...d,
-                                name: name !== undefined ? name : d.name,
-                                enabled: enabled !== undefined ? enabled : d.enabled,
-                                device_type: nextType !== undefined ? nextType : (d as any).device_type,
-                                channels: channels !== undefined ? channels : d.channels,
+                                  ...d,
+                                  name: name !== undefined ? name : d.name,
+                                  enabled: enabled !== undefined ? enabled : d.enabled,
+                                  device_type: nextType !== undefined ? nextType : (d as any).device_type,
+                                  channels: channels !== undefined ? channels : d.channels,
                             }
                             : d,
                     ),
@@ -323,7 +340,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     };
 
     return (
-        <div className="p-1 h-full min-h-0">
+        <div ref={containerRef} className="p-1 h-full min-h-0 overflow-auto">
             <Tree
                 ref={internalTreeRef}
                 data={treeData}
@@ -346,8 +363,9 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                         onSelectDevice(first.data as LightingDevice);
                     }
                 }}
-                height={0}
-                className="h-auto!"
+                height={containerHeight || 300}
+                width="100%"
+                className="h-full"
             >
                 {renderNode}
             </Tree>

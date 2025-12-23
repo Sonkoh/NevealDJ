@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
-import Workspace from './components/WorkSpace';
+import Workspace from './components/Workspace';
 import DMXDevicesList from './components/DMXDevicesList';
 import DMXDeviceInspector from './components/DMXDeviceInspector';
 import { useI18n } from './i18n';
@@ -24,6 +24,21 @@ function LightingMode() {
   const [focusDeviceId, setFocusDeviceId] = useState<string | number | null>(null);
   const [activeDevice, setActiveDevice] = useState<LightingDevice | null>(null);
   const tree = useRef<TreeApi<LightingDevice> | null>(null);
+  const addDevice = async (): Promise<LightingDevice | null> => {
+    try {
+      const target = configScenePath || selectedScene;
+      if (!target || target === "none") return null;
+      const updated = await (window as any).nevealdj?.addLightingDevice?.(target);
+      const last = updated?.devices?.[updated.devices.length - 1];
+      setFocusDeviceId(last?.id ?? null);
+      setActiveDevice(last ?? null);
+      setDevicesRefresh((n) => n + 1);
+      return last ?? null;
+    } catch (err) {
+      console.warn("Failed to add device", err);
+      return null;
+    }
+  };
   const {
     sceneName,
     setSceneName,
@@ -126,7 +141,6 @@ function LightingMode() {
     const handleDeviceUpdate = (event: CustomEvent) => {
       const detail = event.detail || {};
       const deviceId = detail.deviceId ?? detail.id;
-      console.log("[LightingMode] dmx-device-updated", detail);
       if (!deviceId || !activeDevice || String(activeDevice.id) !== String(deviceId)) return;
       setActiveDevice((prev) => {
         if (!prev) return prev;
@@ -200,25 +214,15 @@ function LightingMode() {
           </div>
         </div>
       )}
-      <main className="grid grid-cols-[300px_1fr_300px] h-full">
-        <main>
+      <main className="grid grid-cols-[300px_1fr_300px] h-full min-h-0">
+        <main className="min-h-0 overflow-hidden flex flex-col">
           <div className="module flex justify-between p-1">
             <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
             {configScenePath && !configError ? (
               <div className="flex gap-1">
                 <button
-                  onClick={async () => {
-                    try {
-                      const target = configScenePath || selectedScene;
-                      if (!target || target === "none") return;
-                      const updated = await (window as any).nevealdj?.addLightingDevice?.(target);
-                      const last = updated?.devices?.[updated.devices.length - 1];
-                      setFocusDeviceId(last?.id ?? null);
-                      setActiveDevice(last ?? null);
-                      setDevicesRefresh((n) => n + 1);
-                    } catch (err) {
-                      console.warn("Failed to add device", err);
-                    }
+                  onClick={() => {
+                    addDevice();
                   }}
                   className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'
                   title="Agregar dispositivo"
@@ -241,7 +245,7 @@ function LightingMode() {
             />
           </div>
         </main>
-        <main>
+        <main className="min-h-0 overflow-hidden flex flex-col">
           <div className="module flex justify-between p-1">
             <label
               htmlFor="scenary"
@@ -297,9 +301,15 @@ function LightingMode() {
               <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
             </div>
           </div>
-          <div className="h-full">
+          <div className="h-full min-h-0 overflow-y-auto">
             {configScenePath && !configError ? (
-              <Workspace />
+              <Workspace
+                scenePath={configScenePath}
+                onCreateDevice={addDevice}
+                onFocusDevice={(deviceId) => {
+                  setFocusDeviceId(deviceId);
+                }}
+              />
             ) : (
               <div className="flex h-full justify-center items-center">
                 <p className="text-center text-gray-500">
@@ -309,21 +319,25 @@ function LightingMode() {
             )}
           </div>
         </main>
-        {activeDevice && Boolean(configScenePath) && !configError ? (
-          <DMXDeviceInspector
-            device={activeDevice}
-            hasScene={Boolean(configScenePath)}
-            hasConfigError={configError}
-            scenePath={configScenePath}
-          />
-        ) : (
-          <main>
-            <div className="module flex justify-between p-1">
-              <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
+        <main className="min-h-0 overflow-hidden flex flex-col">
+          {activeDevice && Boolean(configScenePath) && !configError ? (
+            <div className="h-full min-h-0 overflow-y-auto">
+              <DMXDeviceInspector
+                device={activeDevice}
+                hasScene={Boolean(configScenePath)}
+                hasConfigError={configError}
+                scenePath={configScenePath}
+              />
             </div>
-            <div className="module-1 h-full"></div>
-          </main>
-        )}
+          ) : (
+            <main className="h-full min-h-0 overflow-y-auto">
+              <div className="module flex justify-between p-1">
+                <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
+              </div>
+              <div className="module-1 h-full"></div>
+            </main>
+          )}
+        </main>
       </main>
       <main className="h-[300px]">
         <DMXView range={[...Array(512).keys()]} />

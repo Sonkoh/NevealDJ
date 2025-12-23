@@ -16,6 +16,8 @@ pub struct Scene {
     pub created_at: String,
     pub devices: Vec<LightingDevice>,
     pub cues: Vec<SceneCue>,
+    #[serde(default)]
+    pub trusses: Vec<TrussLayout>,
     pub path: String,
 }
 
@@ -39,6 +41,20 @@ pub struct LightingDevice {
     #[napi(js_name = "assigned_channel")]
     pub assigned_channel: Option<u32>,
     pub position: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct TrussLayout {
+    pub id: String,
+    pub label: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    #[serde(default)]
+    pub rotation: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

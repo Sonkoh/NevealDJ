@@ -66,7 +66,6 @@ function DMXView({ range }: Props) {
   };
 
   const getValue = (channel: number) => values[channel] ?? 0;
-  console.log(range)
   return (
     <main className="flex flex-row h-full max-w-[100vw] overflow-x-scroll">
       {range.map((channel: number) => (

@@ -117,6 +117,14 @@ pub fn set_device_meta(
 }
 
 #[napi]
+pub fn set_scene_trusses(
+    path: Option<String>,
+    trusses: Vec<TrussLayout>,
+) -> Result<Scene> {
+    scenes::set_trusses(path, trusses).map_err(to_napi)
+}
+
+#[napi]
 pub fn list_device_types() -> Vec<DeviceTypeInfo> {
     device_defs::device_type_infos()
 }
