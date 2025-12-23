@@ -219,13 +219,13 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
 
   return (
     <main>
-      <div className="module">
+      {/* <div className="module">
         <div className="p-2 overflow-auto h-full">
           <pre className="text-xs text-gray-300 whitespace-pre-wrap wrap-break-words">
             {JSON.stringify(device, null, 2)}
           </pre>
         </div>
-      </div>
+      </div> */}
       <div className="module flex justify-between p-1">
         <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
         <div className="flex gap-1">
@@ -266,9 +266,11 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
               type="text"
               value={name}
               onChange={(e) => {
-                const next = e.target.value;
-                setName(next);
-                persistMeta(next, undefined);
+                setName(e.target.value);
+              }}
+              onBlur={() => {
+                if (name === (device.name ?? "")) return;
+                persistMeta(name, undefined);
               }}
               className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
               maxLength={48}
