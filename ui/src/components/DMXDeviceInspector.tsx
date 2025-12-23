@@ -352,7 +352,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
               {channels.map((ch, idx) => {
                 const key = (ch as any).description;
                 const desc = key ? t(key, key) : "";
-                const label = ch.id;
+                const label = ch.name;
                 const channelKey = typeof (ch as any).key === "number" ? (ch as any).key : idx;
                 const displayNumber = (channelKey + 1).toString().padStart(3, "0").slice(-3);
                 return (
