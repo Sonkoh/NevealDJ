@@ -309,12 +309,21 @@ function LightingMode() {
             )}
           </div>
         </main>
-        <DMXDeviceInspector
-          device={activeDevice}
-          hasScene={Boolean(configScenePath)}
-          hasConfigError={configError}
-          scenePath={configScenePath}
-        />
+        {activeDevice ? (
+          <DMXDeviceInspector
+            device={activeDevice}
+            hasScene={Boolean(configScenePath)}
+            hasConfigError={configError}
+            scenePath={configScenePath}
+          />
+        ) : (
+          <main>
+            <div className="module flex justify-between p-1">
+              <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
+            </div>
+            <div className="module-1 h-full"></div>
+          </main>
+        )}
       </main>
       <main className="h-[300px]">
         <DMXView range={[...Array(512).keys()]} />

@@ -260,7 +260,6 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
       </div>
       <div className="module-1 p-2">
         <div className="grid gap-2">
-
           <div className="grid grid-cols-2 gap-2">
             <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.name")}</strong>
             <input
