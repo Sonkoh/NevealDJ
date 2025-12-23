@@ -106,7 +106,7 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
                             className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
                         />
                     </span>
-                    {node.data.name}
+                    <span className={node.data.enabled ? "text-gray-300" : "text-gray-500"}>{node.data.name}</span>
                 </>
             }
         </div>
@@ -201,11 +201,11 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                     prev.map((d) =>
                         String(d.id) === deviceId
                             ? {
-                                  ...d,
-                                  name: name !== undefined ? name : d.name,
-                                  enabled: enabled !== undefined ? enabled : d.enabled,
-                                  device_type: nextType !== undefined ? nextType : (d as any).device_type,
-                                  channels: channels !== undefined ? channels : d.channels,
+                                ...d,
+                                name: name !== undefined ? name : d.name,
+                                enabled: enabled !== undefined ? enabled : d.enabled,
+                                device_type: nextType !== undefined ? nextType : (d as any).device_type,
+                                channels: channels !== undefined ? channels : d.channels,
                             }
                             : d,
                     ),
