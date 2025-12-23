@@ -5,14 +5,36 @@ mod types;
 mod device_defs;
 mod engine;
 mod scenes;
+mod dmx;
 
 pub use types::*;
 pub use device_defs::*;
+pub use dmx::*;
 
 #[napi]
 pub fn init() -> Result<()> {
+    dmx::init_bus();
     engine::init().map_err(to_napi)?;
     Ok(())
+}
+
+#[napi]
+pub fn set_dmx_value(channel: u32, value: u32) -> Result<()> {
+    let clamped = value.min(255) as u8;
+    dmx::set_channel_value(channel, clamped).map_err(to_napi)?;
+    Ok(())
+}
+
+#[napi]
+pub fn get_dmx_value(channel: u32) -> Result<u32> {
+    let value = dmx::get_channel_value(channel).map_err(to_napi)?;
+    Ok(value as u32)
+}
+
+#[napi]
+pub fn get_dmx_universe() -> Result<Vec<u32>> {
+    let snapshot = dmx::snapshot().map_err(to_napi)?;
+    Ok(snapshot.iter().map(|v| *v as u32).collect())
 }
 
 #[napi]

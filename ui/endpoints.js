@@ -36,6 +36,9 @@ const {
     addDeviceToScene,
     setDeviceChannel,
     setDeviceMeta,
+    getDmxValue,
+    setDmxValue,
+    getDmxUniverse,
 } = require(lightingModulePath);
 
 init();
@@ -492,6 +495,20 @@ module.exports = () => {
             console.warn("[lighting:set-device-meta] failed", err);
             throw err;
         }
+    });
+
+    ipcMain.handle("lighting:get-dmx-value", async (_event, channel) => {
+        return getDmxValue(channel);
+    });
+
+    ipcMain.handle("lighting:set-dmx-value", async (_event, payload) => {
+        const channel = Number(payload?.channel);
+        const value = Number(payload?.value);
+        return setDmxValue(channel, value);
+    });
+
+    ipcMain.handle("lighting:get-dmx-universe", async () => {
+        return getDmxUniverse();
     });
 
     ipcMain.handle("lighting:list-device-types", async () => {

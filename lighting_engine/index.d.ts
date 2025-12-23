@@ -51,6 +51,10 @@ export interface DeviceTypeInfo {
 
 export declare function getActiveScene(): SceneMeta | null
 
+export declare function getDmxUniverse(): Array<number>
+
+export declare function getDmxValue(channel: number): number
+
 export declare function init(): void
 
 export interface LightingDevice {
@@ -96,3 +100,5 @@ export declare function setActiveScene(path: string): SceneMeta
 export declare function setDeviceChannel(path: string | undefined | null, deviceId: string, channel?: number | undefined | null): Scene
 
 export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null): Scene
+
+export declare function setDmxValue(channel: number, value: number): void

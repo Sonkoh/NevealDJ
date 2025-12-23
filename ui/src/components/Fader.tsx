@@ -100,7 +100,7 @@ function Fader({
           <div className="absolute inset-0 flex flex-col items-center justify-between pointer-events-none">
             {Array.from({ length: ticks }).map((_, idx) => {
               return (progressive ? (
-                <div key={idx} className="h-px bg-gray-500" style={{ width: `${16 * (ticks - idx) / ticks}px` }} />
+                <div key={idx} className="h-px bg-gray-500" style={{ width: `${(14 * (ticks - idx) / ticks) + 2}px` }} />
               ) : (
                 <div key={idx} className="h-px w-6 bg-gray-500" />
               ))
