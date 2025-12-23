@@ -283,9 +283,11 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
               type="checkbox"
               checked={enabled}
               onChange={(e) => {
-                const next = e.target.checked;
-                setEnabled(next);
-                persistMeta(undefined, next);
+                setEnabled(e.target.checked);
+              }}
+              onBlur={() => {
+                if (enabled === Boolean(device.enabled ?? true)) return;
+                persistMeta(undefined, enabled);
               }}
               className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0 float-start"
             />
@@ -376,13 +378,19 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
                         <input
                           type="text"
                           value={label}
-                          onChange={async (e) => {
+                          onChange={(e) => {
                             const nextLabel = e.target.value;
-                            const updated = channels.map((c, cIdx) =>
-                              cIdx === idx ? { ...c, name: nextLabel } : c,
-                            );
-                            setChannelsState(updated);
-                            await persistChannels(updated);
+                            setChannelsState((prev) => {
+                              const base = prev.length ? prev : channels;
+                              return base.map((c, cIdx) =>
+                                cIdx === idx ? { ...c, name: nextLabel } : c,
+                              );
+                            });
+                          }}
+                          onBlur={() => {
+                            const current = channelsState.length ? channelsState : channels;
+                            if (!current.length) return;
+                            persistChannels(current);
                           }}
                           className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
                           maxLength={48}
