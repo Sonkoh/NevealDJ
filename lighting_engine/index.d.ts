@@ -12,9 +12,8 @@ export declare function createDeviceTemplate(): LightingDevice
 export declare function createScene(name: string): SceneMeta
 
 export interface DeviceChannel {
-  id: string
   key: number
-  value: number
+  name?: string
 }
 
 export interface DeviceChannelInfo {

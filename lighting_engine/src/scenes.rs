@@ -165,7 +165,7 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
         enabled: Some(true),
         device_type: Some(crate::DeviceType::Custom),
         channels: Some(Vec::new()),
-        assigned_channel: None,
+        assigned_channel: Some(0),
         position: None,
     })
 }
@@ -388,6 +388,9 @@ fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
             }
             if d.device_type.is_none() {
                 d.device_type = Some(crate::DeviceType::Custom);
+            }
+            if d.assigned_channel.is_none() {
+                d.assigned_channel = Some(0);
             }
             if d.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
                 if let Some(dt) = d.device_type.as_ref() {

@@ -137,8 +137,9 @@ function LightingMode() {
           device_type: nextType !== undefined ? nextType : (prev as any).device_type,
           deviceType: undefined,
           channels: detail.channels !== undefined ? detail.channels : (prev as any).channels,
-          assignedChannel:
-            detail.channel !== undefined ? detail.channel : (prev as any).assignedChannel,
+          assigned_channel:
+            detail.channel !== undefined ? detail.channel : (prev as any).assigned_channel,
+          assignedChannel: undefined,
         };
       });
     };

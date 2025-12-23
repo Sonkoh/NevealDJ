@@ -43,9 +43,9 @@ pub struct LightingDevice {
 #[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct DeviceChannel {
-    pub id: String,
     pub key: u32,
-    pub value: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

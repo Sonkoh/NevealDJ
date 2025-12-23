@@ -11,9 +11,8 @@ export type LightingDevice = {
 };
 
 export type DeviceChannel = {
-  id: string | number;
   key: number;
-  value: number;
+  name?: string;
 };
 
 export type DeviceType =

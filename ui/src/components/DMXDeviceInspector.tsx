@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 import type { LightingDevice } from "../types/lighting";
-import Fader from "./Fader";
 
 type Props = {
   device: LightingDevice | null;
@@ -18,8 +17,6 @@ const formatChannel = (digits: string) => {
   return base.padStart(3, "0").slice(-3);
 };
 
-const clampValue = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
 const findDeviceById = (scene: any, id: string) =>
   Array.isArray(scene?.devices) ? scene.devices.find((d: any) => String(d.id) === id) : undefined;
 
@@ -27,7 +24,7 @@ const getAssignedChannel = (dev: LightingDevice | null) => {
   if (!dev) return "";
   const value =
     // @ts-ignore
-    dev.assigned_channel ?? dev.assignedChannel ?? null;
+    dev.assigned_channel ?? null;
   if (value === null || value === undefined) return "";
   const num = Number(value);
   if (!Number.isFinite(num) || num < 0) return "";
@@ -63,10 +60,20 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
   const [channelDigits, setChannelDigits] = useState<string>(() =>
     sanitizeChannelDigits(getAssignedChannel(device)),
   );
+  const [channelsState, setChannelsState] = useState<any[]>([]);
   const [name, setName] = useState<string>(device.name ?? "");
   const [enabled, setEnabled] = useState<boolean>(Boolean(device.enabled ?? true));
   const [deviceType, setDeviceType] = useState<string>(
     normalizeType((device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM"),
+  );
+
+  const deviceChannels = useMemo(
+    () => {
+      const fromDevice = Array.isArray((device as any)?.channels) ? (device as any).channels : [];
+      console.log("[Inspector] device channels", device?.id, fromDevice);
+      return fromDevice;
+    },
+    [device],
   );
 
   useEffect(() => {
@@ -76,6 +83,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     setDeviceType(
       normalizeType((device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM"),
     );
+    setChannelsState(Array.isArray((device as any)?.channels) ? (device as any).channels : []);
   }, [device]);
 
   useEffect(() => {
@@ -115,14 +123,6 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
   }, [availableTypes, device]);
 
   const displayChannel = "d" + formatChannel(channelDigits);
-  const deviceChannels = useMemo(
-    () => {
-      const fromDevice = Array.isArray((device as any)?.channels) ? (device as any).channels : [];
-      console.log("[Inspector] device channels", device?.id, fromDevice);
-      return fromDevice;
-    },
-    [device],
-  );
 
   const persistChannel = (digits: string) => {
     const formatted = formatChannel(digits);
@@ -183,10 +183,14 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
 
   const persistChannels = async (channels: any[]) => {
     try {
+      const clean = channels.map((ch, idx) => ({
+        key: typeof (ch as any).key === "number" ? (ch as any).key : idx,
+        name: (ch as any).name ?? undefined,
+      }));
       const scene = await (window as any).nevealdj?.setLightingDeviceMeta?.({
         path: scenePath ?? undefined,
         deviceId: String(device.id),
-        channels,
+        channels: clean,
       });
       let found = findDeviceById(scene, String(device.id));
       let persisted = Array.isArray(found?.channels) ? found.channels : undefined;
@@ -202,6 +206,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
       if (!persisted) {
         persisted = channels;
       }
+      setChannelsState(persisted);
       window.dispatchEvent(
         new CustomEvent("dmx-device-updated", {
           detail: { deviceId: String(device.id), channels: persisted },
@@ -336,21 +341,22 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
               : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
           const foundType = list.find((x) => x.id === deviceType);
           const typeChannels = foundType?.channels || [];
-          const channels = deviceChannels.length ? deviceChannels : typeChannels;
+          const channels = channelsState.length
+            ? channelsState
+            : deviceChannels.length
+              ? deviceChannels
+              : typeChannels;
           if (!channels.length) return null;
           return (
             <div className="text-gray-400 text-xs space-y-1">
               {channels.map((ch, idx) => {
                 const key = (ch as any).description;
                 const desc = key ? t(key, key) : "";
-                const label =
-                  ch.name ||
-                  typeChannels[idx]?.name ||
-                  ch.id ||
-                  `CH_${idx + 1}`;
-                const value = typeof (ch as any).value === "number" ? (ch as any).value : 0;
+                const label = ch.id;
+                const channelKey = typeof (ch as any).key === "number" ? (ch as any).key : idx;
+                const displayNumber = (channelKey + 1).toString().padStart(3, "0").slice(-3);
                 return (
-                  <div key={ch.id}>
+                  <div key={channelKey}>
                     <div className="flex items-center gap-3">
                       <div>
                         <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
@@ -359,7 +365,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
                             inputMode="numeric"
                             pattern="[0-9]{0,3}"
                             placeholder="---"
-                            value={(idx + 1).toString().padStart(3, "0").slice(-3)}
+                            value={displayNumber}
                             readOnly
                             tabIndex={-1}
                             className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
@@ -368,31 +374,18 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
                         <input
                           type="text"
                           value={label}
-                          readOnly
+                          onChange={async (e) => {
+                            const nextLabel = e.target.value;
+                            const updated = channels.map((c, cIdx) =>
+                              cIdx === idx ? { ...c, name: nextLabel } : c,
+                            );
+                            setChannelsState(updated);
+                            await persistChannels(updated);
+                          }}
                           className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
                           maxLength={48}
                         />
                       </div>
-                      <Fader
-                        value={value}
-                        onChange={async (next) => {
-                          const nextVal = clampValue(Math.round(next), 0, 255);
-                          const updated = channels.map((c, cIdx) =>
-                            cIdx === idx ? { ...c, value: nextVal } : c,
-                          );
-                          console.log("[Inspector] channel change", {
-                            deviceId: device.id,
-                            channelIndex: idx,
-                            channelId: ch.id,
-                            nextVal,
-                            payload: updated,
-                          });
-                          await persistChannels(updated);
-                        }}
-                        orientation="horizontal"
-                        height={80}
-                        className="w-24"
-                      />
                     </div>
                     <p className="text-gray-500 relative -top-2">{desc}</p>
                   </div>

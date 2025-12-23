@@ -279,9 +279,9 @@ pub fn default_channels_for_type(kind: &str) -> Option<Vec<DeviceChannel>> {
             .iter()
             .enumerate()
             .map(|(idx, ch)| DeviceChannel {
-                id: ch.id.to_string(),
                 key: idx as u32,
-                value: 0,
+                // initialize name with channel id so the UI can later rename it
+                name: Some(ch.id.to_string()),
             })
             .collect()
     })

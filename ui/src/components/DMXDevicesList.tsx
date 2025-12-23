@@ -52,9 +52,7 @@ const formatChannel = (digits: string) => {
 
 const getAssignedChannel = (device: any): number | null => {
     if (!device) return null;
-    if (device.assigned_channel !== undefined) return device.assigned_channel;
-    if (device.assignedChannel !== undefined) return device.assignedChannel;
-    return null;
+    return device.assigned_channel !== undefined ? device.assigned_channel : null;
 };
 
 const initialChannelDigits = (value: unknown) => {
