@@ -2,7 +2,6 @@ import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { type LightingDevice } from "../types/lighting";
-import useResizeObserver from "use-resize-observer";
 
 type Props = {
     scenePath: string | null;
@@ -116,15 +115,6 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
 
 function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<LightingDevice>>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const { width, height } = useResizeObserver({ ref: containerRef });
-
-    useEffect(() => {
-        console.log({ width, height });
-    }, [width, height]);
-
-    // const { containerRef, width=300, height=0 } = useResizeObserver<HTMLDivElement>();
-    // const [containerHeight, setContainerHeight] = useState<number>(0);
     const [devices, setDevices] = useState<LightingDevice[]>([]);
     const [sceneTitle, setSceneTitle] = useState<string>("Scene");
     const [loading, setLoading] = useState<boolean>(false);
@@ -356,9 +346,8 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                         onSelectDevice(first.data as LightingDevice);
                     }
                 }}
-                height={height ?? 0}
-                width="100%"
-                className="h-full"
+                height={0}
+                className="h-auto!"
             >
                 {renderNode}
             </Tree>

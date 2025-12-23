@@ -309,7 +309,7 @@ function LightingMode() {
             )}
           </div>
         </main>
-        {activeDevice ? (
+        {activeDevice && Boolean(configScenePath) && !configError ? (
           <DMXDeviceInspector
             device={activeDevice}
             hasScene={Boolean(configScenePath)}

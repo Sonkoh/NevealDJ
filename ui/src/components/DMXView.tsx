@@ -70,11 +70,15 @@ function DMXView({ range }: Props) {
   return (
     <main className="flex flex-row h-full max-w-[100vw] overflow-x-scroll">
       {range.map((channel: number) => (
-        <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">
-          <DMXChannel value={getValue(channel)} />
-          <Fader value={getValue(channel)} height={200} ticks={25} min={0} max={255} onChange={(next) => handleChange(channel, next)} progressive={true} />
-          <h1 className="text-lg font-light">{channel+1}</h1>
-        </div>
+        <main>
+          <div className="module p-1 cursor-grab active:cursor-grabbing">
+            <p className="text-sm text-center text-gray-400 font-bold text-[.8em]">CH{(channel + 1).toString().padStart(3, '0').slice(-3)}</p>
+          </div>
+          <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">
+            <DMXChannel value={getValue(channel)} />
+            <Fader value={getValue(channel)} height={200} ticks={25} min={0} max={255} onChange={(next) => handleChange(channel, next)} progressive={true} />
+          </div>
+        </main>
       ))}
       <div className="module-1 w-full"></div>
     </main>

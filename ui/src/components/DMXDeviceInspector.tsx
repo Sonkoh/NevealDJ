@@ -219,7 +219,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
   };
 
   return (
-    <main>
+    <main className="grid grid-rows-[28px_calc(100%-29px)]">
       {/* <div className="module">
         <div className="p-2 overflow-auto h-full">
           <pre className="text-xs text-gray-300 whitespace-pre-wrap wrap-break-words">
@@ -237,163 +237,167 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
           </button>
         </div>
       </div>
-      <div className="module py-2 flex justify-center">
-        <input
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]{0,3}"
-          placeholder="---"
-          value={displayChannel}
-          onChange={(e) => {
-            const digits = sanitizeChannelDigits(e.target.value);
-            setChannelDigits(digits);
-            persistChannel(digits);
-          }}
-          onKeyDown={(e) => {
-            const isDigit = /^[0-9]$/.test(e.key);
-            if (!isDigit && e.key !== "Backspace" && e.key !== "Delete" && e.key !== "Tab") {
-              e.preventDefault();
-            }
-          }}
-          className="text-2xl text-gray-500 sevenseg appearance-none w-full bg-transparent border-0 outline-none text-center"
-        />
-      </div>
-      <div className="module-1 p-2">
-        <div className="grid gap-2">
-          <div className="grid grid-cols-2 gap-2">
-            <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.name")}</strong>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-              }}
-              onBlur={() => {
-                if (name === (device.name ?? "")) return;
-                persistMeta(name, undefined);
-              }}
-              className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
-              maxLength={48}
-            />
-          </div>
+      <main className="overflow-y-scroll module-1">
+        <div className="module py-2 flex justify-center">
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]{0,3}"
+            placeholder="---"
+            value={displayChannel}
+            onChange={(e) => {
+              const digits = sanitizeChannelDigits(e.target.value);
+              setChannelDigits(digits);
+              persistChannel(digits);
+            }}
+            onKeyDown={(e) => {
+              const isDigit = /^[0-9]$/.test(e.key);
+              if (!isDigit && e.key !== "Backspace" && e.key !== "Delete" && e.key !== "Tab") {
+                e.preventDefault();
+              }
+            }}
+            className="text-2xl text-gray-500 sevenseg appearance-none w-full bg-transparent border-0 outline-none text-center"
+          />
+        </div>
+        <div className="module-1 p-2">
+          <div className="grid gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.name")}</strong>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                }}
+                onBlur={() => {
+                  if (name === (device.name ?? "")) return;
+                  persistMeta(name, undefined);
+                }}
+                className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
+                maxLength={48}
+              />
+            </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.enabled")}</strong>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => {
-                setEnabled(e.target.checked);
-              }}
-              onBlur={() => {
-                if (enabled === Boolean(device.enabled ?? true)) return;
-                persistMeta(undefined, enabled);
-              }}
-              className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0 float-start"
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.enabled")}</strong>
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => {
+                  setEnabled(e.target.checked);
+                }}
+                onBlur={() => {
+                  if (enabled === Boolean(device.enabled ?? true)) return;
+                  persistMeta(undefined, enabled);
+                }}
+                className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0 float-start"
+              />
+            </div>
           </div>
         </div>
-      </div>
-      <div className="module p-1">
-        <label
-          htmlFor="topbar-decks"
-          className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
-        >
-          <i className="pi pi-angle-left"></i>
-          <select
-            value={deviceType}
-            onChange={(e) => {
-              const nextType = normalizeType(e.target.value);
-              setDeviceType(nextType);
-              persistMeta(undefined, undefined, nextType);
-            }}
-            className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
+        <div className="module p-1">
+          <label
+            htmlFor="topbar-decks"
+            className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
           >
-            {(availableTypes.length
-              ? availableTypes
-              : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
-            ).map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.id.replace(/_/g, " ")} ({type.channels.length})
-              </option>
-            ))}
-          </select>
-          <i className="pi pi-angle-right"></i>
-        </label>
-      </div>
-      <div className="module-1 p-1">
-        <p className="text-gray-500 text-[.8em]">
-          {
-            (() => {
+            <i className="pi pi-angle-left"></i>
+            <select
+              value={deviceType}
+              onChange={(e) => {
+                const nextType = normalizeType(e.target.value);
+                setDeviceType(nextType);
+                persistMeta(undefined, undefined, nextType);
+              }}
+              className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
+            >
+              {(availableTypes.length
+                ? availableTypes
+                : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
+              ).map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.id.replace(/_/g, " ")} ({type.channels.length})
+                </option>
+              ))}
+            </select>
+            <i className="pi pi-angle-right"></i>
+          </label>
+        </div>
+        <div className="module-1 p-1">
+          <p className="text-gray-500 text-[.8em]">
+            {
+              (() => {
+                const list =
+                  availableTypes.length
+                    ? availableTypes
+                    : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
+                const found = list.find((x) => x.id === deviceType);
+                if (!found) return "";
+                const key = found.translation_key || (found as any).translationKey || found.description;
+                return t(key, found.description || key);
+              })()
+            }
+          </p>
+        </div>
+        <div>
+          <div className="module-1 p-1 h-full">
+            {(() => {
               const list =
                 availableTypes.length
                   ? availableTypes
                   : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
-              const found = list.find((x) => x.id === deviceType);
-              if (!found) return "";
-              const key = found.translation_key || (found as any).translationKey || found.description;
-              return t(key, found.description || key);
-            })()
-          }
-        </p>
-      </div>
-      <div className="module-1 p-1 h-full">
-        {(() => {
-          const list =
-            availableTypes.length
-              ? availableTypes
-              : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
-          const foundType = list.find((x) => x.id === deviceType);
-          const typeChannels = foundType?.channels || [];
-          const channels = channelsState.length
-            ? channelsState
-            : deviceChannels.length
-              ? deviceChannels
-              : typeChannels;
-          if (!channels.length) return null;
-          return (
-            <div className="text-gray-400 text-xs space-y-1">
-              {channels.map((ch, idx) => {
-                const key = (ch as any).description;
-                const desc = key ? t(key, key) : "";
-                const label = ch.name;
-                const channelKey = typeof (ch as any).key === "number" ? (ch as any).key : idx;
-                const displayNumber = (channelKey + 1).toString().padStart(3, "0").slice(-3);
-                return (
-                  <div key={channelKey}>
-                    <div className="flex items-center gap-3">
-                      <div>
-                        <DMXChannel value={displayNumber} />
-                        <input
-                          type="text"
-                          value={label}
-                          onChange={(e) => {
-                            const nextLabel = e.target.value;
-                            setChannelsState((prev) => {
-                              const base = prev.length ? prev : channels;
-                              return base.map((c, cIdx) =>
-                                cIdx === idx ? { ...c, name: nextLabel } : c,
-                              );
-                            });
-                          }}
-                          onBlur={() => {
-                            const current = channelsState.length ? channelsState : channels;
-                            if (!current.length) return;
-                            persistChannels(current);
-                          }}
-                          className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
-                          maxLength={48}
-                        />
+              const foundType = list.find((x) => x.id === deviceType);
+              const typeChannels = foundType?.channels || [];
+              const channels = channelsState.length
+                ? channelsState
+                : deviceChannels.length
+                  ? deviceChannels
+                  : typeChannels;
+              if (!channels.length) return null;
+              return (
+                <div className="text-gray-400 text-xs space-y-1 flex flex-col">
+                  {channels.map((ch, idx) => {
+                    const key = (ch as any).description;
+                    const desc = key ? t(key, key) : "";
+                    const label = ch.name;
+                    const channelKey = typeof (ch as any).key === "number" ? (ch as any).key : idx;
+                    const displayNumber = (channelKey + 1).toString().padStart(3, "0").slice(-3);
+                    return (
+                      <div key={channelKey}>
+                        <div className="flex items-center gap-3">
+                          <div>
+                            <DMXChannel value={displayNumber} />
+                            <input
+                              type="text"
+                              value={label}
+                              onChange={(e) => {
+                                const nextLabel = e.target.value;
+                                setChannelsState((prev) => {
+                                  const base = prev.length ? prev : channels;
+                                  return base.map((c, cIdx) =>
+                                    cIdx === idx ? { ...c, name: nextLabel } : c,
+                                  );
+                                });
+                              }}
+                              onBlur={() => {
+                                const current = channelsState.length ? channelsState : channels;
+                                if (!current.length) return;
+                                persistChannels(current);
+                              }}
+                              className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
+                              maxLength={48}
+                            />
+                          </div>
+                        </div>
+                        <p className="text-gray-500 relative -top-2">{desc}</p>
                       </div>
-                    </div>
-                    <p className="text-gray-500 relative -top-2">{desc}</p>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })()}
-      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      </main>
     </main>
   );
 }
