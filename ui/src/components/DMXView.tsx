@@ -6,8 +6,8 @@ function DMXView({ range }: { range: ArrayIterator<number> }) {
     <main className="flex flex-row h-full max-w-[100vw] overflow-x-scroll">
       {range.map((channel) => (
         <div className="module-1 h-full p-2 flex justify-center flex-col items-center">
-          <DMXChannel value={(channel)} />
-          <Fader value={0} height={200} ticks={10} min={0} max={255} onChange={() => { }} />
+          <h1 className="text-lg font-light">{channel}</h1>
+          <Fader value={0} height={200} ticks={25} min={0} max={255} onChange={() => { }} progressive={true} />
           <DMXChannel value={0} />
         </div>
       ))}

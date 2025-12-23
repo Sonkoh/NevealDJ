@@ -12,6 +12,7 @@ type FaderProps = {
   ticks?: number;
   className?: string;
   orientation?: "vertical" | "horizontal";
+  progressive?: boolean;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -27,6 +28,7 @@ function Fader({
   ticks = 3,
   className = "",
   orientation = "vertical",
+  progressive = false,
 }: FaderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const safeMin = Number.isFinite(min) ? min : 0;
@@ -96,9 +98,13 @@ function Fader({
         <>
           <div className="absolute inset-x-1/2 -translate-x-1/2 h-full w-[2px] bg-gray-700" />
           <div className="absolute inset-0 flex flex-col items-center justify-between pointer-events-none">
-            {Array.from({ length: ticks }).map((_, idx) => (
-              <div key={idx} className="h-px w-6 bg-gray-500" />
-            ))}
+            {Array.from({ length: ticks }).map((_, idx) => {
+              return (progressive ? (
+                <div key={idx} className="h-px bg-gray-500" style={{ width: `${16 * (ticks - idx) / ticks}px` }} />
+              ) : (
+                <div key={idx} className="h-px w-6 bg-gray-500" />
+              ))
+            })}
           </div>
           <div
             className="absolute left-1/2 w-6 h-2 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10"
