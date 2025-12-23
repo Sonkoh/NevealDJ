@@ -36,6 +36,7 @@ pub struct LightingDevice {
     #[serde(rename = "type")]
     pub device_type: Option<DeviceType>,
     pub channels: Option<Vec<DeviceChannel>>,
+    #[napi(js_name = "assigned_channel")]
     pub assigned_channel: Option<u32>,
     pub position: Option<u32>,
 }

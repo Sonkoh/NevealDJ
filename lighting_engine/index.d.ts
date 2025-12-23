@@ -60,7 +60,7 @@ export interface LightingDevice {
   enabled?: boolean
   deviceType?: DeviceType
   channels?: Array<DeviceChannel>
-  assignedChannel?: number
+  assigned_channel?: number
   position?: number
 }
 
