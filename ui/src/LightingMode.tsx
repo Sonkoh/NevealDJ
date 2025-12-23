@@ -6,6 +6,7 @@ import { useI18n } from './i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
 import type { LightingDevice } from './types/lighting';
 import type { TreeApi } from 'react-arborist';
+import DMXView from './components/DMXView';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -152,7 +153,7 @@ function LightingMode() {
   }, [activeDevice]);
 
   return (
-    <main className="h-full grid min-h-0 relative">
+    <main className="h-full grid grid-rows-[calc(100%-301px)_301px] min-h-0 relative">
       {showCreator && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
@@ -251,13 +252,13 @@ function LightingMode() {
                 id="scenary"
                 className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
                 value={selectedScene}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === "add") {
-                      setSelectedScene((prev) => prev);
-                      openCreator();
-                      return;
-                    }
+                onChange={(e) => {
+                  const value = e.target.value;
+                  if (value === "add") {
+                    setSelectedScene((prev) => prev);
+                    openCreator();
+                    return;
+                  }
                   setSelectedScene(value);
                   if (value === "none") {
                     setConfigScenePath(null);
@@ -314,15 +315,9 @@ function LightingMode() {
           hasConfigError={configError}
           scenePath={configScenePath}
         />
-        
       </main>
-      <main className="grid grid-cols-[300px_1fr] h-[300px]">
-        <div className="module-1">
-          D
-        </div>
-        <div className="module-1">
-          C
-        </div>
+      <main className="h-[300px]">
+        <DMXView range={Array(16).keys()} />
       </main>
     </main>
   );
