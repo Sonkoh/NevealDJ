@@ -127,17 +127,49 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
 
     useEffect(() => {
         if (!scenePath) return;
-        const el = containerRef.current;
-        if (!el) return;
-        const updateHeight = () => setContainerHeight(el.clientHeight || 300);
+        let raf: number | null = null;
+        let retryTimer: ReturnType<typeof setTimeout> | null = null;
+        const updateHeight = () => {
+            const node = containerRef.current;
+            if (!node) return;
+            const measure = () => {
+                const styles = getComputedStyle(node);
+                const padding =
+                    (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
+                const height = node.getBoundingClientRect().height || node.clientHeight || 0;
+                const next = height - padding;
+                setContainerHeight(next > 0 ? next : 0);
+                if (next <= 0 && retryTimer === null) {
+                    retryTimer = setTimeout(() => {
+                        retryTimer = null;
+                        updateHeight();
+                    }, 50);
+                }
+            };
+            if (typeof requestAnimationFrame !== "undefined") {
+                raf = requestAnimationFrame(measure);
+            } else {
+                measure();
+            }
+        };
         updateHeight();
-        if (typeof ResizeObserver !== "undefined") {
-            const observer = new ResizeObserver(updateHeight);
+        const el = containerRef.current;
+        let observer: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== "undefined" && el) {
+            observer = new ResizeObserver(updateHeight);
             observer.observe(el);
-            return () => observer.disconnect();
         }
         window.addEventListener("resize", updateHeight);
-        return () => window.removeEventListener("resize", updateHeight);
+        return () => {
+            observer?.disconnect();
+            if (raf !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(raf);
+            }
+            if (retryTimer) {
+                clearTimeout(retryTimer);
+            }
+            window.removeEventListener("resize", updateHeight);
+        };
     }, [scenePath]);
 
     useEffect(() => {
@@ -363,7 +395,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
                         onSelectDevice(first.data as LightingDevice);
                     }
                 }}
-                height={containerHeight || 300}
+                height={containerHeight || 0}
                 width="100%"
                 className="h-full"
             >

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { LightingDevice, TrussLayout } from "../types/lighting";
 
 type StageKind = "moving-head" | "wash" | "strobe" | "laser" | "truss";
@@ -15,6 +15,7 @@ type StageItem = {
     color?: string;
     deviceId?: string | number;
 };
+type ClipboardItem = Omit<StageItem, "id">;
 
 type PaletteItem = {
     id: string;
@@ -56,15 +57,14 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     const stageRef = useRef<HTMLDivElement>(null);
     const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
     const [items, setItems] = useState<StageItem[]>(DEFAULT_LAYOUT);
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [zoom, setZoom] = useState<number>(1);
     const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
     const [dragging, setDragging] = useState<{
-        id: string;
+        ids: string[];
         startX: number;
         startY: number;
-        originX: number;
-        originY: number;
+        origins: Record<string, { x: number; y: number }>;
     } | null>(null);
     const [rotationDrag, setRotationDrag] = useState<{
         id: string;
@@ -86,14 +86,47 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         panX: number;
         panY: number;
     } | null>(null);
-    const [copiedTruss, setCopiedTruss] = useState<Omit<StageItem, "id"> | null>(null);
+    const [clipboard, setClipboard] = useState<ClipboardItem[] | null>(null);
+    const [selectionBox, setSelectionBox] = useState<{
+        startX: number;
+        startY: number;
+        endX: number;
+        endY: number;
+    } | null>(null);
+    const [contextMenu, setContextMenu] = useState<{
+        x: number;
+        y: number;
+        selection: string[];
+        point?: { x: number; y: number } | null;
+    } | null>(null);
+    const historyRef = useRef<StageItem[][]>([]);
+    const isRestoringRef = useRef<boolean>(false);
+
+    const pushHistory = (prev: StageItem[]) => {
+        const snapshot = prev.map((i) => ({ ...i }));
+        historyRef.current = [...historyRef.current.slice(-49), snapshot];
+    };
+
+    const applyItems = (producer: (prev: StageItem[]) => StageItem[], opts?: { pushHistory?: boolean }) => {
+        const push = opts?.pushHistory !== false;
+        setItems((prev) => {
+            const next = producer(prev);
+            if (push && !isRestoringRef.current) {
+                pushHistory(prev);
+            }
+            if (isRestoringRef.current) {
+                isRestoringRef.current = false;
+            }
+            return next;
+        });
+    };
 
     useEffect(() => {
         let mounted = true;
         const load = async () => {
             if (!scenePath) {
-                setItems(DEFAULT_LAYOUT.map((item) => ({ ...item })));
-                setSelectedId(null);
+                applyItems(() => DEFAULT_LAYOUT.map((item) => ({ ...item })), { pushHistory: false });
+                setSelectedIds([]);
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
                 return;
@@ -103,23 +136,25 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                 if (!mounted) return;
                 const trusses: TrussLayout[] = Array.isArray(scene?.trusses) ? scene.trusses : [];
                 if (trusses.length) {
-                    setItems(
-                        trusses.map((t) => ({
-                            id: String(t.id),
-                            kind: "truss",
-                            label: t.label ?? "Truss",
-                            x: t.x,
-                            y: t.y,
-                            width: t.width,
-                            height: TRUSS_HEIGHT,
-                            color: t.color ?? "#94a3b8",
-                            rotation: t.rotation ?? DEFAULT_ROTATION,
-                        })),
+                    applyItems(
+                        () =>
+                            trusses.map((t) => ({
+                                id: String(t.id),
+                                kind: "truss",
+                                label: t.label ?? "Truss",
+                                x: t.x,
+                                y: t.y,
+                                width: t.width,
+                                height: TRUSS_HEIGHT,
+                                color: t.color ?? "#94a3b8",
+                                rotation: t.rotation ?? DEFAULT_ROTATION,
+                            })),
+                        { pushHistory: false },
                     );
                 } else {
-                    setItems(DEFAULT_LAYOUT.map((item) => ({ ...item })));
+                    applyItems(() => DEFAULT_LAYOUT.map((item) => ({ ...item })), { pushHistory: false });
                 }
-                setSelectedId(null);
+                setSelectedIds([]);
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
             } catch (err) {
@@ -141,18 +176,19 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             const contentStartY = dragging.startY;
             const current = mapClientToContent(event.clientX, event.clientY);
             if (!current) return;
-            const deltaXPercent = ((current.x - contentStartX) / stage.width) * 100;
-            const deltaYPercent = ((current.y - contentStartY) / stage.height) * 100;
-            setItems((prev) =>
-                prev.map((item) =>
-                    item.id === dragging.id
-                        ? {
-                              ...item,
-                              x: clamp(dragging.originX + deltaXPercent, MIN_POS, MAX_POS),
-                              y: clamp(dragging.originY + deltaYPercent, MIN_POS, MAX_POS),
-                          }
-                        : item,
-                ),
+            applyItems((prev) =>
+                prev.map((item) => {
+                    if (!dragging.ids.includes(item.id)) return item;
+                    const origin = dragging.origins[item.id];
+                    if (!origin) return item;
+                    const dx = ((current.x - contentStartX) / stage.width) * 100;
+                    const dy = ((current.y - contentStartY) / stage.height) * 100;
+                    return {
+                        ...item,
+                        x: clamp(origin.x + dx, MIN_POS, MAX_POS),
+                        y: clamp(origin.y + dy, MIN_POS, MAX_POS),
+                    };
+                }),
             );
         };
         const stop = () => setDragging(null);
@@ -322,22 +358,20 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             }
         }
 
-        setItems((prev) => [...prev, newItem]);
-        setSelectedId(newItem.id);
+        applyItems((prev) => [...prev, newItem]);
+        setSelectedIds([newItem.id]);
         if (newItem.deviceId && onFocusDevice) {
             onFocusDevice(newItem.deviceId);
         }
     };
 
-    const handleZoomWheel: React.WheelEventHandler<HTMLDivElement> = (event) => {
-        if (!event.ctrlKey && Math.abs(event.deltaY) < 4) return;
+    const zoomAtPoint = (clientX: number, clientY: number, deltaY: number, ctrlKey: boolean) => {
+        if (!ctrlKey && Math.abs(deltaY) < 4) return;
         const rect = stageRef.current?.getBoundingClientRect();
         if (!rect) return;
-        event.preventDefault();
-        const pointerX = event.clientX - rect.left;
-        const pointerY = event.clientY - rect.top;
-        const next = clamp(zoom + (event.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP), MIN_ZOOM, MAX_ZOOM);
-        // Keep pointer anchored: adjust pan so that content under cursor stays in place.
+        const pointerX = clientX - rect.left;
+        const pointerY = clientY - rect.top;
+        const next = clamp(zoom + (deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP), MIN_ZOOM, MAX_ZOOM);
         const worldX = (pointerX - pan.x) / zoom;
         const worldY = (pointerY - pan.y) / zoom;
         const nextPanX = pointerX - worldX * next;
@@ -347,7 +381,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     };
 
     const handleStagePanStart = (event: React.PointerEvent<HTMLDivElement>) => {
-        const isPanButton = event.button === 1 || event.button === 2 || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey;
+        const isPanButton = event.button === 1 || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey;
         if (!isPanButton) return;
         event.preventDefault();
         setPanDrag({
@@ -359,6 +393,134 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     };
 
     useEffect(() => {
+        const el = stageRef.current;
+        if (!el) return;
+        const onWheel = (event: WheelEvent) => {
+            zoomAtPoint(event.clientX, event.clientY, event.deltaY, event.ctrlKey);
+            event.preventDefault();
+        };
+        el.addEventListener("wheel", onWheel, { passive: false });
+        return () => el.removeEventListener("wheel", onWheel);
+    }, [zoom, pan]);
+
+    useEffect(() => {
+        const closeMenu = () => setContextMenu(null);
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                setContextMenu(null);
+            }
+        };
+        window.addEventListener("click", closeMenu);
+        window.addEventListener("keydown", onKeyDown);
+        return () => {
+            window.removeEventListener("click", closeMenu);
+            window.removeEventListener("keydown", onKeyDown);
+        };
+    }, []);
+
+    const toPercentPoint = (mapped: { x: number; y: number; width: number; height: number } | null) => {
+        if (!mapped) return null;
+        return {
+            x: clamp((mapped.x / mapped.width) * 100, MIN_POS, MAX_POS),
+            y: clamp((mapped.y / mapped.height) * 100, MIN_POS, MAX_POS),
+        };
+    };
+
+    const ensureSelectionForContext = (id?: string) => {
+        if (id && selectedIds.includes(id)) return selectedIds;
+        if (id) {
+            setSelectedIds([id]);
+            return [id];
+        }
+        return selectedIds;
+    };
+
+    const openContextMenu = (event: ReactMouseEvent, id?: string) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const selection = ensureSelectionForContext(id);
+        const rect = stageRef.current?.getBoundingClientRect();
+        setContextMenu({
+            x: rect ? event.clientX - rect.left : event.clientX,
+            y: rect ? event.clientY - rect.top : event.clientY,
+            selection,
+            point: toPercentPoint(mapClientToContent(event.clientX, event.clientY)),
+        });
+    };
+
+    const copySelection = (ids: string[]) => {
+        if (!ids.length) return;
+        const set = new Set(ids);
+        const payload = items
+            .filter((i) => set.has(i.id))
+            .map((i) => {
+                const { id, ...rest } = i;
+                return { ...rest };
+            });
+        if (payload.length) {
+            setClipboard(payload);
+        }
+        setContextMenu(null);
+    };
+
+    const cloneItems = (source: ClipboardItem[], anchor?: { x: number; y: number } | null) => {
+        const offset = 4;
+        return source.map((item, index) => {
+            const baseX = anchor?.x ?? item.x ?? 50;
+            const baseY = anchor?.y ?? item.y ?? 20;
+            return {
+                ...item,
+                id: nextId(),
+                x: clamp(baseX + offset * index, MIN_POS, MAX_POS),
+                y: clamp(baseY + offset * index, MIN_POS, MAX_POS),
+            };
+        });
+    };
+
+    const deleteSelection = (ids: string[]) => {
+        if (!ids.length) return;
+        const set = new Set(ids);
+        applyItems((prev) => prev.filter((i) => !set.has(i.id)));
+        setSelectedIds([]);
+        setContextMenu(null);
+    };
+
+    const finalizeNewItems = (created: StageItem[]) => {
+        if (!created.length) return;
+        const ids = created.map((i) => i.id);
+        setSelectedIds(ids);
+        requestAnimationFrame(() => {
+            if (created[0]?.deviceId && onFocusDevice) {
+                onFocusDevice(created[0].deviceId);
+            }
+        });
+    };
+
+    const duplicateSelection = (ids: string[], anchor?: { x: number; y: number } | null) => {
+        if (!ids.length) return;
+        const set = new Set(ids);
+        const source = items
+            .filter((i) => set.has(i.id))
+            .map((i) => {
+                const { id, ...rest } = i;
+                return rest;
+            });
+        if (!source.length) return;
+        const clones = cloneItems(source, anchor);
+        applyItems((prev) => [...prev, ...clones]);
+        finalizeNewItems(clones);
+        setContextMenu(null);
+    };
+
+    const pasteClipboard = (anchor?: { x: number; y: number } | null) => {
+        if (!clipboard?.length) return;
+        const clones = cloneItems(clipboard, anchor);
+        applyItems((prev) => [...prev, ...clones]);
+        finalizeNewItems(clones);
+        setContextMenu(null);
+    };
+
+    useEffect(() => {
         const handleCopyPaste = (event: KeyboardEvent) => {
             const target = event.target as HTMLElement | null;
             if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
@@ -366,58 +528,46 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             }
             const isCopy = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "c";
             const isPaste = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v";
+            const isUndo = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z";
             const isDelete =
                 !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && (event.key === "Delete" || event.key === "Backspace");
-            if (!isCopy && !isPaste && !isDelete) return;
+            if (!isCopy && !isPaste && !isDelete && !isUndo) return;
+
+            if (isUndo) {
+                const last = historyRef.current.pop();
+                if (last) {
+                    event.preventDefault();
+                    isRestoringRef.current = true;
+                    setItems(last);
+                    setSelectedIds([]);
+                }
+                return;
+            }
 
             if (isCopy) {
-                const selected = items.find((i) => i.id === selectedId && i.kind === "truss");
-                if (selected) {
-                    const { id, ...rest } = selected;
-                    setCopiedTruss(rest);
-                }
+                event.preventDefault();
+                copySelection(selectedIds);
                 return;
             }
 
             if (isDelete) {
-                const toDelete = items.find((i) => i.id === selectedId && i.kind === "truss");
-                if (toDelete) {
+                if (selectedIds.length) {
                     event.preventDefault();
-                    setItems((prev) => prev.filter((i) => i.id !== toDelete.id));
-                    setSelectedId(null);
+                    deleteSelection(selectedIds);
                 }
                 return;
             }
 
-            if (isPaste && copiedTruss) {
+            if (isPaste && clipboard?.length) {
                 event.preventDefault();
-                const offset = 5;
-                const baseX = copiedTruss.x ?? 50;
-                const baseY = copiedTruss.y ?? 20;
-        const fallbackCenter = getCenterContentPoint();
-                const newX = clamp(
-                    ((fallbackCenter?.x ?? 0) / (fallbackCenter?.width ?? 1)) * 100 || baseX,
-                    MIN_POS,
-                    MAX_POS,
-                ) + offset;
-                const newY = clamp(
-                    ((fallbackCenter?.y ?? 0) / (fallbackCenter?.height ?? 1)) * 100 || baseY,
-                    MIN_POS,
-                    MAX_POS,
-                ) + offset;
-                const nextItem: StageItem = {
-                    ...copiedTruss,
-                    id: nextId(),
-                    x: newX,
-                    y: newY,
-                };
-                setItems((prev) => [...prev, nextItem]);
-                setSelectedId(nextItem.id);
+                const fallbackCenter = getCenterContentPoint();
+                const anchor = toPercentPoint(fallbackCenter);
+                pasteClipboard(anchor || undefined);
             }
         };
         window.addEventListener("keydown", handleCopyPaste);
         return () => window.removeEventListener("keydown", handleCopyPaste);
-    }, [items, selectedId, copiedTruss]);
+    }, [items, selectedIds, clipboard]);
 
     const setOriginCenter = () => {
         const rect = stageRef.current?.getBoundingClientRect();
@@ -465,29 +615,81 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
 
     const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>, item: StageItem) => {
         event.stopPropagation();
+        if (event.button === 2) {
+            if (!selectedIds.includes(item.id)) {
+                setSelectedIds([item.id]);
+            }
+            return;
+        }
         const mapped = mapClientToContent(event.clientX, event.clientY);
         const stage = stageRef.current?.getBoundingClientRect();
         if (!mapped || !stage) return;
-        setSelectedId(item.id);
+        const ids = selectedIds.includes(item.id) ? selectedIds : [item.id];
+        setSelectedIds(ids);
+        const origins: Record<string, { x: number; y: number }> = {};
+        items.forEach((it) => {
+            if (ids.includes(it.id)) {
+                origins[it.id] = { x: it.x, y: it.y };
+            }
+        });
         setDragging({
-            id: item.id,
             startX: mapped.x,
             startY: mapped.y,
-            originX: item.x,
-            originY: item.y,
+            origins,
+            ids,
         });
         if (item.deviceId && onFocusDevice) {
             onFocusDevice(item.deviceId);
         }
     };
 
+    const handleStageSelectionStart = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        const target = event.target as HTMLElement | null;
+        if (target?.closest?.("[data-truss-id]")) return;
+        const point = getRelativePoint(event.clientX, event.clientY);
+        if (!point) return;
+        event.preventDefault();
+        setSelectedIds([]);
+        setSelectionBox({
+            startX: point.x,
+            startY: point.y,
+            endX: point.x,
+            endY: point.y,
+        });
+        const move = (e: PointerEvent) => {
+            const p = getRelativePoint(e.clientX, e.clientY);
+            if (!p) return;
+            setSelectionBox((prev) => prev ? { ...prev, endX: p.x, endY: p.y } : prev);
+        };
+        const up = () => {
+            setSelectionBox((box) => {
+                if (!box) return null;
+                const minX = Math.min(box.startX, box.endX);
+                const maxX = Math.max(box.startX, box.endX);
+                const minY = Math.min(box.startY, box.endY);
+                const maxY = Math.max(box.startY, box.endY);
+                const ids = items
+                    .filter((i) => i.kind === "truss" && i.x >= minX && i.x <= maxX && i.y >= minY && i.y <= maxY)
+                    .map((i) => i.id);
+                setSelectedIds(ids);
+                return null;
+            });
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+    };
+
     const clearLayout = () => {
-        setItems(DEFAULT_LAYOUT);
-        setSelectedId(null);
+        applyItems(() => DEFAULT_LAYOUT);
+        setSelectedIds([]);
     };
 
     const updateItem = (id: string, updater: (item: StageItem) => StageItem) => {
-        setItems((prev) => prev.map((item) => (item.id === id ? updater(item) : item)));
+        applyItems((prev) => prev.map((item) => (item.id === id ? updater(item) : item)));
     };
 
     const renderFixture = (item: StageItem) => {
@@ -496,7 +698,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             <div
                 key={item.id}
                 className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${
-                    selectedId === item.id ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+                    selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
                 }`}
                 style={{
                     left: `${item.x}%`,
@@ -504,6 +706,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     transform: "translate(-50%, -50%)",
                 }}
                 onPointerDown={(event) => handleStagePointerDown(event, item)}
+                onContextMenu={(e) => openContextMenu(e, item.id)}
             >
                 <div className="relative flex flex-col items-center gap-1 select-none">
                     <div
@@ -551,6 +754,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     transform: "translate(-50%, -50%)",
                 }}
                 onPointerDown={(event) => handleStagePointerDown(event, item)}
+                onContextMenu={(e) => openContextMenu(e, item.id)}
             >
                 <div className="relative flex flex-col items-center gap-1">
                     <div
@@ -615,6 +819,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             <div
                 key={item.id}
                 className="absolute"
+                data-truss-id={item.id}
                 ref={(el) => {
                     itemRefs.current[item.id] = el;
                 }}
@@ -626,6 +831,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     height: item.height ?? TRUSS_HEIGHT,
                 }}
                 onPointerDown={(event) => handleStagePointerDown(event, item)}
+                onContextMenu={(e) => openContextMenu(e, item.id)}
             >
                 <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border border-slate-500/80">
                     <div
@@ -648,7 +854,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                         <span>{item.label}</span>
                         <span>Rig</span>
                     </div>
-                    {selectedId === item.id ?
+                    {selectedIds.includes(item.id) ?
                         <>
                             <div className="absolute inset-0 pointer-events-none">
                                 <div className="absolute inset-1 border border-amber-300/40 rounded" />
@@ -745,7 +951,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     };
 
     return (
-        <div className="h-full flex flex-col gap-2">
+        <div className="h-full flex flex-col gap-2 select-none">
             <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded">
                 <div className="text-xs uppercase text-gray-400">Palette</div>
                 <div className="flex gap-2 overflow-x-auto scrollbar-hide">
@@ -784,10 +990,13 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     event.preventDefault();
                     event.dataTransfer.dropEffect = "copy";
                 }}
-                onWheel={handleZoomWheel}
-                onClick={() => setSelectedId(null)}
-                onPointerDown={handleStagePanStart}
-                className="relative flex-1 min-h-[380px] overflow-hidden border border-neutral-800 rounded bg-gradient-to-b from-slate-900 via-slate-950 to-black"
+                onClick={() => setSelectedIds([])}
+                onPointerDown={(e) => {
+                    handleStagePanStart(e);
+                    handleStageSelectionStart(e);
+                }}
+                onContextMenu={(e) => openContextMenu(e)}
+                className="relative flex-1 h-full overflow-hidden border border-neutral-800 rounded bg-gradient-to-b from-slate-900 via-slate-950 to-black"
             >
                 <div className="absolute inset-0 pointer-events-none">
                     <div className="absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(109,211,255,0.16),transparent_40%),radial-gradient(circle_at_70%_15%,rgba(246,211,79,0.12),transparent_45%),radial-gradient(circle_at_50%_50%,rgba(255,138,217,0.1),transparent_50%)]" />
@@ -804,11 +1013,66 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                             Arrastra luces o trusses desde la paleta para armar tu escenario.
                         </div>
                     : null}
+                    {selectionBox ?
+                        (() => {
+                            const minX = Math.min(selectionBox.startX, selectionBox.endX);
+                            const maxX = Math.max(selectionBox.startX, selectionBox.endX);
+                            const minY = Math.min(selectionBox.startY, selectionBox.endY);
+                            const maxY = Math.max(selectionBox.startY, selectionBox.endY);
+                            return (
+                                <div
+                                    className="absolute border border-cyan-300/70 bg-cyan-300/10 rounded-sm"
+                                    style={{
+                                        left: `${minX}%`,
+                                        top: `${minY}%`,
+                                        width: `${maxX - minX}%`,
+                                        height: `${maxY - minY}%`,
+                                        pointerEvents: "none",
+                                    }}
+                                />
+                            );
+                        })()
+                    : null}
                 </div>
                 {(() => {
-                    const selected = items.find((i) => i.id === selectedId && i.kind === "truss");
+                    const selected = items.find((i) => i.id === selectedIds[0] && i.kind === "truss");
                     return selected ? renderTrussGizmo(selected) : null;
                 })()}
+                {contextMenu ? (
+                    <div
+                        className="absolute z-50 min-w-[160px] bg-neutral-900 border border-neutral-700 rounded shadow-2xl text-xs overflow-hidden"
+                        style={{ top: contextMenu.y, left: contextMenu.x }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <button
+                            className="w-full text-left px-3 py-2 hover:bg-white/5 text-gray-200"
+                            onClick={() => copySelection(contextMenu.selection)}
+                        >
+                            Copiar
+                        </button>
+                        <button
+                            className="w-full text-left px-3 py-2 hover:bg-white/5 text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                            disabled={!clipboard?.length}
+                            onClick={() => pasteClipboard(contextMenu.point || undefined)}
+                        >
+                            Pegar
+                        </button>
+                        <button
+                            className="w-full text-left px-3 py-2 hover:bg-white/5 text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                            disabled={!contextMenu.selection.length}
+                            onClick={() => duplicateSelection(contextMenu.selection, contextMenu.point || undefined)}
+                        >
+                            Duplicar
+                        </button>
+                        <button
+                            className="w-full text-left px-3 py-2 hover:bg-red-500/10 text-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                            disabled={!contextMenu.selection.length}
+                            onClick={() => deleteSelection(contextMenu.selection)}
+                        >
+                            Eliminar
+                        </button>
+                    </div>
+                ) : null}
                 <div className="absolute left-3 bottom-3 flex flex-col gap-2 bg-neutral-900/90 border border-neutral-800 rounded shadow-lg p-2">
                     <button
                         onClick={(e) => {
