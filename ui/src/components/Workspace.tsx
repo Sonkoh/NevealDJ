@@ -634,6 +634,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             origins,
             ids,
         });
+        setContextMenu(null);
         if (item.deviceId && onFocusDevice) {
             onFocusDevice(item.deviceId);
         }
@@ -875,10 +876,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                             backgroundSize: "auto 100%",
                         }}
                     />
-                    <div className="absolute inset-0 flex items-center justify-between px-3 text-[10px] uppercase tracking-widest text-gray-100/90 pointer-events-none">
-                        <span>{item.label}</span>
-                        <span>Rig</span>
-                    </div>
+                    <div className="absolute inset-0 flex items-center justify-between px-3 text-[10px] uppercase tracking-widest text-gray-100/90 pointer-events-none" />
                     {selectedIds.includes(item.id) ?
                         <>
                             <div className="absolute inset-0 pointer-events-none">
@@ -975,6 +973,9 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         );
     };
 
+    const hasSelection = Boolean(contextMenu?.selection?.length);
+    const hasClipboard = Boolean(clipboard?.length);
+
     return (
         <div className="h-full flex flex-col gap-2 select-none">
             <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded">
@@ -1066,37 +1067,42 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                 })()}
                 {contextMenu ? (
                     <div
-                        className="absolute z-50 min-w-[160px] bg-neutral-900 border border-neutral-700 rounded shadow-2xl text-xs overflow-hidden"
+                        className="absolute z-50 border border-gray-700 text-gray-100 bg-gray-800 rounded shadow-2xl text-xs overflow-hidden opacity-80 flex flex-col gap-px"
                         style={{ top: contextMenu.y, left: contextMenu.x }}
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <button
-                            className="w-full text-left px-3 py-2 hover:bg-white/5 text-gray-200"
-                            onClick={() => copySelection(contextMenu.selection)}
-                        >
-                            Copiar
-                        </button>
-                        <button
-                            className="w-full text-left px-3 py-2 hover:bg-white/5 text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
-                            disabled={!clipboard?.length}
-                            onClick={() => pasteClipboard(contextMenu.point || undefined)}
-                        >
-                            Pegar
-                        </button>
-                        <button
-                            className="w-full text-left px-3 py-2 hover:bg-white/5 text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
-                            disabled={!contextMenu.selection.length}
-                            onClick={() => duplicateSelection(contextMenu.selection, contextMenu.point || undefined)}
-                        >
-                            Duplicar
-                        </button>
-                        <button
-                            className="w-full text-left px-3 py-2 hover:bg-red-500/10 text-red-200 disabled:opacity-50 disabled:cursor-not-allowed"
-                            disabled={!contextMenu.selection.length}
-                            onClick={() => deleteSelection(contextMenu.selection)}
-                        >
-                            Eliminar
-                        </button>
+                        {hasSelection ? (
+                            <button
+                                className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-gray-100 hover:bg-white/5 cursor-pointer"
+                                onClick={() => copySelection(contextMenu.selection)}
+                            >
+                                Copiar
+                            </button>
+                        ) : null}
+                        {hasClipboard ? (
+                            <button
+                                className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-gray-100 hover:bg-white/5 cursor-pointer"
+                                onClick={() => pasteClipboard(contextMenu.point || undefined)}
+                            >
+                                Pegar
+                            </button>
+                        ) : null}
+                        {hasSelection ? (
+                            <>
+                                <button
+                                    className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-gray-100 hover:bg-white/5 cursor-pointer"
+                                    onClick={() => duplicateSelection(contextMenu.selection, contextMenu.point || undefined)}
+                                >
+                                    Duplicar
+                                </button>
+                                <button
+                                    className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-red-200 hover:bg-red-500/10 cursor-pointer"
+                                    onClick={() => deleteSelection(contextMenu.selection)}
+                                >
+                                    Eliminar
+                                </button>
+                            </>
+                        ) : null}
                     </div>
                 ) : null}
                 <div className="absolute right-3 bottom-3 flex flex-col gap-2">
