@@ -75,5 +75,6 @@ createRoot(rootElement).render(
     <I18nProvider>
       <App />
     </I18nProvider>
+    <div className="opacity-40 pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(109,211,255,0.16),transparent_40%),radial-gradient(circle_at_70%_15%,rgba(246,211,79,0.12),transparent_45%),radial-gradient(circle_at_50%_50%,rgba(255,138,217,0.1),transparent_50%)]" />
   </StrictMode>,
 );

@@ -28,6 +28,7 @@ function createWindow() {
     minWidth: 1200,
     minHeight: 550,
     height: 800,
+    fullscreen: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
