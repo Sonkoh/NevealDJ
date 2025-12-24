@@ -101,6 +101,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     } | null>(null);
     const historyRef = useRef<StageItem[][]>([]);
     const isRestoringRef = useRef<boolean>(false);
+    const rightClickState = useRef<{ id: string; startX: number; startY: number } | null>(null);
 
     const pushHistory = (prev: StageItem[]) => {
         const snapshot = prev.map((i) => ({ ...i }));
@@ -381,7 +382,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     };
 
     const handleStagePanStart = (event: React.PointerEvent<HTMLDivElement>) => {
-        const isPanButton = event.button === 1 || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey;
+        const isPanButton = event.button === 0 && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
         if (!isPanButton) return;
         event.preventDefault();
         setPanDrag({
@@ -435,16 +436,14 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         return selectedIds;
     };
 
-    const openContextMenu = (event: ReactMouseEvent, id?: string) => {
-        event.preventDefault();
-        event.stopPropagation();
+    const openContextMenuAt = (clientX: number, clientY: number, id?: string) => {
         const selection = ensureSelectionForContext(id);
         const rect = stageRef.current?.getBoundingClientRect();
         setContextMenu({
-            x: rect ? event.clientX - rect.left : event.clientX,
-            y: rect ? event.clientY - rect.top : event.clientY,
+            x: rect ? clientX - rect.left : clientX,
+            y: rect ? clientY - rect.top : clientY,
             selection,
-            point: toPercentPoint(mapClientToContent(event.clientX, event.clientY)),
+            point: toPercentPoint(mapClientToContent(clientX, clientY)),
         });
     };
 
@@ -616,9 +615,6 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>, item: StageItem) => {
         event.stopPropagation();
         if (event.button === 2) {
-            if (!selectedIds.includes(item.id)) {
-                setSelectedIds([item.id]);
-            }
             return;
         }
         const mapped = mapClientToContent(event.clientX, event.clientY);
@@ -644,10 +640,11 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     };
 
     const handleStageSelectionStart = (event: React.PointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0) return;
+        if (event.button !== 2) return;
         if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
         const target = event.target as HTMLElement | null;
         if (target?.closest?.("[data-truss-id]")) return;
+        rightClickState.current = { id: "", startX: event.clientX, startY: event.clientY };
         const point = getRelativePoint(event.clientX, event.clientY);
         if (!point) return;
         event.preventDefault();
@@ -683,6 +680,18 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         window.addEventListener("pointerup", up);
     };
 
+    const handleStagePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 2) return;
+        const state = rightClickState.current;
+        rightClickState.current = null;
+        if (!state) return;
+        const dx = Math.abs(event.clientX - state.startX);
+        const dy = Math.abs(event.clientY - state.startY);
+        const moved = Math.max(dx, dy) > 2;
+        if (moved) return;
+        openContextMenuAt(event.clientX, event.clientY, state.id || undefined);
+    };
+
     const clearLayout = () => {
         applyItems(() => DEFAULT_LAYOUT);
         setSelectedIds([]);
@@ -706,7 +715,6 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     transform: "translate(-50%, -50%)",
                 }}
                 onPointerDown={(event) => handleStagePointerDown(event, item)}
-                onContextMenu={(e) => openContextMenu(e, item.id)}
             >
                 <div className="relative flex flex-col items-center gap-1 select-none">
                     <div
@@ -754,7 +762,6 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     transform: "translate(-50%, -50%)",
                 }}
                 onPointerDown={(event) => handleStagePointerDown(event, item)}
-                onContextMenu={(e) => openContextMenu(e, item.id)}
             >
                 <div className="relative flex flex-col items-center gap-1">
                     <div
@@ -815,6 +822,24 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
 
     const renderTruss = (item: StageItem) => {
         const rotation = item.rotation ?? 0;
+        const handleTrussPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+            handleStagePointerDown(event, item);
+            if (event.button === 2) {
+                rightClickState.current = { id: item.id, startX: event.clientX, startY: event.clientY };
+            }
+        };
+        const handleTrussPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+            if (event.button !== 2) return;
+            event.preventDefault();
+            const state = rightClickState.current;
+            rightClickState.current = null;
+            if (!state || state.id !== item.id) return;
+            const dx = Math.abs(event.clientX - state.startX);
+            const dy = Math.abs(event.clientY - state.startY);
+            const moved = Math.max(dx, dy) > 2;
+            if (moved) return;
+            openContextMenuAt(event.clientX, event.clientY, item.id);
+        };
         return (
             <div
                 key={item.id}
@@ -830,8 +855,8 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     width: `${item.width ?? 72}%`,
                     height: item.height ?? TRUSS_HEIGHT,
                 }}
-                onPointerDown={(event) => handleStagePointerDown(event, item)}
-                onContextMenu={(e) => openContextMenu(e, item.id)}
+                onPointerDown={handleTrussPointerDown}
+                onPointerUp={handleTrussPointerUp}
             >
                 <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border border-slate-500/80">
                     <div
@@ -995,7 +1020,8 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     handleStagePanStart(e);
                     handleStageSelectionStart(e);
                 }}
-                onContextMenu={(e) => openContextMenu(e)}
+                onPointerUp={handleStagePointerUp}
+                onContextMenu={(e) => e.preventDefault()}
                 className="relative flex-1 h-full overflow-hidden border border-neutral-800 rounded bg-gradient-to-b from-slate-900 via-slate-950 to-black"
             >
                 <div className="absolute inset-0 pointer-events-none">
@@ -1073,13 +1099,13 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                         </button>
                     </div>
                 ) : null}
-                <div className="absolute left-3 bottom-3 flex flex-col gap-2 bg-neutral-900/90 border border-neutral-800 rounded shadow-lg p-2">
+                <div className="absolute right-3 bottom-3 flex flex-col gap-2">
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
                             zoomIn();
                         }}
-                        className="h-8 w-8 rounded border border-neutral-700 text-gray-100 bg-neutral-800 hover:border-amber-400"
+                        className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
                         title="Zoom in"
                     >
                         +
@@ -1089,7 +1115,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                             e.stopPropagation();
                             zoomOut();
                         }}
-                        className="h-8 w-8 rounded border border-neutral-700 text-gray-100 bg-neutral-800 hover:border-amber-400"
+                        className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
                         title="Zoom out"
                     >
                         –
@@ -1099,7 +1125,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                             e.stopPropagation();
                             zoomReset();
                         }}
-                        className="h-8 w-8 rounded border border-neutral-700 text-gray-100 bg-neutral-800 hover:border-amber-400 text-xs"
+                        className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
                         title="Reset zoom"
                     >
                         1x
