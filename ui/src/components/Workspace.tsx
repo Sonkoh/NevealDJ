@@ -1,62 +1,25 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import type { LightingDevice, TrussLayout } from "../types/lighting";
-
-type StageKind = "moving-head" | "wash" | "strobe" | "laser" | "truss";
-
-type StageItem = {
-    id: string;
-    kind: StageKind;
-    label: string;
-    x: number; // percentage of the stage width (0-100)
-    y: number; // percentage of the stage height (0-100)
-    width?: number; // only used for trusses (percentage of stage width)
-    height?: number; // px, optional for trusses
-    rotation?: number;
-    color?: string;
-    deviceId?: string | number;
-};
-type ClipboardItem = Omit<StageItem, "id">;
-
-type PaletteItem = {
-    id: string;
-    kind: StageKind;
-    label: string;
-    color: string;
-    createsDevice?: boolean;
-};
-
-type Props = {
-    scenePath?: string | null;
-    onCreateDevice?: () => Promise<LightingDevice | null>;
-    onFocusDevice?: (deviceId: string | number) => void;
-};
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const nextId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-const TRUSS_HEIGHT = 25;
-const DEFAULT_TRUSS_WIDTH_PX = 390;
-const DEFAULT_ROTATION = 0;
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 2;
-const ZOOM_STEP = 0.1;
-const MOVE_STEP_PX = 5;
-const RESIZE_STEP_PX = 30;
-const GUIDE_TOLERANCE_PX = 4;
-const MIN_POS = -400;
-const MAX_POS = 400;
-
-const PALETTE: PaletteItem[] = [
-    { id: "moving-head", kind: "moving-head", label: "Moving Head", color: "#6dd3ff", createsDevice: true },
-    { id: "wash", kind: "wash", label: "Wash", color: "#f6d34f", createsDevice: true },
-    { id: "strobe", kind: "strobe", label: "Strobe", color: "#ff8ad9", createsDevice: true },
-    { id: "laser", kind: "laser", label: "Laser", color: "#7cfab7", createsDevice: true },
-    { id: "truss", kind: "truss", label: "Truss", color: "#cbd5e1" },
-];
-
-const pxToPercent = (px: number, totalPx?: number) => {
-    if (!totalPx || totalPx <= 0) return 0;
-    return (px / totalPx) * 100;
-};
+import type { TrussLayout } from "../types/lighting";
+import {
+    DEFAULT_ROTATION,
+    DEFAULT_TRUSS_WIDTH_PX,
+    GUIDE_TOLERANCE_PX,
+    MAX_POS,
+    MAX_ZOOM,
+    MIN_POS,
+    MIN_ZOOM,
+    MOVE_STEP_PX,
+    PALETTE,
+    RESIZE_STEP_PX,
+    TRUSS_HEIGHT,
+    ZOOM_STEP,
+} from "./Workspace/constants";
+import { clamp, nextId, pxToPercent } from "./Workspace/helpers";
+import { computeAlignmentGuides, getTrussBounds } from "./Workspace/guides";
+import type { ClipboardItem, PaletteItem, Props, StageItem } from "./Workspace/types";
+import ContextMenu from "./Workspace/ContextMenu";
+import PaletteBar from "./Workspace/PaletteBar";
+import ZoomControls from "./Workspace/ZoomControls";
 
 const DEFAULT_LAYOUT: StageItem[] = [
     {
@@ -159,59 +122,6 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         return clamp(pxToPercent(px, stageWidth), 2, 400);
     };
 
-    const getTrussBounds = (
-        item: StageItem,
-        stage: DOMRect,
-    ) => {
-        const widthPercent = item.width ?? 0;
-        const heightPx = item.height ?? TRUSS_HEIGHT;
-        const widthPx = (widthPercent / 100) * stage.width;
-        const halfW = widthPx / 2;
-        const halfH = heightPx / 2;
-        const rad = (item.rotation ?? 0) * (Math.PI / 180);
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
-        const extentX = Math.abs(halfW * cos) + Math.abs(halfH * sin);
-        const extentY = Math.abs(halfW * sin) + Math.abs(halfH * cos);
-        const centerPxX = (item.x / 100) * stage.width;
-        const centerPxY = (item.y / 100) * stage.height;
-        const left = ((centerPxX - extentX) / stage.width) * 100;
-        const right = ((centerPxX + extentX) / stage.width) * 100;
-        const top = ((centerPxY - extentY) / stage.height) * 100;
-        const bottom = ((centerPxY + extentY) / stage.height) * 100;
-        return { centerX: item.x, centerY: item.y, left, right, top, bottom };
-    };
-
-    const computeAlignmentGuides = (
-        moving: Array<ReturnType<typeof getTrussBounds>>,
-        others: Array<ReturnType<typeof getTrussBounds>>,
-        stage: DOMRect,
-    ) => {
-        const tolX = (GUIDE_TOLERANCE_PX / stage.width) * 100;
-        const tolY = (GUIDE_TOLERANCE_PX / stage.height) * 100;
-        const xs: number[] = [];
-        const ys: number[] = [];
-        const addIfClose = (list: number[], value: number, tol: number) => {
-            const exists = list.some((v) => Math.abs(v - value) <= tol / 2);
-            if (!exists) list.push(value);
-        };
-        for (const mv of moving) {
-            for (const ob of others) {
-                if (Math.abs(mv.left - ob.left) <= tolX) addIfClose(xs, ob.left, tolX);
-                if (Math.abs(mv.left - ob.right) <= tolX) addIfClose(xs, ob.right, tolX);
-                if (Math.abs(mv.right - ob.left) <= tolX) addIfClose(xs, ob.left, tolX);
-                if (Math.abs(mv.right - ob.right) <= tolX) addIfClose(xs, ob.right, tolX);
-                if (Math.abs(mv.centerX - ob.centerX) <= tolX) addIfClose(xs, ob.centerX, tolX);
-
-                if (Math.abs(mv.top - ob.top) <= tolY) addIfClose(ys, ob.top, tolY);
-                if (Math.abs(mv.top - ob.bottom) <= tolY) addIfClose(ys, ob.bottom, tolY);
-                if (Math.abs(mv.bottom - ob.top) <= tolY) addIfClose(ys, ob.top, tolY);
-                if (Math.abs(mv.bottom - ob.bottom) <= tolY) addIfClose(ys, ob.bottom, tolY);
-                if (Math.abs(mv.centerY - ob.centerY) <= tolY) addIfClose(ys, ob.centerY, tolY);
-            }
-        }
-        return { x: xs, y: ys };
-    };
 
     const setTrussesWidthPx = (px: number) => {
         const attempt = () => {
@@ -324,7 +234,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                 });
                 if (movingBounds.length) {
                     const otherBounds = others.map((o) => getTrussBounds(o, stage));
-                    setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage));
+                    setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage, GUIDE_TOLERANCE_PX));
                 } else {
                     setAlignmentGuides({ x: [], y: [] });
                 }
@@ -437,7 +347,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             const otherBounds = items
                 .filter((i) => i.kind === "truss" && i.id !== resizing.id)
                 .map((o) => getTrussBounds(o, stage));
-            setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage));
+            setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage, GUIDE_TOLERANCE_PX));
         };
         const stop = () => {
             setResizing(null);
@@ -1186,37 +1096,12 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
 
     return (
         <div className="h-full min-w-0 flex flex-col gap-2 select-none">
-            <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded overflow-x-hidden">
-                <div className="text-xs uppercase text-gray-400">Palette</div>
-                <div className="flex gap-2 overflow-x-auto scrollbar-hide">
-                    {PALETTE.map((item) => (
-                        <button
-                            key={item.id}
-                            draggable
-                            onDragStart={handlePaletteDragStart(item)}
-                            onClick={() => spawnFromPalette(item)}
-                            className="flex items-center gap-2 px-3 py-2 rounded border border-neutral-700 bg-neutral-800 hover:bg-neutral-700/80 text-xs text-gray-200 cursor-grab active:cursor-grabbing"
-                            title={item.createsDevice ? "Arrastra o haz click para crear un fixture en la escena" : "Arrastra o haz click para colocar estructura"}
-                        >
-                            <span
-                                className="inline-block h-3 w-3 rounded-full"
-                                style={{ backgroundColor: item.color }}
-                            />
-                            {item.label}
-                            {item.createsDevice ? <span className="text-[10px] text-amber-300">DMX</span> : null}
-                        </button>
-                    ))}
-                </div>
-                <div className="ml-auto flex items-center gap-2 text-[11px] text-gray-400">
-                    <span className="hidden md:inline">Tip: arrastra un elemento y suéltalo sobre el escenario.</span>
-                    <button
-                        onClick={clearLayout}
-                        className="px-2 py-1 rounded border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 text-gray-200"
-                    >
-                        Reiniciar
-                    </button>
-                </div>
-            </div>
+            <PaletteBar
+                palette={PALETTE}
+                onPaletteDragStart={handlePaletteDragStart}
+                onSpawn={spawnFromPalette}
+                onReset={clearLayout}
+            />
             <div
                 ref={stageRef}
                 onDrop={handleDrop}
@@ -1292,78 +1177,16 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     const selected = items.find((i) => i.id === selectedIds[0] && i.kind === "truss");
                     return selected ? renderTrussGizmo(selected) : null;
                 })()}
-                {contextMenu ? (
-                    <div
-                        className="absolute z-50 border border-gray-700 text-gray-100 bg-gray-800 rounded shadow-2xl text-xs overflow-hidden opacity-80 flex flex-col gap-px"
-                        style={{ top: contextMenu.y, left: contextMenu.x }}
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        {hasSelection ? (
-                            <button
-                                className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-gray-100 hover:bg-white/5 cursor-pointer"
-                                onClick={() => copySelection(contextMenu.selection)}
-                            >
-                                Copiar
-                            </button>
-                        ) : null}
-                        {hasClipboard ? (
-                            <button
-                                className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-gray-100 hover:bg-white/5 cursor-pointer"
-                                onClick={() => pasteClipboard(contextMenu.point || undefined)}
-                            >
-                                Pegar
-                            </button>
-                        ) : null}
-                        {hasSelection ? (
-                            <>
-                                <button
-                                    className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-gray-100 hover:bg-white/5 cursor-pointer"
-                                    onClick={() => duplicateSelection(contextMenu.selection, contextMenu.point || undefined)}
-                                >
-                                    Duplicar
-                                </button>
-                                <button
-                                    className="text-left px-2 py-1 border border-gray-700 bg-gray-800 text-red-200 hover:bg-red-500/10 cursor-pointer"
-                                    onClick={() => deleteSelection(contextMenu.selection)}
-                                >
-                                    Eliminar
-                                </button>
-                            </>
-                        ) : null}
-                    </div>
-                ) : null}
-                <div className="absolute right-3 bottom-3 flex flex-col gap-2">
-                    <button
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            zoomIn();
-                        }}
-                        className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
-                        title="Zoom in"
-                    >
-                        +
-                    </button>
-                    <button
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            zoomOut();
-                        }}
-                        className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
-                        title="Zoom out"
-                    >
-                        –
-                    </button>
-                    <button
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            zoomReset();
-                        }}
-                        className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
-                        title="Reset zoom"
-                    >
-                        1x
-                    </button>
-                </div>
+                <ContextMenu
+                    contextMenu={contextMenu}
+                    hasSelection={hasSelection}
+                    hasClipboard={hasClipboard}
+                    onCopy={() => contextMenu && copySelection(contextMenu.selection)}
+                    onPaste={() => contextMenu && pasteClipboard(contextMenu.point || undefined)}
+                    onDuplicate={() => contextMenu && duplicateSelection(contextMenu.selection, contextMenu.point || undefined)}
+                    onDelete={() => contextMenu && deleteSelection(contextMenu.selection)}
+                />
+                <ZoomControls onZoomIn={zoomIn} onZoomOut={zoomOut} onReset={zoomReset} />
             </div>
         </div>
     );
