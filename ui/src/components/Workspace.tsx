@@ -33,7 +33,7 @@ type Props = {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const nextId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
-const TRUSS_HEIGHT = 26;
+const TRUSS_HEIGHT = 25;
 const DEFAULT_ROTATION = 0;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
@@ -74,10 +74,10 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     } | null>(null);
     const [resizing, setResizing] = useState<{
         id: string;
-        startX: number;
-        startWidth: number;
-        centerX: number;
-        centerY: number;
+        anchorX: number;
+        anchorY: number;
+        axisCos: number;
+        axisSin: number;
         edge: "left" | "right";
     } | null>(null);
     const [panDrag, setPanDrag] = useState<{
@@ -272,18 +272,15 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             if (!current) return;
             const currentPercentX = (current.x / stage.width) * 100;
             const currentPercentY = (current.y / stage.height) * 100;
-            const centerX = resizing.centerX;
-            const centerY = resizing.centerY;
-            const dx = currentPercentX - centerX;
-            const dy = currentPercentY - centerY;
-            const item = items.find((i) => i.id === resizing.id);
-            const rotationDeg = (item?.rotation ?? 0) * (Math.PI / 180);
-            const cos = Math.cos(rotationDeg);
-            const sin = Math.sin(rotationDeg);
-            const proj = dx * cos + dy * sin; // distance along local X axis
-            const halfWidth = resizing.edge === "right" ? Math.max(proj, 5) : Math.max(-proj, 5);
-            const nextWidth = clamp(halfWidth * 2, 10, 400);
-            updateItem(resizing.id, (i) => ({ ...i, width: nextWidth, x: centerX }));
+            const vx = currentPercentX - resizing.anchorX;
+            const vy = currentPercentY - resizing.anchorY;
+            const proj = vx * resizing.axisCos + vy * resizing.axisSin; // distancia desde el ancla hasta el puntero en el eje local X
+            const widthPercent = clamp(Math.max(2, Math.abs(proj)), 4, 400);
+            const direction = resizing.edge === "left" ? -1 : 1;
+            const half = widthPercent / 2;
+            const newCenterX = resizing.anchorX + resizing.axisCos * half * direction;
+            const newCenterY = resizing.anchorY + resizing.axisSin * half * direction;
+            updateItem(resizing.id, (i) => ({ ...i, width: widthPercent, x: newCenterX, y: newCenterY }));
         };
         const stop = () => setResizing(null);
         window.addEventListener("pointermove", handleMove);
@@ -810,13 +807,19 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     const startResize = (item: StageItem, clientX: number, clientY: number | undefined, edge: "left" | "right") => {
         const mapped = mapClientToContent(clientX, clientY ?? 0);
         if (!mapped) return;
-        const startWidth = item.width ?? 72;
+        const width = item.width ?? 72;
+        const half = width / 2;
+        const rotationRad = (item.rotation ?? 0) * (Math.PI / 180);
+        const axisCos = Math.cos(rotationRad);
+        const axisSin = Math.sin(rotationRad);
+        const anchorX = edge === "left" ? item.x + axisCos * half : item.x - axisCos * half;
+        const anchorY = edge === "left" ? item.y + axisSin * half : item.y - axisSin * half;
         setResizing({
             id: item.id,
-            startX: mapped.x,
-            startWidth,
-            centerX: item.x,
-            centerY: item.y,
+            anchorX,
+            anchorY,
+            axisCos,
+            axisSin,
             edge,
         });
     };
@@ -859,7 +862,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                 onPointerDown={handleTrussPointerDown}
                 onPointerUp={handleTrussPointerUp}
             >
-                <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border border-slate-500/80">
+                <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border-[#58647b] border-solid" style={{borderWidth: "5px 0"}}>
                     <div
                         className="absolute inset-0"
                         style={{
@@ -870,9 +873,9 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     <div
                         className="absolute inset-0 opacity-90"
                         style={{
-                            backgroundImage: "url('./truss.png')",
+                            backgroundImage: "url('./truss-in.png')",
                             backgroundRepeat: "repeat-x",
-                            backgroundPosition: "center",
+                            backgroundPosition: "left",
                             backgroundSize: "auto 100%",
                         }}
                     />
@@ -1016,7 +1019,12 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     event.preventDefault();
                     event.dataTransfer.dropEffect = "copy";
                 }}
-                onClick={() => setSelectedIds([])}
+                onClick={(event) => {
+                    const target = event.target as HTMLElement | null;
+                    if (!target?.closest?.("[data-truss-id]")) {
+                        setSelectedIds([]);
+                    }
+                }}
                 onPointerDown={(e) => {
                     handleStagePanStart(e);
                     handleStageSelectionStart(e);
