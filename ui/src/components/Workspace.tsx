@@ -90,6 +90,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     const isRestoringRef = useRef<boolean>(false);
     const rightClickState = useRef<{ id: string; startX: number; startY: number } | null>(null);
     const lastStageWidthRef = useRef<number | null>(null);
+    const pendingWidthApplyRef = useRef<boolean>(false);
 
     const pushHistory = (prev: StageItem[]) => {
         const snapshot = prev.map((i) => ({ ...i }));
