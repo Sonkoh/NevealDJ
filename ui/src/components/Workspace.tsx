@@ -41,6 +41,7 @@ const MAX_ZOOM = 2;
 const ZOOM_STEP = 0.1;
 const MOVE_STEP_PX = 5;
 const RESIZE_STEP_PX = 30;
+const GUIDE_TOLERANCE_PX = 4;
 const MIN_POS = -400;
 const MAX_POS = 400;
 
@@ -121,6 +122,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         selection: string[];
         point?: { x: number; y: number } | null;
     } | null>(null);
+    const [alignmentGuides, setAlignmentGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] });
     const historyRef = useRef<StageItem[][]>([]);
     const isRestoringRef = useRef<boolean>(false);
     const rightClickState = useRef<{ id: string; startX: number; startY: number } | null>(null);
@@ -155,6 +157,60 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         }
         pendingWidthApplyRef.current = false;
         return clamp(pxToPercent(px, stageWidth), 2, 400);
+    };
+
+    const getTrussBounds = (
+        item: StageItem,
+        stage: DOMRect,
+    ) => {
+        const widthPercent = item.width ?? 0;
+        const heightPx = item.height ?? TRUSS_HEIGHT;
+        const widthPx = (widthPercent / 100) * stage.width;
+        const halfW = widthPx / 2;
+        const halfH = heightPx / 2;
+        const rad = (item.rotation ?? 0) * (Math.PI / 180);
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const extentX = Math.abs(halfW * cos) + Math.abs(halfH * sin);
+        const extentY = Math.abs(halfW * sin) + Math.abs(halfH * cos);
+        const centerPxX = (item.x / 100) * stage.width;
+        const centerPxY = (item.y / 100) * stage.height;
+        const left = ((centerPxX - extentX) / stage.width) * 100;
+        const right = ((centerPxX + extentX) / stage.width) * 100;
+        const top = ((centerPxY - extentY) / stage.height) * 100;
+        const bottom = ((centerPxY + extentY) / stage.height) * 100;
+        return { centerX: item.x, centerY: item.y, left, right, top, bottom };
+    };
+
+    const computeAlignmentGuides = (
+        moving: Array<ReturnType<typeof getTrussBounds>>,
+        others: Array<ReturnType<typeof getTrussBounds>>,
+        stage: DOMRect,
+    ) => {
+        const tolX = (GUIDE_TOLERANCE_PX / stage.width) * 100;
+        const tolY = (GUIDE_TOLERANCE_PX / stage.height) * 100;
+        const xs: number[] = [];
+        const ys: number[] = [];
+        const addIfClose = (list: number[], value: number, tol: number) => {
+            const exists = list.some((v) => Math.abs(v - value) <= tol / 2);
+            if (!exists) list.push(value);
+        };
+        for (const mv of moving) {
+            for (const ob of others) {
+                if (Math.abs(mv.left - ob.left) <= tolX) addIfClose(xs, ob.left, tolX);
+                if (Math.abs(mv.left - ob.right) <= tolX) addIfClose(xs, ob.right, tolX);
+                if (Math.abs(mv.right - ob.left) <= tolX) addIfClose(xs, ob.left, tolX);
+                if (Math.abs(mv.right - ob.right) <= tolX) addIfClose(xs, ob.right, tolX);
+                if (Math.abs(mv.centerX - ob.centerX) <= tolX) addIfClose(xs, ob.centerX, tolX);
+
+                if (Math.abs(mv.top - ob.top) <= tolY) addIfClose(ys, ob.top, tolY);
+                if (Math.abs(mv.top - ob.bottom) <= tolY) addIfClose(ys, ob.bottom, tolY);
+                if (Math.abs(mv.bottom - ob.top) <= tolY) addIfClose(ys, ob.top, tolY);
+                if (Math.abs(mv.bottom - ob.bottom) <= tolY) addIfClose(ys, ob.bottom, tolY);
+                if (Math.abs(mv.centerY - ob.centerY) <= tolY) addIfClose(ys, ob.centerY, tolY);
+            }
+        }
+        return { x: xs, y: ys };
     };
 
     const setTrussesWidthPx = (px: number) => {
@@ -238,26 +294,47 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             if (!current) return;
             const stepX = stage.width > 0 ? (MOVE_STEP_PX / stage.width) * 100 : 0;
             const stepY = stage.height > 0 ? (MOVE_STEP_PX / stage.height) * 100 : 0;
-            applyItems((prev) =>
-                prev.map((item) => {
-                    if (!dragging.ids.includes(item.id)) return item;
+            applyItems((prev) => {
+                const others = prev.filter((p) => !dragging.ids.includes(p.id) && p.kind === "truss");
+                const next: StageItem[] = [];
+                const movingBounds: Array<ReturnType<typeof getTrussBounds>> = [];
+                prev.forEach((item) => {
+                    if (!dragging.ids.includes(item.id)) {
+                        next.push(item);
+                        return;
+                    }
                     const origin = dragging.origins[item.id];
-                    if (!origin) return item;
+                    if (!origin) {
+                        next.push(item);
+                        return;
+                    }
                     const dx = ((current.x - contentStartX) / stage.width) * 100;
                     const dy = ((current.y - contentStartY) / stage.height) * 100;
                     const rawX = origin.x + dx;
                     const rawY = origin.y + dy;
                     const snappedX = stepX > 0 ? Math.round(rawX / stepX) * stepX : rawX;
                     const snappedY = stepY > 0 ? Math.round(rawY / stepY) * stepY : rawY;
-                    return {
-                        ...item,
-                        x: clamp(snappedX, MIN_POS, MAX_POS),
-                        y: clamp(snappedY, MIN_POS, MAX_POS),
-                    };
-                }),
-            );
+                    const clampedX = clamp(snappedX, MIN_POS, MAX_POS);
+                    const clampedY = clamp(snappedY, MIN_POS, MAX_POS);
+                    const updated = { ...item, x: clampedX, y: clampedY };
+                    next.push(updated);
+                    if (item.kind === "truss") {
+                        movingBounds.push(getTrussBounds(updated, stage));
+                    }
+                });
+                if (movingBounds.length) {
+                    const otherBounds = others.map((o) => getTrussBounds(o, stage));
+                    setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage));
+                } else {
+                    setAlignmentGuides({ x: [], y: [] });
+                }
+                return next;
+            });
         };
-        const stop = () => setDragging(null);
+        const stop = () => {
+            setDragging(null);
+            setAlignmentGuides({ x: [], y: [] });
+        };
         window.addEventListener("pointermove", handleMove);
         window.addEventListener("pointerup", stop);
         return () => {
@@ -354,9 +431,18 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             const newCenterPxY = anchorPxY + resizing.axisSin * halfPx * direction;
             const newCenterX = clamp((newCenterPxX / stage.width) * 100, MIN_POS, MAX_POS);
             const newCenterY = clamp((newCenterPxY / stage.height) * 100, MIN_POS, MAX_POS);
-            updateItem(resizing.id, (i) => ({ ...i, width: widthPercent, x: newCenterX, y: newCenterY }));
+            const updated = { width: widthPercent, x: newCenterX, y: newCenterY };
+            updateItem(resizing.id, (i) => ({ ...i, ...updated }));
+            const movingBounds = [getTrussBounds({ ...items.find((i) => i.id === resizing.id)!, ...updated }, stage)];
+            const otherBounds = items
+                .filter((i) => i.kind === "truss" && i.id !== resizing.id)
+                .map((o) => getTrussBounds(o, stage));
+            setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage));
         };
-        const stop = () => setResizing(null);
+        const stop = () => {
+            setResizing(null);
+            setAlignmentGuides({ x: [], y: [] });
+        };
         window.addEventListener("pointermove", handleMove);
         window.addEventListener("pointerup", stop);
         return () => {
@@ -1158,9 +1244,23 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                     <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black via-black/80 to-transparent" />
                 </div>
                 <div
-                    className="absolute inset-0 origin-top-left"
-                    style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "0 0" }}
-                >
+                className="absolute inset-0 origin-top-left"
+                style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "0 0" }}
+            >
+                    {alignmentGuides.x.map((x) => (
+                        <div
+                            key={`guide-x-${x}`}
+                            className="absolute top-[-200%] bottom-[-200%] border-l border-amber-400/60 pointer-events-none"
+                            style={{ left: `${x}%` }}
+                        />
+                    ))}
+                    {alignmentGuides.y.map((y) => (
+                        <div
+                            key={`guide-y-${y}`}
+                            className="absolute left-[-200%] right-[-200%] border-t border-amber-400/60 pointer-events-none"
+                            style={{ top: `${y}%` }}
+                        />
+                    ))}
                     {items.map(renderItem)}
                     {items.length === 0 ?
                         <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
