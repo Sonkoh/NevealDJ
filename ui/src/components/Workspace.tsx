@@ -102,6 +102,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     const historyRef = useRef<StageItem[][]>([]);
     const isRestoringRef = useRef<boolean>(false);
     const rightClickState = useRef<{ id: string; startX: number; startY: number } | null>(null);
+    const lastStageWidthRef = useRef<number | null>(null);
 
     const pushHistory = (prev: StageItem[]) => {
         const snapshot = prev.map((i) => ({ ...i }));
@@ -400,6 +401,36 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
         el.addEventListener("wheel", onWheel, { passive: false });
         return () => el.removeEventListener("wheel", onWheel);
     }, [zoom, pan]);
+
+    // Mantén el ancho de los trusses en px: ajusta el porcentaje al cambiar el ancho real del stage.
+    useEffect(() => {
+        const el = stageRef.current;
+        if (!el) return;
+        const handleWidthChange = (width: number) => {
+            if (!width || width <= 0) return;
+            const prev = lastStageWidthRef.current;
+            lastStageWidthRef.current = width;
+            if (!prev || prev === width) return;
+            applyItems(
+                (prevItems) =>
+                    prevItems.map((item) => {
+                        if (item.kind !== "truss" || typeof item.width !== "number") return item;
+                        const widthPx = (item.width / 100) * prev;
+                        const nextPercent = clamp((widthPx / width) * 100, 2, 400);
+                        return { ...item, width: nextPercent };
+                    }),
+                { pushHistory: false },
+            );
+        };
+        const observer = new ResizeObserver((entries) => {
+            const w = entries[0]?.contentRect?.width || 0;
+            handleWidthChange(w);
+        });
+        observer.observe(el);
+        const initialWidth = el.getBoundingClientRect().width;
+        if (initialWidth) handleWidthChange(initialWidth);
+        return () => observer.disconnect();
+    }, []);
 
     useEffect(() => {
         const closeMenu = () => setContextMenu(null);
@@ -980,8 +1011,8 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     const hasClipboard = Boolean(clipboard?.length);
 
     return (
-        <div className="h-full flex flex-col gap-2 select-none">
-            <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded">
+        <div className="h-full min-w-0 flex flex-col gap-2 select-none">
+            {/* <div className="flex items-center gap-2 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded overflow-x-hidden">
                 <div className="text-xs uppercase text-gray-400">Palette</div>
                 <div className="flex gap-2 overflow-x-auto scrollbar-hide">
                     {PALETTE.map((item) => (
@@ -1011,7 +1042,7 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
                         Reiniciar
                     </button>
                 </div>
-            </div>
+            </div> */}
             <div
                 ref={stageRef}
                 onDrop={handleDrop}

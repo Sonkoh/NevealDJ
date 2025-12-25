@@ -323,7 +323,7 @@ function LightingMode() {
                 <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
               </div>
             </div>
-            <div className="h-full min-h-0 overflow-y-auto">
+            <div className="h-full min-h-0 min-w-0 overflow-y-auto">
               {configScenePath && !configError ? (
                 <Workspace
                   scenePath={configScenePath}
