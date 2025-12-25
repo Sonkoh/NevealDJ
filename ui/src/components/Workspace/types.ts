@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import type { LightingDevice } from "../../types/lighting";
 
 export type StageKind = "moving-head" | "wash" | "strobe" | "laser" | "truss";
@@ -22,6 +23,7 @@ export type PaletteItem = {
     kind: StageKind;
     label: string;
     color: string;
+    icon?: JSX.Element;
     createsDevice?: boolean;
 };
 
@@ -29,4 +31,12 @@ export type Props = {
     scenePath?: string | null;
     onCreateDevice?: () => Promise<LightingDevice | null>;
     onFocusDevice?: (deviceId: string | number) => void;
+};
+
+export type WorkspaceHandle = {
+    spawnFromPalette: (paletteItem: PaletteItem, point?: { x: number; y: number }) => Promise<void> | void;
+    handlePaletteDragStart: (
+        paletteItem: PaletteItem,
+    ) => (event: React.DragEvent<HTMLButtonElement>) => void;
+    clearLayout: () => void;
 };

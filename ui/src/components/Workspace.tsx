@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { TrussLayout } from "../types/lighting";
 import {
     DEFAULT_ROTATION,
@@ -16,9 +16,8 @@ import {
 } from "./Workspace/constants";
 import { clamp, nextId, pxToPercent } from "./Workspace/helpers";
 import { computeAlignmentGuides, getTrussBounds } from "./Workspace/guides";
-import type { ClipboardItem, PaletteItem, Props, StageItem } from "./Workspace/types";
+import type { ClipboardItem, PaletteItem, Props, StageItem, WorkspaceHandle } from "./Workspace/types";
 import ContextMenu from "./Workspace/ContextMenu";
-import PaletteBar from "./Workspace/PaletteBar";
 import ZoomControls from "./Workspace/ZoomControls";
 
 const DEFAULT_LAYOUT: StageItem[] = [
@@ -35,7 +34,7 @@ const DEFAULT_LAYOUT: StageItem[] = [
     },
 ];
 
-function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
+const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ scenePath, onCreateDevice, onFocusDevice }, ref) {
     const stageRef = useRef<HTMLDivElement>(null);
     const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
     const [items, setItems] = useState<StageItem[]>(DEFAULT_LAYOUT);
@@ -1095,14 +1094,18 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
     const hasSelection = Boolean(contextMenu?.selection?.length);
     const hasClipboard = Boolean(clipboard?.length);
 
+    useImperativeHandle(
+        ref,
+        () => ({
+            spawnFromPalette,
+            handlePaletteDragStart,
+            clearLayout,
+        }),
+        [spawnFromPalette, handlePaletteDragStart, clearLayout],
+    );
+
     return (
         <div className="h-full min-w-0 flex flex-col gap-2 select-none">
-            <PaletteBar
-                palette={PALETTE}
-                onPaletteDragStart={handlePaletteDragStart}
-                onSpawn={spawnFromPalette}
-                onReset={clearLayout}
-            />
             <div
                 ref={stageRef}
                 onDrop={handleDrop}
@@ -1191,6 +1194,6 @@ function Workspace({ scenePath, onCreateDevice, onFocusDevice }: Props) {
             </div>
         </div>
     );
-}
+});
 
 export default Workspace;

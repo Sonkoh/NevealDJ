@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from 'react';
+import { useEffect, useState, useMemo, useRef, type DragEvent as ReactDragEvent } from 'react';
 import Workspace from './components/Workspace';
 import DMXDevicesList from './components/DMXDevicesList';
 import DMXDeviceInspector from './components/DMXDeviceInspector';
@@ -7,6 +7,9 @@ import useLightingSceneModal from './hooks/useLightingSceneModal';
 import type { LightingDevice } from './types/lighting';
 import type { TreeApi } from 'react-arborist';
 import DMXView from './components/DMXView';
+import PaletteBar from './components/Workspace/PaletteBar';
+import { PALETTE } from './components/Workspace/constants';
+import type { PaletteItem, WorkspaceHandle } from './components/Workspace/types';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -24,6 +27,19 @@ function LightingMode() {
   const [focusDeviceId, setFocusDeviceId] = useState<string | number | null>(null);
   const [activeDevice, setActiveDevice] = useState<LightingDevice | null>(null);
   const tree = useRef<TreeApi<LightingDevice> | null>(null);
+  const workspaceRef = useRef<WorkspaceHandle | null>(null);
+
+  const proxyPaletteDragStart = (paletteItem: PaletteItem) => (event: ReactDragEvent<HTMLButtonElement>) => {
+    const handler = workspaceRef.current?.handlePaletteDragStart(paletteItem);
+    if (handler) {
+      handler(event);
+    }
+  };
+
+  const proxySpawnFromPalette = (paletteItem: PaletteItem, point?: { x: number; y: number }) =>
+    workspaceRef.current?.spawnFromPalette(paletteItem, point);
+
+  const proxyClearLayout = () => workspaceRef.current?.clearLayout();
   const addDevice = async (): Promise<LightingDevice | null> => {
     try {
       const target = configScenePath || selectedScene;
@@ -168,7 +184,20 @@ function LightingMode() {
 
   return (
     <main className="grid grid-cols-[300px_1fr] h-full">
-      <main className='grid grid-rows-[repeat(2,calc(((100vh-35px)/2)-0.5px))]'>
+      <main className="grid grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)] h-full">
+        <main className="space-y-1">
+          <div className="module flex justify-between p-1">
+            <p className="text-sm text-gray-400 font-bold">Agregar Dispositivo</p>
+          </div>
+          <div className="module p-1">
+            <PaletteBar
+              palette={PALETTE}
+              onPaletteDragStart={proxyPaletteDragStart}
+              onSpawn={proxySpawnFromPalette}
+              onReset={proxyClearLayout}
+            />
+          </div>
+        </main>
         <main className="min-h-0 overflow-hidden flex flex-col h-full">
           <div className="module flex justify-between p-1">
             <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
@@ -326,6 +355,7 @@ function LightingMode() {
             <div className="h-full min-h-0 min-w-0 overflow-y-auto">
               {configScenePath && !configError ? (
                 <Workspace
+                  ref={workspaceRef}
                   scenePath={configScenePath}
                   onCreateDevice={addDevice}
                   onFocusDevice={(deviceId) => {
