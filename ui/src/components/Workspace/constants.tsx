@@ -17,10 +17,6 @@ export const MAX_POS = 400;
 
 
 export const PALETTE: PaletteItem[] = [
-    // { id: "moving-head", kind: "moving-head", label: "Moving Head", color: "#6dd3ff", createsDevice: true },
-    // { id: "wash", kind: "wash", label: "Wash", color: "#f6d34f", createsDevice: true },
-    // { id: "strobe", kind: "strobe", label: "Strobe", color: "#ff8ad9", createsDevice: true },
-    // { id: "laser", kind: "laser", label: "Laser", color: "#7cfab7", createsDevice: true },
-    { id: "truss", kind: "truss", label: "Truss", color: "#cbd5e1", icon: <TrussIcon /> },
-    { id: "truss", kind: "truss", label: "Truss", color: "#cbd5e1", icon: <ParLed /> },
+    { id: "TRUSS", kind: "TRUSS", label: "Truss", color: "#cbd5e1", icon: <TrussIcon /> },
+    { id: "par_led", kind: "PAR_LED", label: "Par Led", color: "#cbd5e1", icon: <ParLed />, createsDevice: true },
 ];

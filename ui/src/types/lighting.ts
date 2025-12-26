@@ -17,7 +17,6 @@ export type TrussLayout = {
   y: number;
   width: number;
   rotation?: number;
-  color?: string;
 };
 
 export type DeviceChannel = {

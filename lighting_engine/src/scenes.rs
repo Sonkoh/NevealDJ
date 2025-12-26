@@ -174,7 +174,7 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
     })
 }
 
-pub fn add_device_to_scene(path: Option<String>) -> anyhow::Result<Scene> {
+pub fn add_device_to_scene(path: Option<String>, device_type: Option<String>) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     let raw = fs::read_to_string(&resolved)
         .with_context(|| format!("Reading scene {}", resolved.display()))?;
@@ -182,6 +182,10 @@ pub fn add_device_to_scene(path: Option<String>) -> anyhow::Result<Scene> {
     let mut device = create_device_template()?;
     let next_index = parsed.next_device_index;
     device.name = format!("DMX_{}", next_index);
+    device.device_type = device_type
+        .as_ref()
+        .and_then(|s| parse_device_type(s.as_str()))
+        .or(Some(crate::DeviceType::Custom));
     device.position = Some(parsed.devices.len() as u32);
     parsed.devices.push(device);
     parsed.next_device_index = next_index.saturating_add(1);

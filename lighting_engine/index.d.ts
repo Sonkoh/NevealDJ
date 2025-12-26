@@ -5,7 +5,7 @@ export declare class LightingEngine {
   ping(): string
 }
 
-export declare function addDeviceToScene(path?: string | undefined | null): Scene
+export declare function addDeviceToScene(path?: string | undefined | null, deviceType?: string | undefined | null): Scene
 
 export declare function createDeviceTemplate(): LightingDevice
 

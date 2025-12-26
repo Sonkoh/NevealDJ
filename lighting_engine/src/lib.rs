@@ -91,8 +91,8 @@ pub fn create_device_template() -> Result<LightingDevice> {
 }
 
 #[napi]
-pub fn add_device_to_scene(path: Option<String>) -> Result<Scene> {
-    scenes::add_device_to_scene(path).map_err(to_napi)
+pub fn add_device_to_scene(path: Option<String>, device_type: Option<String>) -> Result<Scene> {
+    scenes::add_device_to_scene(path, device_type).map_err(to_napi)
 }
 
 #[napi]

@@ -23,7 +23,7 @@ import ZoomControls from "./Workspace/ZoomControls";
 const DEFAULT_LAYOUT: StageItem[] = [
     {
         id: "truss-main",
-        kind: "truss",
+        kind: "TRUSS",
         label: "Truss",
         x: 50,
         y: 16,
@@ -132,7 +132,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             applyItems(
                 (prev) =>
                     prev.map((item) =>
-                        item.kind === "truss" ? { ...item, width: widthPercent, height: TRUSS_HEIGHT } : item,
+                        item.kind === "TRUSS" ? { ...item, width: widthPercent, height: TRUSS_HEIGHT } : item,
                     ),
                 { pushHistory: false },
             );
@@ -165,13 +165,12 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                         () =>
                             trusses.map((t) => ({
                                 id: String(t.id),
-                                kind: "truss",
+                                kind: "TRUSS",
                                 label: t.label ?? "Truss",
                                 x: t.x,
                                 y: t.y,
                                 width: t.width,
                                 height: TRUSS_HEIGHT,
-                                color: t.color ?? "#94a3b8",
                                 rotation: t.rotation ?? DEFAULT_ROTATION,
                             })),
                         { pushHistory: false },
@@ -205,7 +204,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             const stepX = stage.width > 0 ? (MOVE_STEP_PX / stage.width) * 100 : 0;
             const stepY = stage.height > 0 ? (MOVE_STEP_PX / stage.height) * 100 : 0;
             applyItems((prev) => {
-                const others = prev.filter((p) => !dragging.ids.includes(p.id) && p.kind === "truss");
+                const others = prev.filter((p) => !dragging.ids.includes(p.id) && p.kind === "TRUSS");
                 const next: StageItem[] = [];
                 const movingBounds: Array<ReturnType<typeof getTrussBounds>> = [];
                 prev.forEach((item) => {
@@ -228,7 +227,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                     const clampedY = clamp(snappedY, MIN_POS, MAX_POS);
                     const updated = { ...item, x: clampedX, y: clampedY };
                     next.push(updated);
-                    if (item.kind === "truss") {
+                    if (item.kind === "TRUSS") {
                         movingBounds.push(getTrussBounds(updated, stage));
                     }
                 });
@@ -278,15 +277,14 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
     useEffect(() => {
         if (!scenePath) return;
         const trusses: TrussLayout[] = items
-            .filter((i) => i.kind === "truss")
+            .filter((i) => i.kind === "TRUSS")
             .map((t) => ({
                 id: String(t.id),
                 label: t.label,
                 x: t.x,
                 y: t.y,
                 width: t.width ?? 72,
-                rotation: t.rotation ?? 0,
-                color: t.color,
+                rotation: t.rotation ?? 0
             }));
         const timer = setTimeout(() => {
             try {
@@ -345,7 +343,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             updateItem(resizing.id, (i) => ({ ...i, ...updated }));
             const movingBounds = [getTrussBounds({ ...items.find((i) => i.id === resizing.id)!, ...updated }, stage)];
             const otherBounds = items
-                .filter((i) => i.kind === "truss" && i.id !== resizing.id)
+                .filter((i) => i.kind === "TRUSS" && i.id !== resizing.id)
                 .map((o) => getTrussBounds(o, stage));
             setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage, GUIDE_TOLERANCE_PX));
         };
@@ -402,7 +400,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                 stageRef.current?.getBoundingClientRect()?.top ?? 0 + (stageRef.current?.clientHeight ?? 0) / 2,
             ) ?? { x: 50, y: 32 };
         const widthPercent =
-            paletteItem.kind === "truss"
+            paletteItem.kind === "TRUSS"
                 ? widthPercentFromPx(DEFAULT_TRUSS_WIDTH_PX) ?? undefined
                 : undefined;
 
@@ -412,15 +410,14 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             label: paletteItem.label,
             x: location.x,
             y: location.y,
-            width: paletteItem.kind === "truss" ? widthPercent : undefined,
-            height: paletteItem.kind === "truss" ? TRUSS_HEIGHT : undefined,
-            color: paletteItem.color,
-            rotation: paletteItem.kind === "truss" ? DEFAULT_ROTATION : undefined,
+            width: paletteItem.kind === "TRUSS" ? widthPercent : undefined,
+            height: paletteItem.kind === "TRUSS" ? TRUSS_HEIGHT : undefined,
+            rotation: paletteItem.kind === "TRUSS" ? DEFAULT_ROTATION : undefined,
         };
 
         if (paletteItem.createsDevice && onCreateDevice) {
             try {
-                const created = await onCreateDevice();
+                const created = await onCreateDevice(paletteItem.kind);
                 if (created) {
                     newItem.deviceId = created.id;
                     newItem.label = created.name || paletteItem.label;
@@ -487,7 +484,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             applyItems(
                 (prevItems) =>
                     prevItems.map((item) => {
-                        if (item.kind !== "truss" || typeof item.width !== "number") return item;
+                        if (item.kind !== "TRUSS" || typeof item.width !== "number") return item;
                         const widthPx = (item.width / 100) * prev;
                         const nextPercent = clamp((widthPx / width) * 100, 2, 400);
                         return { ...item, width: nextPercent };
@@ -770,7 +767,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                 const minY = Math.min(box.startY, box.endY);
                 const maxY = Math.max(box.startY, box.endY);
                 const ids = items
-                    .filter((i) => i.kind === "truss" && i.x >= minX && i.x <= maxX && i.y >= minY && i.y <= maxY)
+                    .filter((i) => i.kind === "TRUSS" && i.x >= minX && i.x <= maxX && i.y >= minY && i.y <= maxY)
                     .map((i) => i.id);
                 setSelectedIds(ids);
                 return null;
@@ -804,13 +801,11 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
     };
 
     const renderFixture = (item: StageItem) => {
-        const beamColor = item.color || "#6dd3ff";
         return (
             <div
                 key={item.id}
-                className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${
-                    selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
-                }`}
+                className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+                    }`}
                 style={{
                     left: `${item.x}%`,
                     top: `${item.y}%`,
@@ -824,7 +819,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                         style={{
                             width: 120,
                             height: 220,
-                            background: `radial-gradient(ellipse at top, ${beamColor}44 0%, ${beamColor}22 40%, transparent 70%)`,
+                            background: `radial-gradient(ellipse at top, ${"#000"}44 0%, ${"#000"}22 40%, transparent 70%)`,
                             filter: "blur(2px)",
                             transform: "translate(-50%, -4%)",
                             left: "50%",
@@ -834,7 +829,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                     <div
                         className="relative h-12 w-12 rounded-full border border-white/20 flex items-center justify-center shadow-lg"
                         style={{
-                            background: `linear-gradient(140deg, ${beamColor} 0%, ${beamColor}55 55%, #0b0f17 100%)`,
+                            background: `linear-gradient(140deg, ${"#000"} 0%, ${"#000"}55 55%, #0b0f17 100%)`,
                         }}
                     >
                         <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 h-2 w-10 rounded-sm bg-slate-800 border border-slate-700" />
@@ -845,19 +840,19 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                             <span className="px-1 py-[1px] rounded bg-white/10 text-[9px] text-gray-300">
                                 #{String(item.deviceId)}
                             </span>
-                        : null}
+                            : null}
                     </div>
                 </div>
             </div>
         );
     };
 
-    const renderLaser = (item: StageItem) => {
-        const beamColor = item.color || "#7cfab7";
+    const renderParLed = (item: StageItem) => {
         return (
             <div
                 key={item.id}
-                className="absolute cursor-grab active:cursor-grabbing"
+                className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+                    }`}
                 style={{
                     left: `${item.x}%`,
                     top: `${item.y}%`,
@@ -865,34 +860,76 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                 }}
                 onPointerDown={(event) => handleStagePointerDown(event, item)}
             >
-                <div className="relative flex flex-col items-center gap-1">
-                    <div
+                <div className="relative flex flex-col items-center gap-1 select-none">
+                    {/* <div
                         className="absolute -z-10"
                         style={{
-                            width: 2,
+                            width: 120,
                             height: 220,
-                            background: `linear-gradient(180deg, ${beamColor} 0%, ${beamColor}11 80%, transparent 100%)`,
-                            transform: "translate(-50%, 10%)",
+                            background: `radial-gradient(ellipse at top, ${beamColor}44 0%, ${beamColor}22 40%, transparent 70%)`,
+                            filter: "blur(2px)",
+                            transform: "translate(-50%, -4%)",
                             left: "50%",
-                            top: "40%",
-                            boxShadow: `0 0 24px ${beamColor}44`,
+                            top: "32%",
                         }}
-                    />
-                    <div className="h-10 w-10 rounded-md bg-neutral-900 border border-emerald-300/30 shadow-[0_0_12px_rgba(124,250,183,0.4)] flex items-center justify-center">
-                        <div className="h-6 w-6 rounded-sm bg-emerald-300/40 border border-emerald-200/50" />
+                    /> */}
+                    <div
+                        className="relative size-16 rounded-full border border-gray-800 flex items-center justify-center shadow-lg bg-gray-800"
+                        style={{
+                            backgroundImage: "url('./icons/par_led.svg')",
+                            backgroundSize: "cover"
+                        }}
+                    >
                     </div>
-                    <div className="flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200">
+                    <div className={`${selectedIds.includes(item.id) ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}>
                         <span>{item.label}</span>
-                        {item.deviceId ?
-                            <span className="px-1 py-[1px] rounded bg-white/10 text-[9px] text-gray-300">
-                                #{String(item.deviceId)}
-                            </span>
-                        : null}
                     </div>
                 </div>
             </div>
         );
     };
+
+    // const renderLaser = (item: StageItem) => {
+    //     const beamColor = item.color || "#7cfab7";
+    //     return (
+    //         <div
+    //             key={item.id}
+    //             className="absolute cursor-grab active:cursor-grabbing"
+    //             style={{
+    //                 left: `${item.x}%`,
+    //                 top: `${item.y}%`,
+    //                 transform: "translate(-50%, -50%)",
+    //             }}
+    //             onPointerDown={(event) => handleStagePointerDown(event, item)}
+    //         >
+    //             <div className="relative flex flex-col items-center gap-1">
+    //                 <div
+    //                     className="absolute -z-10"
+    //                     style={{
+    //                         width: 2,
+    //                         height: 220,
+    //                         background: `linear-gradient(180deg, ${beamColor} 0%, ${beamColor}11 80%, transparent 100%)`,
+    //                         transform: "translate(-50%, 10%)",
+    //                         left: "50%",
+    //                         top: "40%",
+    //                         boxShadow: `0 0 24px ${beamColor}44`,
+    //                     }}
+    //                 />
+    //                 <div className="h-10 w-10 rounded-md bg-neutral-900 border border-emerald-300/30 shadow-[0_0_12px_rgba(124,250,183,0.4)] flex items-center justify-center">
+    //                     <div className="h-6 w-6 rounded-sm bg-emerald-300/40 border border-emerald-200/50" />
+    //                 </div>
+    //                 <div className="flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200">
+    //                     <span>{item.label}</span>
+    //                     {item.deviceId ?
+    //                         <span className="px-1 py-[1px] rounded bg-white/10 text-[9px] text-gray-300">
+    //                             #{String(item.deviceId)}
+    //                         </span>
+    //                     : null}
+    //                 </div>
+    //             </div>
+    //         </div>
+    //     );
+    // };
 
     const startRotation = (item: StageItem, clientX: number, clientY: number) => {
         const center = getItemCenterPx(item);
@@ -977,7 +1014,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                 onPointerDown={handleTrussPointerDown}
                 onPointerUp={handleTrussPointerUp}
             >
-                <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border-[#58647b] border-solid" style={{borderWidth: "5px 0"}}>
+                <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border-[#58647b] border-solid" style={{ borderWidth: "5px 0" }}>
                     <div
                         className="absolute inset-0"
                         style={{
@@ -1019,15 +1056,16 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                                 title="Arrastra para cambiar largo (lado derecho)"
                             />
                         </>
-                    : null}
+                        : null}
                 </div>
             </div>
         );
     };
 
     const renderItem = (item: StageItem) => {
-        if (item.kind === "truss") return renderTruss(item);
-        if (item.kind === "laser") return renderLaser(item);
+        if (item.kind === "TRUSS") return renderTruss(item);
+        if (item.kind === "PAR_LED") return renderParLed(item);
+        // if (item.kind === "laser") return renderLaser(item);
         return renderFixture(item);
     };
 
@@ -1133,9 +1171,9 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                     <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black via-black/80 to-transparent" />
                 </div>
                 <div
-                className="absolute inset-0 origin-top-left"
-                style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "0 0" }}
-            >
+                    className="absolute inset-0 origin-top-left"
+                    style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: "0 0" }}
+                >
                     {alignmentGuides.x.map((x) => (
                         <div
                             key={`guide-x-${x}`}
@@ -1155,7 +1193,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                         <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
                             Arrastra luces o trusses desde la paleta para armar tu escenario.
                         </div>
-                    : null}
+                        : null}
                     {selectionBox ?
                         (() => {
                             const minX = Math.min(selectionBox.startX, selectionBox.endX);
@@ -1175,10 +1213,10 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                                 />
                             );
                         })()
-                    : null}
+                        : null}
                 </div>
                 {(() => {
-                    const selected = items.find((i) => i.id === selectedIds[0] && i.kind === "truss");
+                    const selected = items.find((i) => i.id === selectedIds[0] && i.kind === "TRUSS");
                     return selected ? renderTrussGizmo(selected) : null;
                 })()}
                 <ContextMenu

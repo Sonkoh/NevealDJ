@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld('nevealdj', {
   getLightingScenesDir: () => ipcRenderer.invoke('lighting:get-scenes-dir'),
   readLightingScene: (path) => ipcRenderer.invoke('lighting:read-scene', path),
   createLightingDevice: () => ipcRenderer.invoke('lighting:new-device'),
-  addLightingDevice: (path) => ipcRenderer.invoke('lighting:add-device', path),
+  addLightingDevice: (path, device_type) => ipcRenderer.invoke('lighting:add-device', { path, device_type }),
   setActiveLightingScene: (path) => ipcRenderer.invoke('lighting:set-active', path),
   getActiveLightingScene: () => ipcRenderer.invoke('lighting:get-active'),
   openLightingScenesDir: () => ipcRenderer.invoke('lighting:open-scenes-dir'),

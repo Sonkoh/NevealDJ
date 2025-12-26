@@ -1,7 +1,8 @@
 import type { JSX } from "react";
 import type { LightingDevice } from "../../types/lighting";
 
-export type StageKind = "moving-head" | "wash" | "strobe" | "laser" | "truss";
+// export type StageKind = "moving-head" | "wash" | "strobe" | "laser" | "TRUSS";
+export type StageKind = "TRUSS" | "PAR_LED";
 
 export type StageItem = {
     id: string;
@@ -12,7 +13,6 @@ export type StageItem = {
     width?: number; // only used for trusses (percentage of stage width)
     height?: number; // px, optional for trusses
     rotation?: number;
-    color?: string;
     deviceId?: string | number;
 };
 

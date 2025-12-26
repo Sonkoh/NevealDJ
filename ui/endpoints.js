@@ -445,10 +445,10 @@ module.exports = () => {
         }
     });
 
-    ipcMain.handle("lighting:add-device", async (_event, targetPath) => {
+    ipcMain.handle("lighting:add-device", async (_event, data) => {
         try {
-            const input = typeof targetPath === "string" && targetPath.trim() ? targetPath : undefined;
-            return addDeviceToScene(input);
+            const input = typeof data?.path === "string" && data?.path.trim() ? data?.path : undefined;
+            return addDeviceToScene(input, data?.device_type);
         } catch (err) {
             console.warn("[lighting:add-device] failed", err);
             throw err;

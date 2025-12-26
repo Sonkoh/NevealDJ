@@ -9,7 +9,7 @@ import type { TreeApi } from 'react-arborist';
 import DMXView from './components/DMXView';
 import PaletteBar from './components/Workspace/PaletteBar';
 import { PALETTE } from './components/Workspace/constants';
-import type { PaletteItem, WorkspaceHandle } from './components/Workspace/types';
+import type { PaletteItem, StageKind, WorkspaceHandle } from './components/Workspace/types';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -40,11 +40,11 @@ function LightingMode() {
     workspaceRef.current?.spawnFromPalette(paletteItem, point);
 
   const proxyClearLayout = () => workspaceRef.current?.clearLayout();
-  const addDevice = async (): Promise<LightingDevice | null> => {
+  const addDevice = async (device_type: StageKind | null): Promise<LightingDevice | null> => {
     try {
       const target = configScenePath || selectedScene;
       if (!target || target === "none") return null;
-      const updated = await (window as any).nevealdj?.addLightingDevice?.(target);
+      const updated = await (window as any).nevealdj?.addLightingDevice?.(target, device_type);
       const last = updated?.devices?.[updated.devices.length - 1];
       setFocusDeviceId(last?.id ?? null);
       setActiveDevice(last ?? null);
@@ -201,7 +201,7 @@ function LightingMode() {
         <main className="min-h-0 overflow-hidden flex flex-col h-full">
           <div className="module flex justify-between p-1">
             <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
-            {configScenePath && !configError ? (
+            {/* {configScenePath && !configError ? (
               <div className="flex gap-1">
                 <button
                   onClick={() => {
@@ -213,7 +213,7 @@ function LightingMode() {
                   <i className="pi pi-plus text-gray-500 text-[.6em]"></i>
                 </button>
               </div>
-            ) : null}
+            ) : null} */}
           </div>
           <div className="module h-full">
             <DMXDevicesList
