@@ -1,13 +1,14 @@
-function ParLed() {
-    return (
-        <>
-            <svg className="size-4" version="1.0" xmlns="http://www.w3.org/2000/svg"
-                width="400.000000pt" height="400.000000pt" viewBox="0 0 400.000000 400.000000"
-                preserveAspectRatio="xMidYMid meet">
+import Device from "./Device";
 
-                <g transform="translate(0.000000,400.000000) scale(0.100000,-0.100000)"
-                    fill="currentColor" stroke="none">
-                    <path d="M1840 3994 c-500 -46 -944 -259 -1286 -616 -284 -298 -458 -650 -530
+class ParLed extends Device {
+    public static readonly ID = "PAR_LED" as const;
+    public static readonly icon = (<svg className="size-4" version="1.0" xmlns="http://www.w3.org/2000/svg"
+        width="400.000000pt" height="400.000000pt" viewBox="0 0 400.000000 400.000000"
+        preserveAspectRatio="xMidYMid meet">
+
+        <g transform="translate(0.000000,400.000000) scale(0.100000,-0.100000)"
+            fill="currentColor" stroke="none">
+            <path d="M1840 3994 c-500 -46 -944 -259 -1286 -616 -284 -298 -458 -650 -530
 -1073 -24 -139 -24 -471 0 -610 72 -423 246 -775 530 -1073 309 -323 687 -521
 1141 -598 139 -24 471 -24 610 0 454 77 832 275 1141 598 284 298 458 650 530
 1073 24 139 24 471 0 610 -72 423 -246 775 -530 1073 -308 321 -694 525 -1136
@@ -16,7 +17,7 @@ function ParLed() {
 -93 -20 -132 -22 -350 -22 -218 0 -257 2 -350 22 -701 152 -1220 671 -1372
 1372 -20 93 -22 132 -22 350 0 218 2 257 22 350 158 728 722 1267 1449 1385
 136 22 497 14 628 -15z"/>
-                    <path d="M1820 3639 c-707 -81 -1277 -594 -1430 -1287 -64 -285 -46 -598 50
+            <path d="M1820 3639 c-707 -81 -1277 -594 -1430 -1287 -64 -285 -46 -598 50
 -884 137 -408 446 -760 835 -948 461 -223 989 -223 1450 0 389 188 698 540
 835 948 140 418 112 862 -80 1257 -299 619 -978 992 -1660 914z m331 -352 c67
 -32 151 -118 182 -184 18 -40 22 -66 22 -158 0 -92 -4 -118 -22 -158 -31 -66
@@ -51,10 +52,48 @@ function ParLed() {
 -152 -182 -184 -51 -25 -66 -28 -166 -28 -100 0 -115 3 -166 28 -67 32 -151
 118 -182 184 -18 40 -22 66 -22 158 0 130 16 175 91 255 89 95 154 121 294
 117 81 -2 105 -7 151 -30z"/>
-                </g>
-            </svg>
-        </>
-    );
+        </g>
+    </svg>)
+
+    render(selected: boolean = false, onPointerDown: any) {
+        return <div
+            key={this.id}
+            className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+                }`}
+            style={{
+                left: `${this.x}%`,
+                top: `${this.y}%`,
+                transform: "translate(-50%, -50%)",
+            }}
+            onPointerDown={(event) => onPointerDown(event, this)}
+        >
+            <div className="relative flex flex-col items-center gap-1 select-none">
+                {/* <div
+                        className="absolute -z-10"
+                        style={{
+                            width: 120,
+                            height: 220,
+                            background: `radial-gradient(ellipse at top, ${beamColor}44 0%, ${beamColor}22 40%, transparent 70%)`,
+                            filter: "blur(2px)",
+                            transform: "translate(-50%, -4%)",
+                            left: "50%",
+                            top: "32%",
+                        }}
+                    /> */}
+                <div
+                    className="relative size-16 rounded-full border border-gray-800 flex items-center justify-center shadow-lg bg-gray-800"
+                    style={{
+                        backgroundImage: "url('./icons/par_led.svg')",
+                        backgroundSize: "cover"
+                    }}
+                >
+                </div>
+                <div className={`${selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}>
+                    <span>{this.name}</span>
+                </div>
+            </div>
+        </div>;
+    }
 }
 
 export default ParLed;

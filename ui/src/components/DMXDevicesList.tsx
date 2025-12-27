@@ -1,7 +1,9 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { useEffect, useRef, useState } from "react";
+import { useDevicesScenes } from '../contexts/DevicesScenesContext';
 import type { RefObject } from "react";
 import { type LightingDevice } from "../types/lighting";
+import type Device from "./Workspace/Devices/Device";
 
 type Props = {
     scenePath: string | null;
@@ -113,16 +115,19 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
     );
 }
 
+
+// devices and selectedIds are managed inside the component (hooks must not run at module scope)
+
 function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<LightingDevice>>(null);
+    const { devices, setDevices } = useDevicesScenes();
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerHeight, setContainerHeight] = useState<number>(300);
-    const [devices, setDevices] = useState<LightingDevice[]>([]);
     const [sceneTitle, setSceneTitle] = useState<string>("Scene");
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [channelInput, setChannelInput] = useState<string>("");
 
     useEffect(() => {
@@ -180,6 +185,8 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         });
         return () => cancelAnimationFrame(raf);
     }, [focusDeviceId, devices, internalTreeRef]);
+
+    // palette-created is handled by DevicesScenesProvider; selection handled here via Tree onSelect
 
     useEffect(() => {
         if (!scenePath) {

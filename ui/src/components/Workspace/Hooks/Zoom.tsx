@@ -1,0 +1,114 @@
+
+import { useEffect, useState, type RefObject } from 'react';
+
+type Pan = { x: number; y: number };
+
+// Reduce sensibilidad: paso de zoom más pequeño y umbral mayor.
+const ZOOM_STEP = 0.04;
+// Ajusta estos valores según prefieras el límite de zoom mínimo/máximo
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2.0;
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+export function useZoom(stageRef: RefObject<HTMLElement>) {
+    const [zoom, setZoom] = useState<number>(1);
+    const [pan, setPanState] = useState<Pan>({ x: 0, y: 0 });
+
+    const setPan = (next: Pan) => {
+        setPanState(next);
+    };
+
+    const setOriginCenter = () => {
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (rect) setPan({ x: 0, y: 0 });
+    };
+
+    const zoomIn = () => {
+        setOriginCenter();
+        setZoom((z) => clamp(z + ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
+    };
+    const zoomOut = () => {
+        setOriginCenter();
+        setZoom((z) => clamp(z - ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
+    };
+    const zoomReset = () => {
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (rect) {
+            setPan({ x: 0, y: 0 });
+            setZoom(1);
+        }
+    };
+
+    const zoomAtPoint = (clientX: number, clientY: number, deltaY: number, ctrlKey: boolean) => {
+        // Ignore small wheel events unless ctrlKey is pressed; increased threshold reduces sensitivity
+        if (!ctrlKey && Math.abs(deltaY) < 12) return;
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const pointerX = clientX - rect.left;
+        const pointerY = clientY - rect.top;
+        const next = clamp(zoom + (deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP), MIN_ZOOM, MAX_ZOOM);
+        const worldX = (pointerX - pan.x) / zoom;
+        const worldY = (pointerY - pan.y) / zoom;
+        const nextPanX = pointerX - worldX * next;
+        const nextPanY = pointerY - worldY * next;
+        setPan({ x: nextPanX, y: nextPanY });
+        setZoom(next);
+    };
+
+    useEffect(() => {
+        // Attach a global wheel listener and only handle events that occur over the stage element.
+        const onWheel = (event: WheelEvent) => {
+            const el = stageRef.current;
+            if (!el) return;
+            const rect = el.getBoundingClientRect();
+            const x = event.clientX;
+            const y = event.clientY;
+            if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return;
+            zoomAtPoint(event.clientX, event.clientY, event.deltaY, event.ctrlKey);
+            event.preventDefault();
+        };
+        window.addEventListener('wheel', onWheel, { passive: false });
+        return () => window.removeEventListener('wheel', onWheel);
+        // we intentionally avoid including stageRef.current in deps
+    }, [zoom, pan, stageRef]);
+
+    function Controls() {
+        return (
+            <div className="absolute right-3 bottom-3 flex flex-col gap-2">
+                <button
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        zoomIn();
+                    }}
+                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                    title="Zoom in"
+                >
+                    +
+                </button>
+                <button
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        zoomOut();
+                    }}
+                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                    title="Zoom out"
+                >
+                    –
+                </button>
+                <button
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        zoomReset();
+                    }}
+                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
+                    title="Reset zoom"
+                >
+                    1x
+                </button>
+            </div>
+        );
+    }
+
+    return { Controls, zoom, pan, setZoom, setPan, zoomAtPoint, zoomIn, zoomOut, zoomReset };
+}

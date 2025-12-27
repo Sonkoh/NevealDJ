@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import type { TrussLayout } from "../types/lighting";
+import type { Layout } from "../types/lighting";
 import {
     DEFAULT_ROTATION,
     DEFAULT_TRUSS_WIDTH_PX,
@@ -16,30 +16,33 @@ import {
 } from "./Workspace/constants";
 import { clamp, nextId, pxToPercent } from "./Workspace/helpers";
 import { computeAlignmentGuides, getTrussBounds } from "./Workspace/guides";
-import type { ClipboardItem, PaletteItem, Props, StageItem, WorkspaceHandle } from "./Workspace/types";
+import type { ClipboardItem, PaletteItem, Props, WorkspaceHandle } from "../types/lighting";
 import ContextMenu from "./Workspace/ContextMenu";
 import ZoomControls from "./Workspace/ZoomControls";
+import Device from "./Workspace/Devices/Device";
 
-const DEFAULT_LAYOUT: StageItem[] = [
-    {
-        id: "truss-main",
-        kind: "TRUSS",
-        label: "Truss",
-        x: 50,
-        y: 16,
-        width: undefined,
-        height: TRUSS_HEIGHT,
-        color: "#94a3b8",
-        rotation: DEFAULT_ROTATION,
-    },
+const DEFAULT_LAYOUT: Device[] = [
+    // {
+    //     id: "truss-main",
+    //     kind: "TRUSS",
+    //     label: "Truss",
+    //     x: 50,
+    //     y: 16,
+    //     width: undefined,
+    //     height: TRUSS_HEIGHT,
+    //     rotation: DEFAULT_ROTATION,
+    // },
 ];
 
-const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ scenePath, onCreateDevice, onFocusDevice }, ref) {
+const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ selectedScene, scenePath, onCreateDevice, onFocusDevice }, ref) {
     const stageRef = useRef<HTMLDivElement>(null);
     const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
-    const [items, setItems] = useState<StageItem[]>(DEFAULT_LAYOUT);
+    const [items, setItems] = useState<Device[]>(DEFAULT_LAYOUT);
+    const latestItemsRef = useRef<Device[]>(DEFAULT_LAYOUT);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [zoom, setZoom] = useState<number>(1);
+    const [trusses, setTrusses] = useState<Device[]>(DEFAULT_LAYOUT);
+
     const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
     const [dragging, setDragging] = useState<{
         ids: string[];
@@ -85,112 +88,108 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         point?: { x: number; y: number } | null;
     } | null>(null);
     const [alignmentGuides, setAlignmentGuides] = useState<{ x: number[]; y: number[] }>({ x: [], y: [] });
-    const historyRef = useRef<StageItem[][]>([]);
+    const historyRef = useRef<Device[][]>([]);
     const isRestoringRef = useRef<boolean>(false);
     const rightClickState = useRef<{ id: string; startX: number; startY: number } | null>(null);
     const lastStageWidthRef = useRef<number | null>(null);
     const pendingWidthApplyRef = useRef<boolean>(false);
 
-    const pushHistory = (prev: StageItem[]) => {
+    const setItemPosition = (item: Device, x: number, y: number) => {
+        item.x = x;
+        item.y = y;
+        item.position = { x, y };
+        return item;
+    };
+
+    const pushHistory = (prev: Device[]) => {
         const snapshot = prev.map((i) => ({ ...i }));
         historyRef.current = [...historyRef.current.slice(-49), snapshot];
     };
 
-    const applyItems = (producer: (prev: StageItem[]) => StageItem[], opts?: { pushHistory?: boolean }) => {
-        const push = opts?.pushHistory !== false;
-        setItems((prev) => {
-            const next = producer(prev);
-            if (push && !isRestoringRef.current) {
-                pushHistory(prev);
-            }
-            if (isRestoringRef.current) {
-                isRestoringRef.current = false;
-            }
-            return next;
-        });
-    };
+    // const getStageWidth = () => stageRef.current?.getBoundingClientRect().width ?? null;
 
-    const getStageWidth = () => stageRef.current?.getBoundingClientRect().width ?? null;
+    // const widthPercentFromPx = (px: number) => {
+    //     const stageWidth = getStageWidth();
+    //     if (!stageWidth || stageWidth <= 0) {
+    //         pendingWidthApplyRef.current = true;
+    //         return null;
+    //     }
+    //     pendingWidthApplyRef.current = false;
+    //     return clamp(pxToPercent(px, stageWidth), 2, 400);
+    // };
 
-    const widthPercentFromPx = (px: number) => {
-        const stageWidth = getStageWidth();
-        if (!stageWidth || stageWidth <= 0) {
-            pendingWidthApplyRef.current = true;
-            return null;
-        }
-        pendingWidthApplyRef.current = false;
-        return clamp(pxToPercent(px, stageWidth), 2, 400);
-    };
+    // const setTrussesWidthPx = (px: number) => {
+    //     const attempt = () => {
+    //         const stageWidth = getStageWidth();
+    //         if (!stageWidth || stageWidth <= 0) return false;
+    //         const widthPercent = widthPercentFromPx(px);
+    //         if (widthPercent === null) return false;
+    //         applyItems(
+    //             (prev) =>
+    //                 prev.map((item) =>
+    //                     item.ID === "TRUSS" ? { ...item, width: widthPercent, height: TRUSS_HEIGHT } : item,
+    //                 ),
+    //             { pushHistory: false },
+    //         );
+    //         return true;
+    //     };
+    //     if (!attempt()) {
+    //         requestAnimationFrame(() => {
+    //             attempt();
+    //         });
+    //     }
+    // };
 
-
-    const setTrussesWidthPx = (px: number) => {
-        const attempt = () => {
-            const stageWidth = getStageWidth();
-            if (!stageWidth || stageWidth <= 0) return false;
-            const widthPercent = widthPercentFromPx(px);
-            if (widthPercent === null) return false;
-            applyItems(
-                (prev) =>
-                    prev.map((item) =>
-                        item.kind === "TRUSS" ? { ...item, width: widthPercent, height: TRUSS_HEIGHT } : item,
-                    ),
-                { pushHistory: false },
-            );
-            return true;
-        };
-        if (!attempt()) {
-            requestAnimationFrame(() => {
-                attempt();
-            });
-        }
-    };
+    // useEffect(() => {
+    //     let mounted = true;
+    //     const load = async () => {
+    //         if (!scenePath) {
+    //             applyItems(() => DEFAULT_LAYOUT.map((item) => ({ ...item })), { pushHistory: false });
+    //             setSelectedIds([]);
+    //             setZoom(1);
+    //             setPan({ x: 0, y: 0 });
+    //             setTrussesWidthPx(DEFAULT_TRUSS_WIDTH_PX);
+    //             return;
+    //         }
+    //         try {
+    //             const scene = await (window as any).nevealdj?.readLightingScene?.(scenePath);
+    //             if (!mounted) return;
+    //             const trusses: Layout[] = Array.isArray(scene?.trusses) ? scene.trusses : [];
+    //             if (trusses.length) {
+    //                 applyItems(
+    //                     () =>
+    //                         trusses.map((t) => ({
+    //                             id: String(t.id),
+    //                             kind: "TRUSS",
+    //                             label: t.name ?? "Truss",
+    //                             x: t.x,
+    //                             y: t.y,
+    //                             width: t.width,
+    //                             height: TRUSS_HEIGHT,
+    //                             rotation: t.rotation ?? DEFAULT_ROTATION,
+    //                         })),
+    //                     { pushHistory: false },
+    //                 );
+    //             } else {
+    //                 applyItems(() => DEFAULT_LAYOUT.map((item) => ({ ...item })), { pushHistory: false });
+    //                 setTrussesWidthPx(DEFAULT_TRUSS_WIDTH_PX);
+    //             }
+    //             setSelectedIds([]);
+    //             setZoom(1);
+    //             setPan({ x: 0, y: 0 });
+    //         } catch (err) {
+    //             console.warn("[Workspace] failed to load trusses from scene", err);
+    //         }
+    //     };
+    //     load();
+    //     return () => {
+    //         mounted = false;
+    //     };
+    // }, [scenePath]);
 
     useEffect(() => {
-        let mounted = true;
-        const load = async () => {
-            if (!scenePath) {
-                applyItems(() => DEFAULT_LAYOUT.map((item) => ({ ...item })), { pushHistory: false });
-                setSelectedIds([]);
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-                setTrussesWidthPx(DEFAULT_TRUSS_WIDTH_PX);
-                return;
-            }
-            try {
-                const scene = await (window as any).nevealdj?.readLightingScene?.(scenePath);
-                if (!mounted) return;
-                const trusses: TrussLayout[] = Array.isArray(scene?.trusses) ? scene.trusses : [];
-                if (trusses.length) {
-                    applyItems(
-                        () =>
-                            trusses.map((t) => ({
-                                id: String(t.id),
-                                kind: "TRUSS",
-                                label: t.label ?? "Truss",
-                                x: t.x,
-                                y: t.y,
-                                width: t.width,
-                                height: TRUSS_HEIGHT,
-                                rotation: t.rotation ?? DEFAULT_ROTATION,
-                            })),
-                        { pushHistory: false },
-                    );
-                } else {
-                    applyItems(() => DEFAULT_LAYOUT.map((item) => ({ ...item })), { pushHistory: false });
-                    setTrussesWidthPx(DEFAULT_TRUSS_WIDTH_PX);
-                }
-                setSelectedIds([]);
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-            } catch (err) {
-                console.warn("[Workspace] failed to load trusses from scene", err);
-            }
-        };
-        load();
-        return () => {
-            mounted = false;
-        };
-    }, [scenePath]);
+        latestItemsRef.current = items;
+    }, [items]);
 
     useEffect(() => {
         if (!dragging) return;
@@ -204,8 +203,8 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             const stepX = stage.width > 0 ? (MOVE_STEP_PX / stage.width) * 100 : 0;
             const stepY = stage.height > 0 ? (MOVE_STEP_PX / stage.height) * 100 : 0;
             applyItems((prev) => {
-                const others = prev.filter((p) => !dragging.ids.includes(p.id) && p.kind === "TRUSS");
-                const next: StageItem[] = [];
+                const others = prev.filter((p) => !dragging.ids.includes(p.id) && p.ID === "TRUSS");
+                const next: Device[] = [];
                 const movingBounds: Array<ReturnType<typeof getTrussBounds>> = [];
                 prev.forEach((item) => {
                     if (!dragging.ids.includes(item.id)) {
@@ -225,14 +224,14 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                     const snappedY = stepY > 0 ? Math.round(rawY / stepY) * stepY : rawY;
                     const clampedX = clamp(snappedX, MIN_POS, MAX_POS);
                     const clampedY = clamp(snappedY, MIN_POS, MAX_POS);
-                    const updated = { ...item, x: clampedX, y: clampedY };
+                    const updated = setItemPosition(item, clampedX, clampedY);
                     next.push(updated);
-                    if (item.kind === "TRUSS") {
-                        movingBounds.push(getTrussBounds(updated, stage));
+                    if (item.ID === "TRUSS") {
+                        movingBounds.push(getTrussBounds(updated as any, stage));
                     }
                 });
                 if (movingBounds.length) {
-                    const otherBounds = others.map((o) => getTrussBounds(o, stage));
+                    const otherBounds = others.map((o) => getTrussBounds(o as any, stage));
                     setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage, GUIDE_TOLERANCE_PX));
                 } else {
                     setAlignmentGuides({ x: [], y: [] });
@@ -241,6 +240,25 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             });
         };
         const stop = () => {
+            // Persist positions for moved devices
+            try {
+                const movedIds = dragging.ids;
+                for (const id of movedIds) {
+                    const dev = latestItemsRef.current.find((d) => d.id === id);
+                    if (!dev) continue;
+                    try {
+                        (window as any).nevealdj?.setLightingDeviceMeta?.({
+                            path: scenePath ?? undefined,
+                            deviceId: String(dev.id),
+                            x: dev.x,
+                            y: dev.y,
+                        });
+                        window.dispatchEvent(new CustomEvent("dmx-device-updated", { detail: { deviceId: String(dev.id), x: dev.x, y: dev.y } }));
+                    } catch (e) {
+                        // ignore persistence errors for now
+                    }
+                }
+            } catch (e) {}
             setDragging(null);
             setAlignmentGuides({ x: [], y: [] });
         };
@@ -252,49 +270,49 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         };
     }, [dragging]);
 
-    useEffect(() => {
-        if (!rotationDrag) return;
-        const handleMove = (event: PointerEvent) => {
-            const { center, startAngle, initialRotation, id } = rotationDrag;
-            const current = mapClientToContent(event.clientX, event.clientY);
-            if (!current) return;
-            const angle = Math.atan2(current.y - center.y, current.x - center.x);
-            const deltaDeg = ((angle - startAngle) * 180) / Math.PI;
-            const rawRotation = ((initialRotation + deltaDeg) % 360 + 360) % 360;
-            const snapped = Math.round(rawRotation / 5) * 5;
-            const nextRotation = ((snapped % 360) + 360) % 360;
-            updateItem(id, (item) => ({ ...item, rotation: nextRotation }));
-        };
-        const stop = () => setRotationDrag(null);
-        window.addEventListener("pointermove", handleMove);
-        window.addEventListener("pointerup", stop);
-        return () => {
-            window.removeEventListener("pointermove", handleMove);
-            window.removeEventListener("pointerup", stop);
-        };
-    }, [rotationDrag]);
+    // useEffect(() => {
+    //     if (!rotationDrag) return;
+    //     const handleMove = (event: PointerEvent) => {
+    //         const { center, startAngle, initialRotation, id } = rotationDrag;
+    //         const current = mapClientToContent(event.clientX, event.clientY);
+    //         if (!current) return;
+    //         const angle = Math.atan2(current.y - center.y, current.x - center.x);
+    //         const deltaDeg = ((angle - startAngle) * 180) / Math.PI;
+    //         const rawRotation = ((initialRotation + deltaDeg) % 360 + 360) % 360;
+    //         const snapped = Math.round(rawRotation / 5) * 5;
+    //         const nextRotation = ((snapped % 360) + 360) % 360;
+    //         updateItem(id, (item) => ({ ...item, rotation: nextRotation }));
+    //     };
+    //     const stop = () => setRotationDrag(null);
+    //     window.addEventListener("pointermove", handleMove);
+    //     window.addEventListener("pointerup", stop);
+    //     return () => {
+    //         window.removeEventListener("pointermove", handleMove);
+    //         window.removeEventListener("pointerup", stop);
+    //     };
+    // }, [rotationDrag]);
 
-    useEffect(() => {
-        if (!scenePath) return;
-        const trusses: TrussLayout[] = items
-            .filter((i) => i.kind === "TRUSS")
-            .map((t) => ({
-                id: String(t.id),
-                label: t.label,
-                x: t.x,
-                y: t.y,
-                width: t.width ?? 72,
-                rotation: t.rotation ?? 0
-            }));
-        const timer = setTimeout(() => {
-            try {
-                (window as any).nevealdj?.setLightingTrusses?.({ path: scenePath, trusses });
-            } catch (err) {
-                console.warn("[Workspace] failed to persist trusses", err);
-            }
-        }, 300);
-        return () => clearTimeout(timer);
-    }, [items, scenePath]);
+    // useEffect(() => {
+    //     if (!scenePath) return;
+    //     const trusses: Layout[] = items
+    //         .filter((i) => i.ID === "TRUSS")
+    //         .map((t) => ({
+    //             id: String(t.id),
+    //             label: t.name,
+    //             x: t.x,
+    //             y: t.y,
+    //             width: t.width ?? 72,
+    //             rotation: t.rotation ?? 0
+    //         }));
+    //     const timer = setTimeout(() => {
+    //         try {
+    //             (window as any).nevealdj?.setLightingTrusses?.({ path: scenePath, trusses });
+    //         } catch (err) {
+    //             console.warn("[Workspace] failed to persist trusses", err);
+    //         }
+    //     }, 300);
+    //     return () => clearTimeout(timer);
+    // }, [items, scenePath]);
 
     useEffect(() => {
         if (!panDrag) return;
@@ -343,7 +361,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             updateItem(resizing.id, (i) => ({ ...i, ...updated }));
             const movingBounds = [getTrussBounds({ ...items.find((i) => i.id === resizing.id)!, ...updated }, stage)];
             const otherBounds = items
-                .filter((i) => i.kind === "TRUSS" && i.id !== resizing.id)
+                .filter((i) => i.ID === "TRUSS" && i.id !== resizing.id)
                 .map((o) => getTrussBounds(o, stage));
             setAlignmentGuides(computeAlignmentGuides(movingBounds, otherBounds, stage, GUIDE_TOLERANCE_PX));
         };
@@ -384,7 +402,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         return mapClientToContent(centerClient.x, centerClient.y);
     };
 
-    const getItemCenterPx = (item: StageItem) => {
+    const getItemCenterPx = (item: Device) => {
         const stage = stageRef.current?.getBoundingClientRect();
         if (!stage) return null;
         const x = (item.x / 100) * stage.width;
@@ -392,62 +410,47 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         return { x, y };
     };
 
-    const spawnFromPalette = async (paletteItem: PaletteItem, point?: { x: number; y: number }) => {
-        const location =
-            point ??
-            getRelativePoint(
-                stageRef.current?.getBoundingClientRect()?.left ?? 0 + (stageRef.current?.clientWidth ?? 0) / 2,
-                stageRef.current?.getBoundingClientRect()?.top ?? 0 + (stageRef.current?.clientHeight ?? 0) / 2,
-            ) ?? { x: 50, y: 32 };
-        const widthPercent =
-            paletteItem.kind === "TRUSS"
-                ? widthPercentFromPx(DEFAULT_TRUSS_WIDTH_PX) ?? undefined
-                : undefined;
+    // const spawnFromPalette = async (paletteItem: PaletteItem, point?: { x: number; y: number }) => {
+    //     const location =
+    //         point ??
+    //         getRelativePoint(
+    //             stageRef.current?.getBoundingClientRect()?.left ?? 0 + (stageRef.current?.clientWidth ?? 0) / 2,
+    //             stageRef.current?.getBoundingClientRect()?.top ?? 0 + (stageRef.current?.clientHeight ?? 0) / 2,
+    //         ) ?? { x: 50, y: 32 };
+    //     const widthPercent =
+    //         paletteItem.ID === "TRUSS"
+    //             ? widthPercentFromPx(DEFAULT_TRUSS_WIDTH_PX) ?? undefined
+    //             : undefined;
 
-        const newItem: StageItem = {
-            id: nextId(),
-            kind: paletteItem.kind,
-            label: paletteItem.label,
-            x: location.x,
-            y: location.y,
-            width: paletteItem.kind === "TRUSS" ? widthPercent : undefined,
-            height: paletteItem.kind === "TRUSS" ? TRUSS_HEIGHT : undefined,
-            rotation: paletteItem.kind === "TRUSS" ? DEFAULT_ROTATION : undefined,
-        };
+    //     const newItem: Device = {
+    //         id: nextId(),
+    //         kind: paletteItem.ID,
+    //         label: paletteItem.name,
+    //         x: location.x,
+    //         y: location.y,
+    //         width: paletteItem.ID === "TRUSS" ? widthPercent : undefined,
+    //         height: paletteItem.ID === "TRUSS" ? TRUSS_HEIGHT : undefined,
+    //         rotation: paletteItem.ID === "TRUSS" ? DEFAULT_ROTATION : undefined,
+    //     };
+    //     // elimmine createsDevice, usar != "TRUSS"
+    //     if (paletteItem.createsDevice && onCreateDevice) {
+    //         try {
+    //             const created = await onCreateDevice(paletteItem.ID);
+    //             if (created) {
+    //                 newItem.deviceId = created.id;
+    //                 newItem.name = created.name || paletteItem.name;
+    //             }
+    //         } catch (err) {
+    //             console.warn("[Workspace] failed to create device from spawn", err);
+    //         }
+    //     }
 
-        if (paletteItem.createsDevice && onCreateDevice) {
-            try {
-                const created = await onCreateDevice(paletteItem.kind);
-                if (created) {
-                    newItem.deviceId = created.id;
-                    newItem.label = created.name || paletteItem.label;
-                }
-            } catch (err) {
-                console.warn("[Workspace] failed to create device from spawn", err);
-            }
-        }
-
-        applyItems((prev) => [...prev, newItem]);
-        setSelectedIds([newItem.id]);
-        if (newItem.deviceId && onFocusDevice) {
-            onFocusDevice(newItem.deviceId);
-        }
-    };
-
-    const zoomAtPoint = (clientX: number, clientY: number, deltaY: number, ctrlKey: boolean) => {
-        if (!ctrlKey && Math.abs(deltaY) < 4) return;
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (!rect) return;
-        const pointerX = clientX - rect.left;
-        const pointerY = clientY - rect.top;
-        const next = clamp(zoom + (deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP), MIN_ZOOM, MAX_ZOOM);
-        const worldX = (pointerX - pan.x) / zoom;
-        const worldY = (pointerY - pan.y) / zoom;
-        const nextPanX = pointerX - worldX * next;
-        const nextPanY = pointerY - worldY * next;
-        setPan({ x: nextPanX, y: nextPanY });
-        setZoom(next);
-    };
+    //     applyItems((prev) => [...prev, newItem]);
+    //     setSelectedIds([newItem.id]);
+    //     if (newItem.deviceId && onFocusDevice) {
+    //         onFocusDevice(newItem.deviceId);
+    //     }
+    // };
 
     const handleStagePanStart = (event: React.PointerEvent<HTMLDivElement>) => {
         const isPanButton = event.button === 0 && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
@@ -461,16 +464,6 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         });
     };
 
-    useEffect(() => {
-        const el = stageRef.current;
-        if (!el) return;
-        const onWheel = (event: WheelEvent) => {
-            zoomAtPoint(event.clientX, event.clientY, event.deltaY, event.ctrlKey);
-            event.preventDefault();
-        };
-        el.addEventListener("wheel", onWheel, { passive: false });
-        return () => el.removeEventListener("wheel", onWheel);
-    }, [zoom, pan]);
 
     // Mantén el ancho de los trusses en px: ajusta el porcentaje al cambiar el ancho real del stage.
     useEffect(() => {
@@ -484,7 +477,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
             applyItems(
                 (prevItems) =>
                     prevItems.map((item) => {
-                        if (item.kind !== "TRUSS" || typeof item.width !== "number") return item;
+                        if (item.ID !== "TRUSS" || typeof item.width !== "number") return item;
                         const widthPx = (item.width / 100) * prev;
                         const nextPercent = clamp((widthPx / width) * 100, 2, 400);
                         return { ...item, width: nextPercent };
@@ -582,13 +575,13 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         setContextMenu(null);
     };
 
-    const finalizeNewItems = (created: StageItem[]) => {
+    const finalizeNewItems = (created: Device[]) => {
         if (!created.length) return;
         const ids = created.map((i) => i.id);
         setSelectedIds(ids);
         requestAnimationFrame(() => {
-            if (created[0]?.deviceId && onFocusDevice) {
-                onFocusDevice(created[0].deviceId);
+            if (created[0]?.id && onFocusDevice) {
+                onFocusDevice(created[0].id);
             }
         });
     };
@@ -617,126 +610,58 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         setContextMenu(null);
     };
 
-    useEffect(() => {
-        const handleCopyPaste = (event: KeyboardEvent) => {
-            const target = event.target as HTMLElement | null;
-            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
-                return;
-            }
-            const isCopy = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "c";
-            const isPaste = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v";
-            const isUndo = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z";
-            const isDelete =
-                !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && (event.key === "Delete" || event.key === "Backspace");
-            if (!isCopy && !isPaste && !isDelete && !isUndo) return;
+    // useEffect(() => {
+    //     const handleCopyPaste = (event: KeyboardEvent) => {
+    //         const target = event.target as HTMLElement | null;
+    //         if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+    //             return;
+    //         }
+    //         const isCopy = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "c";
+    //         const isPaste = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "v";
+    //         const isUndo = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z";
+    //         const isDelete =
+    //             !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && (event.key === "Delete" || event.key === "Backspace");
+    //         if (!isCopy && !isPaste && !isDelete && !isUndo) return;
 
-            if (isUndo) {
-                const last = historyRef.current.pop();
-                if (last) {
-                    event.preventDefault();
-                    isRestoringRef.current = true;
-                    setItems(last);
-                    setSelectedIds([]);
-                }
-                return;
-            }
+    //         if (isUndo) {
+    //             const last = historyRef.current.pop();
+    //             if (last) {
+    //                 event.preventDefault();
+    //                 isRestoringRef.current = true;
+    //                 setItems(last);
+    //                 setSelectedIds([]);
+    //             }
+    //             return;
+    //         }
 
-            if (isCopy) {
-                event.preventDefault();
-                copySelection(selectedIds);
-                return;
-            }
+    //         if (isCopy) {
+    //             event.preventDefault();
+    //             copySelection(selectedIds);
+    //             return;
+    //         }
 
-            if (isDelete) {
-                if (selectedIds.length) {
-                    event.preventDefault();
-                    deleteSelection(selectedIds);
-                }
-                return;
-            }
+    //         if (isDelete) {
+    //             if (selectedIds.length) {
+    //                 event.preventDefault();
+    //                 deleteSelection(selectedIds);
+    //             }
+    //             return;
+    //         }
 
-            if (isPaste && clipboard?.length) {
-                event.preventDefault();
-                const fallbackCenter = getCenterContentPoint();
-                const anchor = toPercentPoint(fallbackCenter);
-                pasteClipboard(anchor || undefined);
-            }
-        };
-        window.addEventListener("keydown", handleCopyPaste);
-        return () => window.removeEventListener("keydown", handleCopyPaste);
-    }, [items, selectedIds, clipboard]);
+    //         if (isPaste && clipboard?.length) {
+    //             event.preventDefault();
+    //             const fallbackCenter = getCenterContentPoint();
+    //             const anchor = toPercentPoint(fallbackCenter);
+    //             pasteClipboard(anchor || undefined);
+    //         }
+    //     };
+    //     window.addEventListener("keydown", handleCopyPaste);
+    //     return () => window.removeEventListener("keydown", handleCopyPaste);
+    // }, [items, selectedIds, clipboard]);
 
-    const setOriginCenter = () => {
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (rect) setPan({ x: 0, y: 0 });
-    };
 
-    const zoomIn = () => {
-        setOriginCenter();
-        setZoom((z) => clamp(z + ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
-    };
-    const zoomOut = () => {
-        setOriginCenter();
-        setZoom((z) => clamp(z - ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
-    };
-    const zoomReset = () => {
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (rect) {
-            const centerX = rect.width / 2;
-            const centerY = rect.height / 2;
-            setPan({ x: 0, y: 0 });
-            setZoom(1);
-        }
-    };
 
-    const handleDrop: React.DragEventHandler<HTMLDivElement> = async (event) => {
-        event.preventDefault();
-        const kind =
-            event.dataTransfer.getData("application/x-stage-palette") ||
-            event.dataTransfer.getData("text/plain");
-        const paletteItem = PALETTE.find((p) => p.kind === kind);
-        if (!paletteItem) return;
-
-        const point = getRelativePoint(event.clientX, event.clientY);
-        if (!point) return;
-
-        spawnFromPalette(paletteItem, point);
-    };
-
-    const handlePaletteDragStart = (paletteItem: PaletteItem) => (event: React.DragEvent<HTMLButtonElement>) => {
-        // Set multiple MIME types so all browsers allow the drag (Safari needs text/plain).
-        event.dataTransfer.setData("application/x-stage-palette", paletteItem.kind);
-        event.dataTransfer.setData("text/plain", paletteItem.kind);
-        event.dataTransfer.effectAllowed = "copy";
-    };
-
-    const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>, item: StageItem) => {
-        event.stopPropagation();
-        if (event.button === 2) {
-            return;
-        }
-        const mapped = mapClientToContent(event.clientX, event.clientY);
-        const stage = stageRef.current?.getBoundingClientRect();
-        if (!mapped || !stage) return;
-        const ids = selectedIds.includes(item.id) ? selectedIds : [item.id];
-        setSelectedIds(ids);
-        const origins: Record<string, { x: number; y: number }> = {};
-        items.forEach((it) => {
-            if (ids.includes(it.id)) {
-                origins[it.id] = { x: it.x, y: it.y };
-            }
-        });
-        setDragging({
-            startX: mapped.x,
-            startY: mapped.y,
-            origins,
-            ids,
-        });
-        setContextMenu(null);
-        if (item.deviceId && onFocusDevice) {
-            onFocusDevice(item.deviceId);
-        }
-    };
+    
 
     const handleStageSelectionStart = (event: React.PointerEvent<HTMLDivElement>) => {
         if (event.button !== 2) return;
@@ -767,7 +692,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                 const minY = Math.min(box.startY, box.endY);
                 const maxY = Math.max(box.startY, box.endY);
                 const ids = items
-                    .filter((i) => i.kind === "TRUSS" && i.x >= minX && i.x <= maxX && i.y >= minY && i.y <= maxY)
+                    .filter((i) => i.ID === "TRUSS" && i.x >= minX && i.x <= maxX && i.y >= minY && i.y <= maxY)
                     .map((i) => i.id);
                 setSelectedIds(ids);
                 return null;
@@ -796,100 +721,96 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
         setSelectedIds([]);
     };
 
-    const updateItem = (id: string, updater: (item: StageItem) => StageItem) => {
-        applyItems((prev) => prev.map((item) => (item.id === id ? updater(item) : item)));
-    };
+    // const renderFixture = (item: Device) => {
+    //     return (
+    //         <div
+    //             key={item.id}
+    //             className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+    //                 }`}
+    //             style={{
+    //                 left: `${item.x}%`,
+    //                 top: `${item.y}%`,
+    //                 transform: "translate(-50%, -50%)",
+    //             }}
+    //             onPointerDown={(event) => handleStagePointerDown(event, item)}
+    //         >
+    //             <div className="relative flex flex-col items-center gap-1 select-none">
+    //                 <div
+    //                     className="absolute -z-10"
+    //                     style={{
+    //                         width: 120,
+    //                         height: 220,
+    //                         background: `radial-gradient(ellipse at top, ${"#000"}44 0%, ${"#000"}22 40%, transparent 70%)`,
+    //                         filter: "blur(2px)",
+    //                         transform: "translate(-50%, -4%)",
+    //                         left: "50%",
+    //                         top: "32%",
+    //                     }}
+    //                 />
+    //                 <div
+    //                     className="relative h-12 w-12 rounded-full border border-white/20 flex items-center justify-center shadow-lg"
+    //                     style={{
+    //                         background: `linear-gradient(140deg, ${"#000"} 0%, ${"#000"}55 55%, #0b0f17 100%)`,
+    //                     }}
+    //                 >
+    //                     <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 h-2 w-10 rounded-sm bg-slate-800 border border-slate-700" />
+    //                 </div>
+    //                 <div className="flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200">
+    //                     <span>{item.name}</span>
+    //                     {item.deviceId ?
+    //                         <span className="px-1 py-[1px] rounded bg-white/10 text-[9px] text-gray-300">
+    //                             #{String(item.deviceId)}
+    //                         </span>
+    //                         : null}
+    //                 </div>
+    //             </div>
+    //         </div>
+    //     );
+    // };
 
-    const renderFixture = (item: StageItem) => {
-        return (
-            <div
-                key={item.id}
-                className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
-                    }`}
-                style={{
-                    left: `${item.x}%`,
-                    top: `${item.y}%`,
-                    transform: "translate(-50%, -50%)",
-                }}
-                onPointerDown={(event) => handleStagePointerDown(event, item)}
-            >
-                <div className="relative flex flex-col items-center gap-1 select-none">
-                    <div
-                        className="absolute -z-10"
-                        style={{
-                            width: 120,
-                            height: 220,
-                            background: `radial-gradient(ellipse at top, ${"#000"}44 0%, ${"#000"}22 40%, transparent 70%)`,
-                            filter: "blur(2px)",
-                            transform: "translate(-50%, -4%)",
-                            left: "50%",
-                            top: "32%",
-                        }}
-                    />
-                    <div
-                        className="relative h-12 w-12 rounded-full border border-white/20 flex items-center justify-center shadow-lg"
-                        style={{
-                            background: `linear-gradient(140deg, ${"#000"} 0%, ${"#000"}55 55%, #0b0f17 100%)`,
-                        }}
-                    >
-                        <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 h-2 w-10 rounded-sm bg-slate-800 border border-slate-700" />
-                    </div>
-                    <div className="flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200">
-                        <span>{item.label}</span>
-                        {item.deviceId ?
-                            <span className="px-1 py-[1px] rounded bg-white/10 text-[9px] text-gray-300">
-                                #{String(item.deviceId)}
-                            </span>
-                            : null}
-                    </div>
-                </div>
-            </div>
-        );
-    };
+    // const renderParLed = (item: Device) => {
+    //     return (
+    //         <div
+    //             key={item.id}
+    //             className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+    //                 }`}
+    //             style={{
+    //                 left: `${item.x}%`,
+    //                 top: `${item.y}%`,
+    //                 transform: "translate(-50%, -50%)",
+    //             }}
+    //             onPointerDown={(event) => handleStagePointerDown(event, item)}
+    //         >
+    //             <div className="relative flex flex-col items-center gap-1 select-none">
+    //                 {/* <div
+    //                     className="absolute -z-10"
+    //                     style={{
+    //                         width: 120,
+    //                         height: 220,
+    //                         background: `radial-gradient(ellipse at top, ${beamColor}44 0%, ${beamColor}22 40%, transparent 70%)`,
+    //                         filter: "blur(2px)",
+    //                         transform: "translate(-50%, -4%)",
+    //                         left: "50%",
+    //                         top: "32%",
+    //                     }}
+    //                 /> */}
+    //                 <div
+    //                     className="relative size-16 rounded-full border border-gray-800 flex items-center justify-center shadow-lg bg-gray-800"
+    //                     style={{
+    //                         backgroundImage: "url('./icons/par_led.svg')",
+    //                         backgroundSize: "cover"
+    //                     }}
+    //                 >
+    //                 </div>
+    //                 <div className={`${selectedIds.includes(item.id) ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}>
+    //                     <span>{item.name}</span>
+    //                 </div>
+    //             </div>
+    //         </div>
+    //     );
+    // };
 
-    const renderParLed = (item: StageItem) => {
-        return (
-            <div
-                key={item.id}
-                className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
-                    }`}
-                style={{
-                    left: `${item.x}%`,
-                    top: `${item.y}%`,
-                    transform: "translate(-50%, -50%)",
-                }}
-                onPointerDown={(event) => handleStagePointerDown(event, item)}
-            >
-                <div className="relative flex flex-col items-center gap-1 select-none">
-                    {/* <div
-                        className="absolute -z-10"
-                        style={{
-                            width: 120,
-                            height: 220,
-                            background: `radial-gradient(ellipse at top, ${beamColor}44 0%, ${beamColor}22 40%, transparent 70%)`,
-                            filter: "blur(2px)",
-                            transform: "translate(-50%, -4%)",
-                            left: "50%",
-                            top: "32%",
-                        }}
-                    /> */}
-                    <div
-                        className="relative size-16 rounded-full border border-gray-800 flex items-center justify-center shadow-lg bg-gray-800"
-                        style={{
-                            backgroundImage: "url('./icons/par_led.svg')",
-                            backgroundSize: "cover"
-                        }}
-                    >
-                    </div>
-                    <div className={`${selectedIds.includes(item.id) ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}>
-                        <span>{item.label}</span>
-                    </div>
-                </div>
-            </div>
-        );
-    };
-
-    // const renderLaser = (item: StageItem) => {
+    // const renderLaser = (item: Device) => {
     //     const beamColor = item.color || "#7cfab7";
     //     return (
     //         <div
@@ -919,7 +840,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
     //                     <div className="h-6 w-6 rounded-sm bg-emerald-300/40 border border-emerald-200/50" />
     //                 </div>
     //                 <div className="flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200">
-    //                     <span>{item.label}</span>
+    //                     <span>{item.name}</span>
     //                     {item.deviceId ?
     //                         <span className="px-1 py-[1px] rounded bg-white/10 text-[9px] text-gray-300">
     //                             #{String(item.deviceId)}
@@ -931,216 +852,303 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
     //     );
     // };
 
-    const startRotation = (item: StageItem, clientX: number, clientY: number) => {
-        const center = getItemCenterPx(item);
-        if (!center) return;
-        const mapped = mapClientToContent(clientX, clientY);
-        if (!mapped) return;
-        const startAngle = Math.atan2(mapped.y - center.y, mapped.x - center.x);
-        setRotationDrag({
-            id: item.id,
-            startAngle,
-            initialRotation: item.rotation ?? 0,
-            center,
-        });
-    };
+    // const startRotation = (item: Device, clientX: number, clientY: number) => {
+    //     const center = getItemCenterPx(item);
+    //     if (!center) return;
+    //     const mapped = mapClientToContent(clientX, clientY);
+    //     if (!mapped) return;
+    //     const startAngle = Math.atan2(mapped.y - center.y, mapped.x - center.x);
+    //     setRotationDrag({
+    //         id: item.id,
+    //         startAngle,
+    //         initialRotation: item.rotation ?? 0,
+    //         center,
+    //     });
+    // };
 
-    const startResize = (item: StageItem, clientX: number, clientY: number | undefined, edge: "left" | "right") => {
-        const mapped = mapClientToContent(clientX, clientY ?? 0);
-        const stage = stageRef.current?.getBoundingClientRect();
-        if (!mapped || !stage) return;
-        const widthPercent = item.width ?? widthPercentFromPx(DEFAULT_TRUSS_WIDTH_PX) ?? 0;
-        const widthPx = (widthPercent / 100) * stage.width;
-        const halfPx = widthPx / 2;
-        const rotationRad = (item.rotation ?? 0) * (Math.PI / 180);
-        const axisCos = Math.cos(rotationRad);
-        const axisSin = Math.sin(rotationRad);
-        const anchorPxX = edge === "left" ? (item.x / 100) * stage.width + axisCos * halfPx : (item.x / 100) * stage.width - axisCos * halfPx;
-        const anchorPxY = edge === "left" ? (item.y / 100) * stage.height + axisSin * halfPx : (item.y / 100) * stage.height - axisSin * halfPx;
-        const vx0 = mapped.x - anchorPxX;
-        const vy0 = mapped.y - anchorPxY;
-        const startProjPx = vx0 * axisCos + vy0 * axisSin;
-        const anchorX = (anchorPxX / stage.width) * 100;
-        const anchorY = (anchorPxY / stage.height) * 100;
-        setResizing({
-            id: item.id,
-            anchorX,
-            anchorY,
-            anchorPxX,
-            anchorPxY,
-            axisCos,
-            axisSin,
-            startWidthPx: widthPx,
-            startProjPx,
-            edge,
-        });
-    };
+    // const startResize = (item: Device, clientX: number, clientY: number | undefined, edge: "left" | "right") => {
+    //     const mapped = mapClientToContent(clientX, clientY ?? 0);
+    //     const stage = stageRef.current?.getBoundingClientRect();
+    //     if (!mapped || !stage) return;
+    //     const widthPercent = item.width ?? widthPercentFromPx(DEFAULT_TRUSS_WIDTH_PX) ?? 0;
+    //     const widthPx = (widthPercent / 100) * stage.width;
+    //     const halfPx = widthPx / 2;
+    //     const rotationRad = (item.rotation ?? 0) * (Math.PI / 180);
+    //     const axisCos = Math.cos(rotationRad);
+    //     const axisSin = Math.sin(rotationRad);
+    //     const anchorPxX = edge === "left" ? (item.x / 100) * stage.width + axisCos * halfPx : (item.x / 100) * stage.width - axisCos * halfPx;
+    //     const anchorPxY = edge === "left" ? (item.y / 100) * stage.height + axisSin * halfPx : (item.y / 100) * stage.height - axisSin * halfPx;
+    //     const vx0 = mapped.x - anchorPxX;
+    //     const vy0 = mapped.y - anchorPxY;
+    //     const startProjPx = vx0 * axisCos + vy0 * axisSin;
+    //     const anchorX = (anchorPxX / stage.width) * 100;
+    //     const anchorY = (anchorPxY / stage.height) * 100;
+    //     setResizing({
+    //         id: item.id,
+    //         anchorX,
+    //         anchorY,
+    //         anchorPxX,
+    //         anchorPxY,
+    //         axisCos,
+    //         axisSin,
+    //         startWidthPx: widthPx,
+    //         startProjPx,
+    //         edge,
+    //     });
+    // };
 
-    const renderTruss = (item: StageItem) => {
-        const rotation = item.rotation ?? 0;
-        const handleTrussPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-            handleStagePointerDown(event, item);
-            if (event.button === 2) {
-                rightClickState.current = { id: item.id, startX: event.clientX, startY: event.clientY };
-            }
-        };
-        const handleTrussPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-            if (event.button !== 2) return;
-            event.preventDefault();
-            const state = rightClickState.current;
-            rightClickState.current = null;
-            if (!state || state.id !== item.id) return;
-            const dx = Math.abs(event.clientX - state.startX);
-            const dy = Math.abs(event.clientY - state.startY);
-            const moved = Math.max(dx, dy) > 2;
-            if (moved) return;
-            openContextMenuAt(event.clientX, event.clientY, item.id);
-        };
-        return (
-            <div
-                key={item.id}
-                className="absolute"
-                data-truss-id={item.id}
-                ref={(el) => {
-                    itemRefs.current[item.id] = el;
-                }}
-                style={{
-                    left: `${item.x}%`,
-                    top: `${item.y}%`,
-                    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-                    width: `${item.width ?? 72}%`,
-                    height: item.height ?? TRUSS_HEIGHT,
-                }}
-                onPointerDown={handleTrussPointerDown}
-                onPointerUp={handleTrussPointerUp}
-            >
-                <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border-[#58647b] border-solid" style={{ borderWidth: "5px 0" }}>
-                    <div
-                        className="absolute inset-0"
-                        style={{
-                            background:
-                                "linear-gradient(180deg, rgba(15,23,42,0.7) 0%, rgba(10,17,28,0.85) 100%)",
-                        }}
-                    />
-                    <div
-                        className="absolute inset-0 opacity-90"
-                        style={{
-                            backgroundImage: "url('./truss-in.png')",
-                            backgroundRepeat: "repeat-x",
-                            backgroundPosition: "left",
-                            backgroundSize: "auto 100%",
-                        }}
-                    />
-                    <div className="absolute inset-0 flex items-center justify-between px-3 text-[10px] uppercase tracking-widest text-gray-100/90 pointer-events-none" />
-                    {selectedIds.includes(item.id) ?
-                        <>
-                            <div className="absolute inset-0 pointer-events-none">
-                                <div className="absolute inset-1 border border-amber-300/40 rounded" />
-                            </div>
-                            <button
-                                className="absolute top-1/2 -left-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
-                                style={{ pointerEvents: "auto" }}
-                                onPointerDown={(e) => {
-                                    e.stopPropagation();
-                                    startResize(item, e.clientX, e.clientY, "left");
-                                }}
-                                title="Arrastra para cambiar largo (lado izquierdo)"
-                            />
-                            <button
-                                className="absolute top-1/2 -right-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
-                                style={{ pointerEvents: "auto" }}
-                                onPointerDown={(e) => {
-                                    e.stopPropagation();
-                                    startResize(item, e.clientX, e.clientY, "right");
-                                }}
-                                title="Arrastra para cambiar largo (lado derecho)"
-                            />
-                        </>
-                        : null}
-                </div>
-            </div>
-        );
-    };
-
-    const renderItem = (item: StageItem) => {
-        if (item.kind === "TRUSS") return renderTruss(item);
-        if (item.kind === "PAR_LED") return renderParLed(item);
-        // if (item.kind === "laser") return renderLaser(item);
-        return renderFixture(item);
-    };
-
-    const renderTrussGizmo = (item: StageItem) => {
-        const center = getItemCenterPx(item);
-        const rect = stageRef.current?.getBoundingClientRect();
-        if (!center || !rect) return null;
-        const radius = 60 * zoom;
-        const size = radius * 2;
-        const handleAngle = ((item.rotation ?? 0) * Math.PI) / 180;
-        const handleX = radius + Math.cos(handleAngle) * radius;
-        const handleY = radius + Math.sin(handleAngle) * radius;
-        const onPointerDown = (event: React.PointerEvent) => {
-            event.stopPropagation();
-            startRotation(item, event.clientX, event.clientY);
-        };
-        const screenX = pan.x + center.x * zoom;
-        const screenY = pan.y + center.y * zoom;
-        return (
-            <div
-                style={{
-                    position: "absolute",
-                    left: screenX - radius,
-                    top: screenY - radius,
-                    width: size,
-                    height: size,
-                    pointerEvents: "none",
-                }}
-            >
-                <div
-                    className="absolute inset-0 rounded-full border border-white/30 bg-white/5 backdrop-blur-[1px]"
-                    style={{ boxShadow: "0 0 12px rgba(0,0,0,0.45)" }}
-                    onPointerDown={onPointerDown}
-                    onPointerMove={(e) => e.preventDefault()}
-                    role="presentation"
-                    aria-hidden="true"
-                />
-                <div
-                    className="absolute inset-2 rounded-full border border-blue-400/60"
-                    style={{ pointerEvents: "none" }}
-                />
-                <div
-                    className="absolute inset-2 rounded-full border border-green-400/60 rotate-[35deg]"
-                    style={{ pointerEvents: "none" }}
-                />
-                <div
-                    className="absolute inset-2 rounded-full border border-red-400/60 -rotate-[35deg]"
-                    style={{ pointerEvents: "none" }}
-                />
-                <button
-                    className="absolute -translate-x-1/2 -translate-y-1/2 h-4 w-4 rounded-full bg-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.6)] border border-white/70 cursor-grab active:cursor-grabbing"
-                    style={{
-                        left: handleX,
-                        top: handleY,
-                        pointerEvents: "auto",
-                    }}
-                    onPointerDown={onPointerDown}
-                    title="Arrastra para rotar"
-                />
-            </div>
-        );
-    };
+    // const renderTrussGizmo = (item: Device) => {
+    //     const center = getItemCenterPx(item);
+    //     const rect = stageRef.current?.getBoundingClientRect();
+    //     if (!center || !rect) return null;
+    //     const radius = 60 * zoom;
+    //     const size = radius * 2;
+    //     const handleAngle = ((item.rotation ?? 0) * Math.PI) / 180;
+    //     const handleX = radius + Math.cos(handleAngle) * radius;
+    //     const handleY = radius + Math.sin(handleAngle) * radius;
+    //     const onPointerDown = (event: React.PointerEvent) => {
+    //         event.stopPropagation();
+    //         startRotation(item, event.clientX, event.clientY);
+    //     };
+    //     const screenX = pan.x + center.x * zoom;
+    //     const screenY = pan.y + center.y * zoom;
+    //     return (
+    //         <div
+    //             style={{
+    //                 position: "absolute",
+    //                 left: screenX - radius,
+    //                 top: screenY - radius,
+    //                 width: size,
+    //                 height: size,
+    //                 pointerEvents: "none",
+    //             }}
+    //         >
+    //             <div
+    //                 className="absolute inset-0 rounded-full border border-white/30 bg-white/5 backdrop-blur-[1px]"
+    //                 style={{ boxShadow: "0 0 12px rgba(0,0,0,0.45)" }}
+    //                 onPointerDown={onPointerDown}
+    //                 onPointerMove={(e) => e.preventDefault()}
+    //                 role="presentation"
+    //                 aria-hidden="true"
+    //             />
+    //             <div
+    //                 className="absolute inset-2 rounded-full border border-blue-400/60"
+    //                 style={{ pointerEvents: "none" }}
+    //             />
+    //             <div
+    //                 className="absolute inset-2 rounded-full border border-green-400/60 rotate-[35deg]"
+    //                 style={{ pointerEvents: "none" }}
+    //             />
+    //             <div
+    //                 className="absolute inset-2 rounded-full border border-red-400/60 -rotate-[35deg]"
+    //                 style={{ pointerEvents: "none" }}
+    //             />
+    //             <button
+    //                 className="absolute -translate-x-1/2 -translate-y-1/2 h-4 w-4 rounded-full bg-blue-400 shadow-[0_0_10px_rgba(59,130,246,0.6)] border border-white/70 cursor-grab active:cursor-grabbing"
+    //                 style={{
+    //                     left: handleX,
+    //                     top: handleY,
+    //                     pointerEvents: "auto",
+    //                 }}
+    //                 onPointerDown={onPointerDown}
+    //                 title="Arrastra para rotar"
+    //             />
+    //         </div>
+    //     );
+    // };
 
     const hasSelection = Boolean(contextMenu?.selection?.length);
     const hasClipboard = Boolean(clipboard?.length);
 
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    // Functions
+
+    // DRAG
+
+    const handlePaletteDragStart = (device: typeof Device) => (event: React.DragEvent<HTMLButtonElement>) => {
+        // Set multiple MIME types so all browsers allow the drag (Safari needs text/plain).
+        event.dataTransfer.setData("application/x-stage-palette", device.ID);
+        event.dataTransfer.setData("text/plain", device.ID);
+        event.dataTransfer.effectAllowed = "copy";
+    };
+
+    const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>, item: Device) => {
+        event.stopPropagation();
+        if (event.button === 2) {
+            return;
+        }
+        const mapped = mapClientToContent(event.clientX, event.clientY);
+        const stage = stageRef.current?.getBoundingClientRect();
+        if (!mapped || !stage) return;
+        const ids = selectedIds.includes(item.id) ? selectedIds : [item.id];
+        setSelectedIds(ids);
+        const origins: Record<string, { x: number; y: number }> = {};
+        items.forEach((it) => {
+            if (ids.includes(it.id)) {
+                origins[it.id] = { x: it.x, y: it.y };
+            }
+        });
+        setDragging({
+            startX: mapped.x,
+            startY: mapped.y,
+            origins,
+            ids,
+        });
+        setContextMenu(null);
+        if (item.id && onFocusDevice) {
+            onFocusDevice(item.id);
+        }
+    };
+
+    // END DRAG
+
+    // ZOOM
+
+    const setOriginCenter = () => {
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (rect) setPan({ x: 0, y: 0 });
+    };
+
+    const zoomIn = () => {
+        setOriginCenter();
+        setZoom((z) => clamp(z + ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
+    };
+    const zoomOut = () => {
+        setOriginCenter();
+        setZoom((z) => clamp(z - ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
+    };
+    const zoomReset = () => {
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (rect) {
+            setPan({ x: 0, y: 0 });
+            setZoom(1);
+        }
+    };
+
+    const zoomAtPoint = (clientX: number, clientY: number, deltaY: number, ctrlKey: boolean) => {
+        if (!ctrlKey && Math.abs(deltaY) < 4) return;
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const pointerX = clientX - rect.left;
+        const pointerY = clientY - rect.top;
+        const next = clamp(zoom + (deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP), MIN_ZOOM, MAX_ZOOM);
+        const worldX = (pointerX - pan.x) / zoom;
+        const worldY = (pointerY - pan.y) / zoom;
+        const nextPanX = pointerX - worldX * next;
+        const nextPanY = pointerY - worldY * next;
+        setPan({ x: nextPanX, y: nextPanY });
+        setZoom(next);
+    };
+    
+    useEffect(() => {
+        const el = stageRef.current;
+        if (!el) return;
+        const onWheel = (event: WheelEvent) => {
+            zoomAtPoint(event.clientX, event.clientY, event.deltaY, event.ctrlKey);
+            event.preventDefault();
+        };
+        el.addEventListener("wheel", onWheel, { passive: false });
+        return () => el.removeEventListener("wheel", onWheel);
+    }, [zoom, pan]);
+
+    // END ZOOM
+
+    // Drag
+
     useImperativeHandle(
         ref,
         () => ({
-            spawnFromPalette,
             handlePaletteDragStart,
             clearLayout,
         }),
-        [spawnFromPalette, handlePaletteDragStart, clearLayout],
+        [handlePaletteDragStart, clearLayout],
     );
+
+    const applyItems = (producer: (prev: Device[]) => Device[], opts?: { pushHistory?: boolean }) => {
+        const push = opts?.pushHistory !== false;
+        setItems((prev) => {
+            const next = producer(prev);
+            if (push && !isRestoringRef.current) {
+                pushHistory(prev);
+            }
+            if (isRestoringRef.current) {
+                isRestoringRef.current = false;
+            }
+            return next;
+        });
+    };
+
+    const updateItem = (id: string, updater: (item: Device) => Partial<Device>) => {
+        applyItems((prev) =>
+            prev.map((item) => {
+                if (item.id !== id) return item;
+                const updates = updater(item);
+                if (updates) {
+                    Object.assign(item as any, updates);
+                    if ("x" in updates || "y" in updates) {
+                        const nextX = (updates as any).x ?? item.x;
+                        const nextY = (updates as any).y ?? item.y;
+                        (item as any).position = { ...(item as any).position, x: nextX, y: nextY };
+                    }
+                }
+                return item;
+            }),
+        );
+    };
+
+
+    // Events
+
+    const handleDrop: React.DragEventHandler<HTMLDivElement> = async (event) => {
+        event.preventDefault();
+        const device_id: string | null | undefined =
+            event.dataTransfer.getData("application/x-stage-palette") ||
+            event.dataTransfer.getData("text/plain");
+        const item = PALETTE.find((p) => p.ID === device_id);
+        const point = getRelativePoint(event.clientX, event.clientY);
+        if (!item || !point) return;
+        try {
+            const response = await item.create(scenePath || selectedScene, point);
+            const node = response?.node;
+            const device = response?.device;
+            if (node) onCreateDevice(node);
+            if (device) {
+                applyItems((prev) => [...prev, device]);
+                setSelectedIds([device.id]);
+                onFocusDevice(device.id);
+                // Persist the spawned device position to the scene so reload keeps it
+                try {
+                    (window as any).nevealdj?.setLightingDeviceMeta?.({
+                        path: scenePath ?? undefined,
+                        deviceId: String(device.id),
+                        x: point.x,
+                        y: point.y,
+                    });
+                } catch (e) {
+                    // ignore persistence errors
+                }
+            }
+        } catch (err) {
+            console.warn("[Workspace] failed to create palette device", err);
+        }
+    };
 
     return (
         <div className="h-full min-w-0 flex flex-col gap-2 select-none">
@@ -1188,8 +1196,17 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                             style={{ top: `${y}%` }}
                         />
                     ))}
-                    {items.map(renderItem)}
-                    {items.length === 0 ?
+                    {trusses.map((device: Device) => {
+                        const renderFn = (device as any)?.render;
+                        if (typeof renderFn !== "function") return null;
+                        return renderFn.call(device, selectedIds.includes(device.id), handleStagePointerDown);
+                    })}
+                    {items.map((device: Device) => {
+                        const renderFn = (device as any)?.render;
+                        if (typeof renderFn !== "function") return null;
+                        return renderFn.call(device, selectedIds.includes(device.id), handleStagePointerDown);
+                    })}
+                    {items.length === 0 && trusses.length === 0 ?
                         <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
                             Arrastra luces o trusses desde la paleta para armar tu escenario.
                         </div>
@@ -1216,7 +1233,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ sceneP
                         : null}
                 </div>
                 {(() => {
-                    const selected = items.find((i) => i.id === selectedIds[0] && i.kind === "TRUSS");
+                    const selected = items.find((i) => i.id === selectedIds[0] && i.ID === "TRUSS");
                     return selected ? renderTrussGizmo(selected) : null;
                 })()}
                 <ContextMenu

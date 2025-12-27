@@ -35,8 +35,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
   listLightingDeviceTypes: () => ipcRenderer.invoke('lighting:list-device-types'),
   setLightingDeviceChannel: ({ path, deviceId, channel }) =>
     ipcRenderer.invoke('lighting:set-device-channel', { path, deviceId, channel }),
-  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType, channels }) =>
-    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, channels }),
+  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType, channels, x, y }) =>
+    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, channels, x, y }),
   setLightingTrusses: ({ path, trusses }) =>
     ipcRenderer.invoke('lighting:set-trusses', { path, trusses }),
   getDmxValue: (channel) => ipcRenderer.invoke('lighting:get-dmx-value', channel),

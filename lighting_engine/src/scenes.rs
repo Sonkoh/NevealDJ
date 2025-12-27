@@ -168,6 +168,8 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
         children: None,
         enabled: Some(true),
         device_type: Some(crate::DeviceType::Custom),
+        x: 50.0,
+        y: 50.0,
         channels: Some(Vec::new()),
         assigned_channel: Some(0),
         position: None,
@@ -252,6 +254,8 @@ pub fn set_device_meta(
     enabled: Option<bool>,
     device_type: Option<String>,
     channels: Option<Vec<crate::DeviceChannel>>,
+    x: Option<f64>,
+    y: Option<f64>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     let raw = fs::read_to_string(&resolved)
@@ -287,6 +291,12 @@ pub fn set_device_meta(
             }
             if let Some(ch) = channels.as_ref() {
                 dev.channels = Some(ch.clone());
+            }
+            if let Some(nx) = x {
+                dev.x = nx;
+            }
+            if let Some(ny) = y {
+                dev.y = ny;
             }
             found = true;
             break;
@@ -417,6 +427,7 @@ fn default_device_index() -> u32 {
 }
 
 fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
+    let total = devs.len();
     devs.into_iter()
         .enumerate()
         .map(|(idx, mut d)| {
@@ -429,6 +440,22 @@ fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
             }
             if d.assigned_channel.is_none() {
                 d.assigned_channel = Some(0);
+            }
+            // ensure x/y exist and are within 0..=100; default to spread across width
+            if d.x.is_nan() || d.x.is_infinite() {
+                d.x = 50.0;
+            }
+            if d.y.is_nan() || d.y.is_infinite() {
+                d.y = 50.0;
+            }
+            // If x/y are zero/unset, provide a simple layout based on index
+            if (d.x - 0.0).abs() < std::f64::EPSILON && (d.y - 0.0).abs() < std::f64::EPSILON {
+                // distribute along the width by position
+                let pos = d.position.unwrap_or(idx as u32) as f64;
+                // spread percentage across 10-90 range
+                let pct = 10.0 + (pos * 80.0 / (total.max(1) as f64));
+                d.x = pct.min(90.0).max(10.0);
+                d.y = 50.0;
             }
             if d.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
                 if let Some(dt) = d.device_type.as_ref() {

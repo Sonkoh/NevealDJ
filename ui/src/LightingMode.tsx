@@ -1,15 +1,15 @@
-import { useEffect, useState, useMemo, useRef, type DragEvent as ReactDragEvent } from 'react';
-import Workspace from './components/Workspace';
+import { useEffect, useState, useMemo, useRef } from 'react';
+import Workspace from './components/Workspace/core';
 import DMXDevicesList from './components/DMXDevicesList';
 import DMXDeviceInspector from './components/DMXDeviceInspector';
 import { useI18n } from './i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
+import { useSelectedScene } from './contexts/SelectedSceneContext';
+import { useDevicesScenes } from './contexts/DevicesScenesContext';
 import type { LightingDevice } from './types/lighting';
 import type { TreeApi } from 'react-arborist';
 import DMXView from './components/DMXView';
 import PaletteBar from './components/Workspace/PaletteBar';
-import { PALETTE } from './components/Workspace/constants';
-import type { PaletteItem, StageKind, WorkspaceHandle } from './components/Workspace/types';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -20,41 +20,13 @@ function LightingMode() {
   const [lastScenePath, setLastScenePath] = useState<string | null>(null);
   const [configScenePath, setConfigScenePath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<boolean>(false);
-  const [scenes, setScenes] = useState<Array<{ path: string; name: string; fileName: string }>>([]);
-  const [selectedScene, setSelectedScene] = useState<string>("none");
-  const [scenesDir, setScenesDir] = useState<string | null>(null);
+  const { scenes, setScenes, scenesDir, setScenesDir } = useDevicesScenes();
+  const { selectedScene, setSelectedScene } = useSelectedScene();
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
   const [focusDeviceId, setFocusDeviceId] = useState<string | number | null>(null);
   const [activeDevice, setActiveDevice] = useState<LightingDevice | null>(null);
   const tree = useRef<TreeApi<LightingDevice> | null>(null);
-  const workspaceRef = useRef<WorkspaceHandle | null>(null);
 
-  const proxyPaletteDragStart = (paletteItem: PaletteItem) => (event: ReactDragEvent<HTMLButtonElement>) => {
-    const handler = workspaceRef.current?.handlePaletteDragStart(paletteItem);
-    if (handler) {
-      handler(event);
-    }
-  };
-
-  const proxySpawnFromPalette = (paletteItem: PaletteItem, point?: { x: number; y: number }) =>
-    workspaceRef.current?.spawnFromPalette(paletteItem, point);
-
-  const proxyClearLayout = () => workspaceRef.current?.clearLayout();
-  const addDevice = async (device_type: StageKind | null): Promise<LightingDevice | null> => {
-    try {
-      const target = configScenePath || selectedScene;
-      if (!target || target === "none") return null;
-      const updated = await (window as any).nevealdj?.addLightingDevice?.(target, device_type);
-      const last = updated?.devices?.[updated.devices.length - 1];
-      setFocusDeviceId(last?.id ?? null);
-      setActiveDevice(last ?? null);
-      setDevicesRefresh((n) => n + 1);
-      return last ?? null;
-    } catch (err) {
-      console.warn("Failed to add device", err);
-      return null;
-    }
-  };
   const {
     sceneName,
     setSceneName,
@@ -128,6 +100,11 @@ function LightingMode() {
         setConfigScenePath(storedPath);
         setLastScenePath(storedPath);
         setSelectedScene(storedPath || "none");
+        if (storedPath) {
+          (window as any).nevealdj?.setActiveLightingScene?.(storedPath)?.catch?.((err: any) =>
+            console.warn("lighting set active failed", err),
+          );
+        }
       } catch (error) {
         console.warn("lighting config load failed", error);
         if (!mounted) return;
@@ -190,30 +167,12 @@ function LightingMode() {
             <p className="text-sm text-gray-400 font-bold">Agregar Dispositivo</p>
           </div>
           <div className="module p-1">
-            <PaletteBar
-              palette={PALETTE}
-              onPaletteDragStart={proxyPaletteDragStart}
-              onSpawn={proxySpawnFromPalette}
-              onReset={proxyClearLayout}
-            />
+            <PaletteBar />
           </div>
         </main>
         <main className="min-h-0 overflow-hidden flex flex-col h-full">
           <div className="module flex justify-between p-1">
             <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
-            {/* {configScenePath && !configError ? (
-              <div className="flex gap-1">
-                <button
-                  onClick={() => {
-                    addDevice();
-                  }}
-                  className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'
-                  title="Agregar dispositivo"
-                >
-                  <i className="pi pi-plus text-gray-500 text-[.6em]"></i>
-                </button>
-              </div>
-            ) : null} */}
           </div>
           <div className="module h-full">
             <DMXDevicesList
@@ -355,9 +314,11 @@ function LightingMode() {
             <div className="h-full min-h-0 min-w-0 overflow-y-auto">
               {configScenePath && !configError ? (
                 <Workspace
-                  ref={workspaceRef}
-                  scenePath={configScenePath}
-                  onCreateDevice={addDevice}
+                  onCreateDevice={(node: any) => {
+                    setFocusDeviceId(node?.id ?? null);
+                    setActiveDevice(node ?? null);
+                    setDevicesRefresh((n) => n + 1);
+                  }}
                   onFocusDevice={(deviceId) => {
                     setFocusDeviceId(deviceId);
                   }}

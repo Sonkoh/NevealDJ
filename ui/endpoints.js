@@ -477,6 +477,7 @@ module.exports = () => {
     });
 
     ipcMain.handle("lighting:set-device-meta", async (_event, payload) => {
+        console.log("[lighting:set-device-meta] incoming payload:", JSON.stringify(payload));
         const deviceId = payload?.deviceId;
         const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
         const name = typeof payload?.name === "string" ? payload.name : undefined;
@@ -489,8 +490,10 @@ module.exports = () => {
         if (typeof deviceId !== "string" || !deviceId.trim()) {
             throw new Error("deviceId is required");
         }
+        const x = payload?.x === undefined || payload?.x === null ? undefined : Number(payload.x);
+        const y = payload?.y === undefined || payload?.y === null ? undefined : Number(payload.y);
         try {
-            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels);
+            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels, x, y);
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
             throw err;

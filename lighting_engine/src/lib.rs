@@ -112,8 +112,11 @@ pub fn set_device_meta(
     enabled: Option<bool>,
     device_type: Option<String>,
     channels: Option<Vec<DeviceChannel>>,
+    x: Option<f64>,
+    y: Option<f64>,
 ) -> Result<Scene> {
-    scenes::set_device_meta(path, device_id, name, enabled, device_type, channels).map_err(to_napi)
+    scenes::set_device_meta(path, device_id, name, enabled, device_type, channels, x, y)
+        .map_err(to_napi)
 }
 
 #[napi]

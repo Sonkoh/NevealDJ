@@ -12,6 +12,9 @@ import 'primereact/resources/primereact.min.css'
 import 'primeicons/primeicons.css'
 import DJMode from './DJMode.tsx';
 import LightingMode from './LightingMode.tsx';
+import { SelectedSceneProvider } from './contexts/SelectedSceneContext';
+import { ZoomProvider } from './contexts/ZoomContext';
+import { DevicesScenesProvider } from './contexts/DevicesScenesContext';
 
 const searchParams = new URLSearchParams(window.location.search);
 const view = searchParams.get('view');
@@ -73,7 +76,13 @@ if (!rootElement) {
 createRoot(rootElement).render(
   <StrictMode>
     <I18nProvider>
-      <App />
+      <SelectedSceneProvider>
+        <DevicesScenesProvider>
+          <ZoomProvider>
+            <App />
+          </ZoomProvider>
+        </DevicesScenesProvider>
+      </SelectedSceneProvider>
     </I18nProvider>
     <div className="opacity-40 pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(109,211,255,0.16),transparent_40%),radial-gradient(circle_at_70%_15%,rgba(246,211,79,0.12),transparent_45%),radial-gradient(circle_at_50%_50%,rgba(255,138,217,0.1),transparent_50%)]" />
   </StrictMode>,

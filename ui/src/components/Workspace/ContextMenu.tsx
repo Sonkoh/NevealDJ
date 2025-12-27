@@ -1,5 +1,3 @@
-import type { ClipboardItem } from "./types";
-
 type Props = {
     contextMenu: {
         x: number;
