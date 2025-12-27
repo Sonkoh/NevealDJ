@@ -2,6 +2,7 @@ import Device from "./Device";
 
 class Truss extends Device {
     public static readonly ID = "TRUSS" as const;
+    public static readonly LABEL = "Truss" as const;
     public static readonly device = false as const;
     public static readonly icon = (<svg
         viewBox="0 0 32 32"

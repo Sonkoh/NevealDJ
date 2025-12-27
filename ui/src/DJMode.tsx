@@ -27,7 +27,7 @@ function DJMode({ visible, setVisible }: { visible: number, setVisible: any }) {
         [orderedDecks],
     );
     return (
-        <main className="h-full flex flex-col min-h-0">
+        <main className="h-full flex flex-col">
             {orderedDecks.map((id) => (
                 <SoundWave key={id} deckId={id} />
             ))}

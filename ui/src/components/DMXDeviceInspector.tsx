@@ -218,7 +218,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
   };
 
   return (
-    <main className="grid grid-rows-[28px_calc(100%-29px)] h-full min-h-0 overflow-hidden">
+    <main className="grid grid-rows-[28px_calc(100%-29px)] h-full overflow-hidden">
       <div className="module flex justify-between p-1">
         <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
         <div className="flex gap-1">
@@ -229,7 +229,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
           </button>
         </div>
       </div>
-      <main className="module-1 h-full min-h-0 overflow-hidden">
+      <main className="module-1 h-full overflow-y-scroll">
         <div className="module py-2 flex justify-center">
           <input
             type="text"
@@ -330,8 +330,8 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
             }
           </p>
         </div>
-        <div className="flex-1 min-h-0">
-          <div className="module-1 p-1 h-full min-h-0 overflow-y-auto">
+        <div className="flex-1">
+          <div className="module-1 p-1 h-full">
             {(() => {
               const list =
                 availableTypes.length

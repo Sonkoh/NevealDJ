@@ -1,3 +1,5 @@
+import { notify } from "./notifications";
+
 export const FILE_SELECTED_EVENT = "nevealdj:file-selected";
 export const APP_ERROR_EVENT = "nevealdj:app-error";
 export const DECK_TRACK_EVENT = "nevealdj:deck-track";
@@ -47,6 +49,9 @@ export const dispatchFileSelection = (pathValue: string | null) => {
 export const dispatchAppError = (message?: string | null, source?: string | null) => {
     if (!isBrowserEnvironment()) {
         return;
+    }
+    if (message) {
+        notify(message, { tone: "error", source });
     }
     window.dispatchEvent(
         new CustomEvent<AppErrorDetail>(APP_ERROR_EVENT, {

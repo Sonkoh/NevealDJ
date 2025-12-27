@@ -1,12 +1,11 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { useEffect, useRef, useState } from "react";
 import { useDevicesScenes } from '../contexts/DevicesScenesContext';
+import { useSelectedScene } from "../contexts/SelectedSceneContext";
 import type { RefObject } from "react";
 import { type LightingDevice } from "../types/lighting";
-import type Device from "./Workspace/Devices/Device";
 
 type Props = {
-    scenePath: string | null;
     refreshToken?: number;
     focusDeviceId?: string | number | null;
     onSelectDevice?: (device: LightingDevice | null) => void;
@@ -118,9 +117,10 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
 
 // devices and selectedIds are managed inside the component (hooks must not run at module scope)
 
-function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
+function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<LightingDevice>>(null);
     const { devices, setDevices } = useDevicesScenes();
+    const { selectedScene } = useSelectedScene();
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerHeight, setContainerHeight] = useState<number>(300);
@@ -129,9 +129,10 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     const [error, setError] = useState<string | null>(null);
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
     const [channelInput, setChannelInput] = useState<string>("");
+    const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
 
     useEffect(() => {
-        if (!scenePath) return;
+        if (!activeScene) return;
         let raf: number | null = null;
         let retryTimer: ReturnType<typeof setTimeout> | null = null;
         const updateHeight = () => {
@@ -175,7 +176,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
             }
             window.removeEventListener("resize", updateHeight);
         };
-    }, [scenePath]);
+    }, [activeScene]);
 
     useEffect(() => {
         if (!focusDeviceId || !internalTreeRef.current || !devices.length) return;
@@ -189,7 +190,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     // palette-created is handled by DevicesScenesProvider; selection handled here via Tree onSelect
 
     useEffect(() => {
-        if (!scenePath) {
+        if (!activeScene) {
             setDevices([]);
             setError(null);
             return;
@@ -200,12 +201,12 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
             setLoading(true);
             setError(null);
             try {
-                const scene = await (window as any).nevealdj?.readLightingScene?.(scenePath);
+                const scene = await (window as any).nevealdj?.readLightingScene?.(activeScene);
                 if (!mounted) return;
                 const list = normalizeDevices(Array.isArray(scene?.devices) ? scene.devices : []);
                 const title = typeof scene?.name === "string" && scene.name.trim()
                     ? scene.name.trim()
-                    : scenePath.split(/[\\/]/).pop() || "Scene";
+                    : activeScene.split(/[\\/]/).pop() || "Scene";
                 setDevices(list);
                 setSceneTitle(title);
             } catch (err: any) {
@@ -221,7 +222,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         return () => {
             mounted = false;
         };
-    }, [scenePath, refreshToken]);
+    }, [activeScene, refreshToken]);
 
     useEffect(() => {
         setChannelsById((prev) => {
@@ -277,6 +278,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     }, [selectedIds]);
 
     const updateSelectedChannels = (digits: string, ids: string[] = selectedIds) => {
+        if (!activeScene) return;
         if (!ids.length) return;
         const formatted = formatChannel(digits);
         setChannelsById((prev) => {
@@ -296,7 +298,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         const payloads = ids
             .filter((id) => id && id !== "root")
             .map((id) => ({
-                path: scenePath ?? undefined,
+                path: activeScene,
                 deviceId: id,
                 channel: channelNumber,
             }));
@@ -341,9 +343,9 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [channelInput, selectedIds]);
+    }, [activeScene, channelInput, selectedIds]);
 
-    if (!scenePath) {
+    if (!activeScene) {
         return null;
     }
 
@@ -379,7 +381,7 @@ function DMXDevicesList({ scenePath, refreshToken = 0, focusDeviceId, onSelectDe
     };
 
     return (
-        <div ref={containerRef} className="p-1 h-full min-h-0 overflow-auto">
+        <div ref={containerRef} className="p-1 h-full overflow-auto">
             <Tree
                 ref={internalTreeRef}
                 data={treeData}

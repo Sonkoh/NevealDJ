@@ -160,9 +160,9 @@ function LightingMode() {
   }, [activeDevice]);
 
   return (
-    <main className="grid grid-cols-[300px_1fr] h-full">
-      <main className="grid grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)] h-full">
-        <main className="space-y-1">
+    <main className="grid grid-cols-[300px_1fr_300px] h-full">
+      <main className='grid grid-rows-[auto_1fr]'>
+        <main>
           <div className="module flex justify-between p-1">
             <p className="text-sm text-gray-400 font-bold">Agregar Dispositivo</p>
           </div>
@@ -170,44 +170,45 @@ function LightingMode() {
             <PaletteBar />
           </div>
         </main>
-        <main className="min-h-0 overflow-hidden flex flex-col h-full">
-          <div className="module flex justify-between p-1">
-            <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
-          </div>
-          <div className="module h-full">
-            <DMXDevicesList
-              scenePath={configScenePath}
-              refreshToken={devicesRefresh}
-              focusDeviceId={focusDeviceId}
-              // treeRef={tree}
-              onSelectDevice={(device) => {
-                setActiveDevice(device);
-                setFocusDeviceId(device?.id ?? null);
-              }}
-            />
-          </div>
-        </main>
-        <main className="min-h-0 overflow-hidden grid h-full">
-          {activeDevice && Boolean(configScenePath) && !configError ? (
-            <div className="h-full min-h-0 overflow-hidden">
-              <DMXDeviceInspector
-                device={activeDevice}
-                hasScene={Boolean(configScenePath)}
-                hasConfigError={configError}
-                scenePath={configScenePath}
+        <main className='h-full'>
+          <main className="overflow-hidden flex flex-col h-full">
+            <div className="module flex justify-between p-1">
+              <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
+            </div>
+            <div className="module h-full">
+              <DMXDevicesList
+                refreshToken={devicesRefresh}
+                focusDeviceId={focusDeviceId}
+                // treeRef={tree}
+                onSelectDevice={(device) => {
+                  setActiveDevice(device);
+                  setFocusDeviceId(device?.id ?? null);
+                }}
               />
             </div>
-          ) : (
-            <main className="h-full min-h-0 overflow-hidden">
-              <div className="module flex justify-between p-1">
-                <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
+          </main>
+          <main className="overflow-scroll grid h-full">
+            {activeDevice && Boolean(configScenePath) && !configError ? (
+              <div className="h-full overflow-hidden">
+                <DMXDeviceInspector
+                  device={activeDevice}
+                  hasScene={Boolean(configScenePath)}
+                  hasConfigError={configError}
+                  scenePath={configScenePath}
+                />
               </div>
-              <div className="module-1 h-full"></div>
-            </main>
-          )}
+            ) : (
+              <main className="h-full overflow-hidden">
+                <div className="module flex justify-between p-1">
+                  <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
+                </div>
+                <div className="module-1 h-full"></div>
+              </main>
+            )}
+          </main>
         </main>
       </main>
-      <main className="grid grid-rows-[calc(100vh-336px)_300px] h-full">
+      <main className="grid grid-rows-[1fr_300px] h-full">
         <main>
           {showCreator && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
@@ -255,7 +256,7 @@ function LightingMode() {
               </div>
             </div>
           )}
-          <main className="min-h-0 overflow-hidden flex flex-col h-full">
+          <main className="overflow-hidden flex flex-col h-full">
             <div className="module flex justify-between p-1">
               <label
                 htmlFor="scenary"
@@ -311,7 +312,7 @@ function LightingMode() {
                 <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
               </div>
             </div>
-            <div className="h-full min-h-0 min-w-0 overflow-y-auto">
+            <div className="h-full min-w-0 overflow-y-auto">
               {configScenePath && !configError ? (
                 <Workspace
                   onCreateDevice={(node: any) => {
@@ -333,17 +334,13 @@ function LightingMode() {
             </div>
           </main>
         </main>
-        <main>
+        <main className='overflow-hidden'>
           <DMXView range={[...Array(512).keys()]} />
         </main>
       </main>
-      {/* <main className='grid grid-rows-[1fr_300px]'>
-        <main>
-          
-        <main>
-          <DMXView range={[...Array(512).keys()]} />
-        </main>
-      </main> */}
+      <main>
+        ...
+      </main>
     </main>
   );
 }

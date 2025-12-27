@@ -19,6 +19,7 @@ export default function PaletteBar() {
                         draggable
                         onDragStart={handlePaletteDragStart(device)}
                         className="size-10 border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-grab active:cursor-grabbing"
+                        title={device.LABEL}
                     >
                         {device.icon}
                     </button>

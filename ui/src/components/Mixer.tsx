@@ -122,7 +122,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
     }, [deck]);
 
     return (
-        <div className="flex flex-col items-center gap-0.5 px-px py-2 w-16 min-h-0 select-none">
+        <div className="flex flex-col items-center gap-0.5 px-px py-2 w-16 select-none">
             <button
                 type="button"
                 className={`border-0 module py-1 w-full text-[.7em] font-bold rounded-xs text-gray-200 mb-2 ${canLoad ? "cursor-pointer" : "cursor-not-allowed opacity-50 text-gray-500"

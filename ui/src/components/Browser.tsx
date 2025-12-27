@@ -1,8 +1,6 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import {
-    APP_ERROR_EVENT,
-    type AppErrorDetail,
     dispatchAppError,
     dispatchFileSelection,
 } from "../utils/appEvents";
@@ -145,7 +143,7 @@ const MiniWave = ({ bins }: { bins?: MiniWaveBin[] }) => {
 
     return (
         <svg viewBox={`0 0 ${sampled.length || 1} 12`} preserveAspectRatio="none" className="w-full h-4">
-            
+
             <rect x="0" y="0" width={sampled.length || 1} height="12" fill="url(#mw-bg)" />
             {sampled.map((bin, idx) => {
                 const amp = binAmp(bin);
@@ -184,8 +182,6 @@ function Browser() {
     const [selectedFiles, setSelectedFiles] = useState<BrowserFile[]>([]);
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
     const [waveformCache, setWaveformCache] = useState<Record<string, MiniWaveBin[]>>({});
-    const [statusMessage, setStatusMessage] = useState<{ message: string; source?: string | null } | null>(null);
-    const statusTimeoutRef = useRef<number | null>(null);
     const pendingMetadataQueue = useRef<string[]>([]);
     const idleRequestId = useRef<number | null>(null);
 
@@ -260,15 +256,15 @@ function Browser() {
                         prev.map((f) =>
                             f.path === pathValue
                                 ? {
-                                      ...f,
-                                      title: metadata?.title ?? f.title,
-                                      artist: metadata?.artist ?? f.artist,
-                                      bpm: metadata?.bpm ?? f.bpm,
-                                      durationSeconds: metadata?.durationSeconds ?? f.durationSeconds,
-                                      hotCues: metadata?.hotCues ?? f.hotCues,
-                                      waveform: metadata?.waveform ?? f.waveform,
-                                      metadataLoaded: true,
-                                  }
+                                    ...f,
+                                    title: metadata?.title ?? f.title,
+                                    artist: metadata?.artist ?? f.artist,
+                                    bpm: metadata?.bpm ?? f.bpm,
+                                    durationSeconds: metadata?.durationSeconds ?? f.durationSeconds,
+                                    hotCues: metadata?.hotCues ?? f.hotCues,
+                                    waveform: metadata?.waveform ?? f.waveform,
+                                    metadataLoaded: true,
+                                }
                                 : f,
                         ),
                     );
@@ -305,44 +301,6 @@ function Browser() {
         };
     }, [selectedFiles]);
 
-    useEffect(() => {
-        const handleAppError = (event: Event) => {
-            const detail = (event as CustomEvent<AppErrorDetail>).detail;
-            if (!detail?.message) {
-                setStatusMessage(null);
-                if (statusTimeoutRef.current) {
-                    window.clearTimeout(statusTimeoutRef.current);
-                    statusTimeoutRef.current = null;
-                }
-                return;
-            }
-            setStatusMessage({
-                message: detail.message,
-                source: detail.source ?? null,
-            });
-            if (statusTimeoutRef.current) {
-                window.clearTimeout(statusTimeoutRef.current);
-            }
-            statusTimeoutRef.current = window.setTimeout(() => {
-                setStatusMessage(null);
-                statusTimeoutRef.current = null;
-            }, 5000);
-        };
-
-        if (typeof window !== "undefined") {
-            window.addEventListener(APP_ERROR_EVENT, handleAppError as EventListener);
-        }
-
-        return () => {
-            if (typeof window !== "undefined") {
-                window.removeEventListener(APP_ERROR_EVENT, handleAppError as EventListener);
-            }
-            if (statusTimeoutRef.current) {
-                window.clearTimeout(statusTimeoutRef.current);
-            }
-        };
-    }, []);
-
     const handleToggleNode = async (pathValue: string) => {
         setSelectedPath(pathValue);
         const existingNode = findNode(rootNode, pathValue);
@@ -355,9 +313,9 @@ function Browser() {
             setRootNode((prev) =>
                 prev
                     ? updateNode(prev, pathValue, (node) => ({
-                          ...node,
-                          isExpanded: false,
-                      }))
+                        ...node,
+                        isExpanded: false,
+                    }))
                     : prev,
             );
             return;
@@ -366,10 +324,10 @@ function Browser() {
         setRootNode((prev) =>
             prev
                 ? updateNode(prev, pathValue, (node) => ({
-                      ...node,
-                      isExpanded: true,
-                      isLoading: !node.hasLoadedChildren,
-                  }))
+                    ...node,
+                    isExpanded: true,
+                    isLoading: !node.hasLoadedChildren,
+                }))
                 : prev,
         );
 
@@ -379,12 +337,12 @@ function Browser() {
             setRootNode((prev) =>
                 prev
                     ? updateNode(prev, pathValue, (node) => ({
-                          ...node,
-                          isExpanded: true,
-                          isLoading: false,
-                          hasLoadedChildren: true,
-                          children,
-                      }))
+                        ...node,
+                        isExpanded: true,
+                        isLoading: false,
+                        hasLoadedChildren: true,
+                        children,
+                    }))
                     : prev,
             );
             const files =
@@ -401,9 +359,9 @@ function Browser() {
             setRootNode((prev) =>
                 prev
                     ? updateNode(prev, pathValue, (node) => ({
-                          ...node,
-                          isLoading: false,
-                      }))
+                        ...node,
+                        isLoading: false,
+                    }))
                     : prev,
             );
             const message = (err as Error).message || t("errors.readFolder");
@@ -430,9 +388,8 @@ function Browser() {
         }) => (
             <tr
                 onClick={() => onSelect(file.path)}
-                className={`border-b border-white/5 cursor-pointer ${
-                    selected ? "bg-white/10 text-white" : "hover:bg-white/5"
-                }`}
+                className={`border-b border-white/5 cursor-pointer ${selected ? "bg-white/10 text-white" : "hover:bg-white/5"
+                    }`}
                 aria-selected={selected}
             >
                 <td className="py-2 w-32">
@@ -468,65 +425,47 @@ function Browser() {
     );
 
     return (
-        <>
-            <div className="flex flex-1 min-h-0 gap-px overflow-hidden">
-                <div className="module-1 w-[320px] h-full overflow-y-scroll">
-                    {rootNode ? (
-                        renderNode(rootNode)
-                    ) : (
-                        <div className="p-3 text-sm text-gray-400">{t("browser.loadingTree")}</div>
-                    )}
-                </div>
-                <div className="module-1 flex-1 h-full text-sm overflow-auto">
-                    <table className="w-full text-left text-sm">
-                        <thead className="text-gray-400">
-                            <tr>
-                                <th className="py-1 px-3 w-32">{t("browser.wave")}</th>
-                                <th className="py-1 px-3">{t("browser.title")}</th>
-                                <th className="py-1 px-3">{t("browser.artist")}</th>
-                                <th className="py-1 px-3">{t("browser.bpm")}</th>
-                                <th className="py-1 px-3">{t("browser.time")}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {selectedFiles.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="py-2 px-3 text-gray-500 text-sm">
-                                        {t("browser.noFiles")}
-                                    </td>
-                                </tr>
-                            ) : (
-                                selectedFiles.map((file) => (
-                                    <TableRow
-                                        key={file.path}
-                                        file={file}
-                                        selected={selectedFilePath === file.path}
-                                        bins={waveformCache[file.path]}
-                                        onSelect={handleFileSelection}
-                                    />
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-            <div className="module-1 px-2">
-                {statusMessage ? (
-                    <div className="text-red-400 break-all">
-                        {statusMessage.source ? `[${statusMessage.source}] ` : ""}
-                        {statusMessage.message}
-                    </div>
-                ) : selectedPath ? (
-                    <div>
-                        <p className="text-gray-300 break-all">
-                            {t("browser.statusPrefix")} {selectedPath}
-                        </p>
-                    </div>
+        <div className="flex flex-1 gap-px overflow-hidden">
+            <div className="module-1 w-[320px] h-full overflow-y-scroll">
+                {rootNode ? (
+                    renderNode(rootNode)
                 ) : (
-                    <p className="text-gray-400">{t("browser.selectFolder")}</p>
+                    <div className="p-3 text-sm text-gray-400">{t("browser.loadingTree")}</div>
                 )}
             </div>
-        </>
+            <div className="module-1 flex-1 h-full text-sm overflow-auto">
+                <table className="w-full text-left text-sm">
+                    <thead className="text-gray-400">
+                        <tr>
+                            <th className="py-1 px-3 w-32">{t("browser.wave")}</th>
+                            <th className="py-1 px-3">{t("browser.title")}</th>
+                            <th className="py-1 px-3">{t("browser.artist")}</th>
+                            <th className="py-1 px-3">{t("browser.bpm")}</th>
+                            <th className="py-1 px-3">{t("browser.time")}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {selectedFiles.length === 0 ? (
+                            <tr>
+                                <td colSpan={5} className="py-2 px-3 text-gray-500 text-sm">
+                                    {t("browser.noFiles")}
+                                </td>
+                            </tr>
+                        ) : (
+                            selectedFiles.map((file) => (
+                                <TableRow
+                                    key={file.path}
+                                    file={file}
+                                    selected={selectedFilePath === file.path}
+                                    bins={waveformCache[file.path]}
+                                    onSelect={handleFileSelection}
+                                />
+                            ))
+                        )}
+                    </tbody>
+                </table>
+            </div>
+        </div>
     );
 }
 

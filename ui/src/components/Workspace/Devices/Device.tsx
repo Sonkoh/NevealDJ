@@ -7,6 +7,7 @@ class Channel {
 
 export default class Device {
     static ID: string
+    static LABEL: string
     static icon: JSX.Element
 
     public ID: string

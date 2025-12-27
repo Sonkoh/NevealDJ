@@ -2,6 +2,7 @@ import Device from "./Device";
 
 class ParLed extends Device {
     public static readonly ID = "PAR_LED" as const;
+    public static readonly LABEL = "Par Led" as const;
     public static readonly icon = (<svg className="size-4" version="1.0" xmlns="http://www.w3.org/2000/svg"
         width="400.000000pt" height="400.000000pt" viewBox="0 0 400.000000 400.000000"
         preserveAspectRatio="xMidYMid meet">
