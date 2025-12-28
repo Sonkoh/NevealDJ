@@ -2,16 +2,21 @@ import type { DragEvent } from "react";
 import Background from "./Hooks/Background";
 import Content from "./Hooks/Content";
 import Drag from "./Hooks/Drag";
-import { useZoomContext } from "../../contexts/ZoomContext";
-import { useDevicesScenes } from "../../contexts/DevicesScenesContext";
-import { useSelectedScene } from "../../contexts/SelectedSceneContext";
+import { useLightingContext } from "../../contexts/LightingContext";
 import { PALETTE } from "./constants";
 import * as Cursor from "./Hooks/Cursor";
 
 function Workspace() {
-    const { devices } = useDevicesScenes();
-    const { Controls, stageRef, zoom, pan } = useZoomContext();
-    const { selectedScene } = useSelectedScene();
+    const {
+        devices,
+        Controls,
+        stageRef,
+        zoom,
+        pan,
+        selectedScene,
+        setSelectedDeviceIds,
+        setActiveDeviceId,
+    } = useLightingContext();
 
     const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
         event.preventDefault();
@@ -24,7 +29,10 @@ function Workspace() {
         const scene = selectedScene && selectedScene !== "none" ? selectedScene : null;
         if (!device || !point || !scene) return;
         try {
-            await device.create(scene, point);
+            const created = await device.create(scene, point);
+            devices.forEach(dv => {
+                dv.selected = dv.id == created.device.id;
+            })
         } catch (err) {
             console.warn("[Workspace] failed to create palette device", err);
         }

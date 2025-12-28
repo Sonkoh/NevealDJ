@@ -1,0 +1,374 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useZoom } from '../components/Workspace/Hooks/Zoom';
+import usePaletteDeviceCreated from '../hooks/usePaletteDeviceCreated';
+import { PALETTE } from '../components/Workspace/constants';
+
+type DevicesScenesContextType = {
+  devices: any[];
+  setDevices: (d: any[] | ((prev: any[]) => any[])) => void;
+  addDevice: (d: any) => void;
+  selectedDeviceIds: string[];
+  setSelectedDeviceIds: (ids: string[]) => void;
+  activeDeviceId: string | null;
+  setActiveDeviceId: (id: string | null) => void;
+  scenes: Array<{ path: string; name: string; fileName: string }>;
+  setScenes: (s: Array<{ path: string; name: string; fileName: string }>) => void;
+  scenesDir: string | null;
+  setScenesDir: (d: string | null) => void;
+};
+
+type SelectedSceneContextType = {
+  selectedScene: string;
+  setSelectedScene: (value: string) => void;
+};
+
+type ZoomContextType = {
+  stageRef: React.RefObject<HTMLElement>;
+  Controls: React.FC;
+  zoom: number;
+  pan: { x: number; y: number };
+  setZoom: (v: number) => void;
+  setPan: (p: { x: number; y: number }) => void;
+  zoomAtPoint: (x: number, y: number, deltaY: number, ctrl: boolean) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  zoomReset: () => void;
+};
+
+type DmxContextType = {
+  dmxValues: Record<number, number>;
+  setDmxValue: (channel: number, value: number) => void;
+  refreshDmxUniverse: () => Promise<void>;
+};
+
+type LightingContextType = DevicesScenesContextType &
+  SelectedSceneContextType &
+  ZoomContextType & {
+    configScenePath: string | null;
+    setConfigScenePath: (value: string | null) => void;
+    configError: boolean;
+    setConfigError: (value: boolean) => void;
+  } & DmxContextType;
+
+const STORAGE_KEY = 'nevealdj:selectedScene';
+
+const clampByte = (value: number) => {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(255, Math.max(0, n));
+};
+
+const LightingContext = createContext<LightingContextType | null>(null);
+
+export const LightingProvider = ({ children }: { children: ReactNode }) => {
+  const stageRef = useRef<HTMLElement>(null);
+  const { Controls, zoom, pan, setZoom, setPan, zoomAtPoint, zoomIn, zoomOut, zoomReset } = useZoom(stageRef);
+
+  const [devices, _setDevices] = useState<any[]>([]);
+  const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
+  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
+  const [scenes, setScenes] = useState<Array<{ path: string; name: string; fileName: string }>>([]);
+  const [scenesDir, setScenesDir] = useState<string | null>(null);
+  const [configScenePath, setConfigScenePath] = useState<string | null>(null);
+  const [configError, setConfigError] = useState<boolean>(false);
+  const [dmxValues, setDmxValues] = useState<Record<number, number>>({});
+
+  const [selectedScene, setSelectedSceneState] = useState<string>(() => {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY);
+      return raw ?? 'none';
+    } catch (e) {
+      return 'none';
+    }
+  });
+
+  const setSelectedScene = (value: string) => {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, value);
+    } catch (e) {
+      // ignore sessionStorage errors
+    }
+    setSelectedSceneState(value);
+  };
+
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const raw = sessionStorage.getItem(STORAGE_KEY);
+        if (raw !== null && raw !== selectedScene) setSelectedSceneState(raw);
+      } catch (e) {
+        // ignore
+      }
+    };
+    const id = setInterval(sync, 1000);
+    return () => clearInterval(id);
+  }, [selectedScene]);
+
+  const refreshDmxUniverse = useCallback(async () => {
+    try {
+      const universe = await (window as any).nevealdj?.getDmxUniverse?.();
+      if (!Array.isArray(universe)) return;
+      setDmxValues(() => {
+        const next: Record<number, number> = {};
+        universe.forEach((raw: number, idx: number) => {
+          next[idx] = clampByte(raw);
+        });
+        return next;
+      });
+    } catch (err) {
+      console.warn("[LightingContext] failed to load DMX universe", err);
+    }
+  }, []);
+
+  const setDmxValue = useCallback((channel: number, raw: number) => {
+    const idx = Math.floor(Number(channel));
+    if (!Number.isFinite(idx) || idx < 0) return;
+    const value = clampByte(raw);
+    setDmxValues((prev) => {
+      if (prev[idx] === value) return prev;
+      return { ...prev, [idx]: value };
+    });
+    try {
+      (window as any).nevealdj?.setDmxValue?.(idx, value);
+    } catch (err) {
+      console.warn("[LightingContext] failed to persist DMX value", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshDmxUniverse();
+  }, [refreshDmxUniverse]);
+
+  const reviveDeviceIfNeeded = useCallback((item: any): any => {
+    if (!item) return item;
+    if (typeof item.render === 'function') return item;
+
+    const typeId = (item.device_type ?? item.deviceType ?? item.type ?? item.ID ?? item.kind) as string | undefined;
+    const normalized = typeof typeId === 'string' ? String(typeId).toUpperCase() : undefined;
+    const positionIndex =
+      typeof item.position === 'number' && Number.isFinite(item.position) ? item.position : item.positionIndex;
+
+    if (normalized) {
+      for (const C of PALETTE) {
+        try {
+          if ((C as any).ID === normalized || String((C as any).ID) === String(typeId)) {
+            const id = item.id ?? item.deviceId ?? item.uid ?? `${Date.now()}`;
+            const name = item.name ?? item.label ?? "";
+            const channels = item.channels ?? item.channelMap ?? [];
+            const position = (item && typeof item.position === 'object' && item.position !== null)
+              ? item.position
+              : { x: item.x ?? 50, y: item.y ?? 50 };
+            const instance: any = new (C as any)(id, name, channels, position);
+            if (typeof positionIndex === 'number' && Number.isFinite(positionIndex)) {
+              instance.positionIndex = positionIndex;
+            }
+            if (item.enabled !== undefined) instance.enabled = item.enabled;
+            if (item.assigned_channel !== undefined) instance.assigned_channel = item.assigned_channel;
+            if (item.assignedChannel !== undefined) instance.assigned_channel = item.assignedChannel;
+            if (item.device_type !== undefined) instance.device_type = item.device_type;
+            if (item.deviceType !== undefined) instance.device_type = item.deviceType;
+            if (item.channels !== undefined) instance.channels = item.channels;
+            if (position && typeof position === 'object') {
+              instance.position = { x: position.x ?? 0, y: position.y ?? 0 };
+            }
+            return instance;
+          }
+        } catch (e) {
+          // ignore ctor errors and continue
+        }
+      }
+    }
+
+    return item;
+  }, []);
+
+  const addDevice = (d: any) => {
+    const revived = reviveDeviceIfNeeded(d);
+    if (!revived) return;
+    const id = revived?.id ?? d?.id;
+    if (!id) {
+      _setDevices((prev) => [...prev, revived]);
+      return;
+    }
+    _setDevices((prev) => {
+      const idx = prev.findIndex((item) => String(item?.id) === String(id));
+      if (idx < 0) return [...prev, revived];
+      const next = [...prev];
+      const existing = prev[idx];
+      if (existing && typeof (existing as any).render === 'function') {
+        Object.assign(existing as any, revived);
+        next[idx] = existing;
+        return next;
+      }
+      const merged =
+        existing && typeof existing === 'object'
+          ? { ...(existing as any), ...(revived as any) }
+          : revived;
+      next[idx] = reviveDeviceIfNeeded(merged);
+      return next;
+    });
+  };
+
+  const setDevices = (listOrFn: any[] | ((prev: any[]) => any[])) => {
+    if (typeof listOrFn === 'function') {
+      _setDevices((prev) => {
+        try {
+          const result = (listOrFn as (p: any[]) => any[])(prev);
+          return Array.isArray(result) ? result.map((i) => reviveDeviceIfNeeded(i)) : prev;
+        } catch (e) {
+          return prev;
+        }
+      });
+    } else {
+      const revived = Array.isArray(listOrFn) ? listOrFn.map((i) => reviveDeviceIfNeeded(i)) : [];
+      _setDevices(revived);
+    }
+  };
+
+  usePaletteDeviceCreated(({ device }) => {
+    if (!device) return;
+    addDevice(device);
+  }, []);
+
+  useEffect(() => {
+    const handleDeviceUpdate = (event: Event) => {
+      const detail = (event as CustomEvent).detail || {};
+      const deviceId = detail.deviceId ?? detail.id;
+      if (!deviceId) return;
+      const nextType = detail.device_type ?? detail.deviceType;
+      const updates: Record<string, any> = {};
+      if (detail.name !== undefined) updates.name = detail.name;
+      if (detail.enabled !== undefined) updates.enabled = detail.enabled;
+      if (nextType !== undefined) updates.device_type = nextType;
+      if (detail.channels !== undefined) updates.channels = detail.channels;
+      if (detail.channel !== undefined) updates.assigned_channel = detail.channel;
+      if (detail.position && typeof detail.position === 'object') {
+        updates.position = detail.position;
+      } else if (detail.x !== undefined || detail.y !== undefined) {
+        updates.position = { x: detail.x, y: detail.y };
+      }
+      if (!Object.keys(updates).length) return;
+
+      setDevices((prev) =>
+        prev.map((d) => {
+          if (String(d.id) !== String(deviceId)) return d;
+          const next =
+            d && typeof (d as any).render === 'function'
+              ? Object.assign(d, updates)
+              : (() => {
+                  const proto = d && typeof d === 'object' ? Object.getPrototypeOf(d) : null;
+                  return proto ? Object.assign(Object.create(proto), d, updates) : { ...d, ...updates };
+                })();
+          if (updates.position) {
+            const current = (next as any).position;
+            const base =
+              current && typeof current === 'object'
+                ? { x: current.x ?? 0, y: current.y ?? 0 }
+                : { x: 0, y: 0 };
+            if (updates.position.x !== undefined) base.x = updates.position.x;
+            if (updates.position.y !== undefined) base.y = updates.position.y;
+            (next as any).position = base;
+          }
+          (next as any).deviceType = undefined;
+          return reviveDeviceIfNeeded(next);
+        }),
+      );
+    };
+    window.addEventListener('dmx-device-updated', handleDeviceUpdate as EventListener);
+    return () => window.removeEventListener('dmx-device-updated', handleDeviceUpdate as EventListener);
+  }, [reviveDeviceIfNeeded, setDevices]);
+
+  useEffect(() => {
+    const handleDeviceRemoved = (event: Event) => {
+      const detail = (event as CustomEvent).detail || {};
+      const deviceId = detail.deviceId ?? detail.id;
+      if (!deviceId) return;
+      setDevices((prev) => prev.filter((d) => String(d.id) !== String(deviceId)));
+      setSelectedDeviceIds((prev) => prev.filter((id) => String(id) !== String(deviceId)));
+      setActiveDeviceId((prev) => (prev && String(prev) === String(deviceId) ? null : prev));
+    };
+    window.addEventListener('dmx-device-removed', handleDeviceRemoved as EventListener);
+    return () => window.removeEventListener('dmx-device-removed', handleDeviceRemoved as EventListener);
+  }, [setActiveDeviceId, setDevices, setSelectedDeviceIds]);
+
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      try {
+        const c = (ev as CustomEvent).detail;
+        if (c && c.device) addDevice(c.device);
+      } catch (e) {
+        // ignore
+      }
+    };
+    window.addEventListener('nevealdj:device-added', handler as EventListener);
+    return () => window.removeEventListener('nevealdj:device-added', handler as EventListener);
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      devices,
+      setDevices,
+      addDevice,
+      selectedDeviceIds,
+      setSelectedDeviceIds,
+      activeDeviceId,
+      setActiveDeviceId,
+      scenes,
+      setScenes,
+      scenesDir,
+      setScenesDir,
+      configScenePath,
+      setConfigScenePath,
+      configError,
+      setConfigError,
+      selectedScene,
+      setSelectedScene,
+      stageRef,
+      Controls,
+      zoom,
+      pan,
+      setZoom,
+      setPan,
+      zoomAtPoint,
+      zoomIn,
+      zoomOut,
+      zoomReset,
+      dmxValues,
+      setDmxValue,
+      refreshDmxUniverse,
+    }),
+    [
+      devices,
+      selectedDeviceIds,
+      activeDeviceId,
+      scenes,
+      scenesDir,
+      configScenePath,
+      configError,
+      selectedScene,
+      stageRef,
+      Controls,
+      zoom,
+      pan,
+      setZoom,
+      setPan,
+      zoomAtPoint,
+      zoomIn,
+      zoomOut,
+      zoomReset,
+      dmxValues,
+      setDmxValue,
+      refreshDmxUniverse,
+    ],
+  );
+
+  return <LightingContext.Provider value={value}>{children}</LightingContext.Provider>;
+};
+
+export const useLightingContext = () => {
+  const ctx = useContext(LightingContext);
+  if (!ctx) throw new Error('useLightingContext must be used within LightingProvider');
+  return ctx;
+};
+
+export default LightingContext;

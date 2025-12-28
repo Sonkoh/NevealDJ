@@ -13,15 +13,16 @@ export const getTrussBounds = (item: StageItem, stage: DOMRect) => {
     const sin = Math.sin(rad);
     const extentX = Math.abs(halfW * cos) + Math.abs(halfH * sin);
     const extentY = Math.abs(halfW * sin) + Math.abs(halfH * cos);
-    const centerPxX = (item.x / 100) * stage.width;
-    const centerPxY = (item.y / 100) * stage.height;
+    const pos = (item as any).position ?? { x: 0, y: 0 };
+    const centerPxX = ((pos.x ?? 0) / 100) * stage.width;
+    const centerPxY = ((pos.y ?? 0) / 100) * stage.height;
     const left = ((centerPxX - extentX) / stage.width) * 100;
     const right = ((centerPxX + extentX) / stage.width) * 100;
     const top = ((centerPxY - extentY) / stage.height) * 100;
     const bottom = ((centerPxY + extentY) / stage.height) * 100;
     return {
-        centerX: clamp(item.x, -400, 400),
-        centerY: clamp(item.y, -400, 400),
+        centerX: clamp(pos.x ?? 0, -400, 400),
+        centerY: clamp(pos.y ?? 0, -400, 400),
         left,
         right,
         top,

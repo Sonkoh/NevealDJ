@@ -34,6 +34,7 @@ const {
     getActiveScene,
     createDeviceTemplate,
     addDeviceToScene,
+    deleteDeviceFromScene,
     setDeviceChannel,
     setDeviceMeta,
     setSceneTrusses,
@@ -451,6 +452,20 @@ module.exports = () => {
             return addDeviceToScene(input, data?.device_type);
         } catch (err) {
             console.warn("[lighting:add-device] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:delete-device", async (_event, data) => {
+        const deviceId = data?.deviceId;
+        const path = typeof data?.path === "string" && data?.path.trim() ? data?.path : undefined;
+        if (typeof deviceId !== "string" || !deviceId.trim()) {
+            throw new Error("deviceId is required");
+        }
+        try {
+            return deleteDeviceFromScene(path, deviceId);
+        } catch (err) {
+            console.warn("[lighting:delete-device] failed", err);
             throw err;
         }
     });

@@ -1,33 +1,44 @@
 import type { JSX } from "react"
+import { useLightingContext } from "../../../contexts/LightingContext";
 
-class Channel {
-    public key: number;
-    public value: number;
+interface Channel {
+    key: number;
+    value: number;
+    name: string
 }
 
 export default class Device {
     static ID: string
     static LABEL: string
+    static DESCRIPTION: string
     static icon: JSX.Element
 
     public ID: string
+    public LABEL: string
+    public DESCRIPTION: string
     public id: string
     public name: string
     public channels: Array<Channel>
     public position: { x: number; y: number }
-    public x: number
-    public y: number
+    public positionIndex?: number
     public enabled: boolean = true
+    public assigned_channel: number = 0
+    public device_type?: string
+    public selected: boolean = false
     public device: boolean = true
-
+    public draggable: boolean = true
+    
     constructor(id: string, name: string, channels: Array<Channel>, position: { x: number; y: number }) {
         this.ID = (this.constructor as any).ID;
+        this.LABEL = (this.constructor as any).LABEL;
+        this.DESCRIPTION = (this.constructor as any).DESCRIPTION;
         this.id = id;
         this.name = name;
         this.channels = channels;
-        this.position = position;
-        this.x = position?.x ?? 0;
-        this.y = position?.y ?? 0;
+        this.position = {
+            x: position?.x ?? 0,
+            y: position?.y ?? 0,
+        };
     }
 
     static create(scene: string, position: { x: number; y: number }): Promise<any> {
@@ -50,15 +61,14 @@ export default class Device {
                                     x: position.x,
                                     y: position.y,
                                 });
-                                node.x = position.x;
-                                node.y = position.y;
+                                node.position = { x: position.x, y: position.y };
                             } catch (err) {
                                 console.warn("[Device.create] Failed to persist device position", err);
                             }
                         }
-                        const device: any = new this(node.id, node.name, node.channels, position);
+                        const device: Device = new this(node.id, node.name, node.channels, position);
                         window.dispatchEvent(new CustomEvent('nevealdj:palette-device-created', { detail: { device, node } }));
-                        resolve({ device, node });
+                        resolve({ device: Device, node });
                         break;
                 }
             } catch (err) {
@@ -66,6 +76,38 @@ export default class Device {
                 return reject(err);
             }
         })
+    }
+
+    async delete(scene: string | null | undefined): Promise<void> {
+        try {
+            if (!scene || scene === "none") {
+                throw new Error("Not scene loaded");
+            }
+            const api = (window as any).nevealdj;
+            if (!api?.deleteLightingDevice) {
+                throw new Error("Lighting API unavailable");
+            }
+            await api.deleteLightingDevice({
+                path: scene ?? undefined,
+                deviceId: String(this.id),
+            });
+            window.dispatchEvent(
+                new CustomEvent("dmx-device-removed", {
+                    detail: { deviceId: String(this.id) },
+                }),
+            );
+        } catch (err) {
+            console.warn("[Device.delete] Failed to delete device", err);
+            throw err;
+        }
+    }
+
+    ch(channel: string) {
+
+        const key = this.channels.find((ch) => ch.name == channel)?.key;
+        if (key)
+            return this.dmxValues[key + this.assigned_channel] ?? 0;
+        return 0;
     }
 }
 
@@ -80,8 +122,7 @@ export default class Device {
 //         id: nextId(),
 //         kind: paletteItem.kind,
 //         label: paletteItem.label,
-//         x: location.x,
-//         y: location.y,
+//         position: { x: location.x, y: location.y },
 //         width: paletteItem.kind === "TRUSS" ? widthPercent : undefined,
 //         height: paletteItem.kind === "TRUSS" ? TRUSS_HEIGHT : undefined,
 //         rotation: paletteItem.kind === "TRUSS" ? DEFAULT_ROTATION : undefined,

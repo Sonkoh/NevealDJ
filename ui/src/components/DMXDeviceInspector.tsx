@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { useI18n } from "../i18n";
-import type { LightingDevice } from "../types/lighting";
 import DMXChannel from "./DMXChannel";
+import { useLightingContext } from "../contexts/LightingContext";
+import { notifyError } from "../utils/notifications";
+import type Device from "./Workspace/Devices/Device";
+import Fader from "./Fader";
 
 type Props = {
-  device: LightingDevice | null;
-  hasScene: boolean;
-  hasConfigError: boolean;
-  scenePath?: string | null;
+  device: Device | null;
 };
 
 const sanitizeChannelDigits = (raw: string) => raw.replace(/\D/g, "").slice(-3);
@@ -21,52 +21,83 @@ const formatChannel = (digits: string) => {
 const findDeviceById = (scene: any, id: string) =>
   Array.isArray(scene?.devices) ? scene.devices.find((d: any) => String(d.id) === id) : undefined;
 
-const getAssignedChannel = (dev: LightingDevice | null) => {
+const getAssignedChannel = (dev: Device | null) => {
   if (!dev) return "";
   const value =
     // @ts-ignore
-    dev.assigned_channel ?? null;
+    dev.assigned_channel ?? (dev as any).assignedChannel ?? null;
   if (value === null || value === undefined) return "";
   const num = Number(value);
   if (!Number.isFinite(num) || num < 0) return "";
   return String(Math.floor(num));
 };
 
-function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Props) {
-  if (!hasScene || hasConfigError || !device) {
+const DEVICE_TYPE_LABEL_KEYS: Record<string, string> = {
+  CUSTOM: "lighting.deviceType.custom",
+  PAR_LED: "lighting.deviceType.parLed",
+  WASH_MOVING_HEAD: "lighting.deviceType.washMovingHead",
+  BEAM_MOVING_HEAD: "lighting.deviceType.beamMovingHead",
+  SPOT_MOVING_HEAD: "lighting.deviceType.spotMovingHead",
+  STROBE: "lighting.deviceType.strobe",
+  FOG_MACHINE: "lighting.deviceType.fogMachine",
+  HAZER: "lighting.deviceType.hazer",
+  CO2: "lighting.deviceType.co2",
+  SPARKULAR: "lighting.deviceType.sparkular",
+  DMX_FAN: "lighting.deviceType.dmxFan",
+  PIXEL_BAR: "lighting.deviceType.pixelBar",
+  MATRIX_PANEL: "lighting.deviceType.matrixPanel",
+  LASER: "lighting.deviceType.laser",
+  DMX_NODE: "lighting.deviceType.dmxNode",
+  DIMMER_PACK: "lighting.deviceType.dimmerPack",
+  RELAY: "lighting.deviceType.relay",
+};
+
+const normalizeType = (raw: unknown) => {
+  const val = raw ?? "";
+  const str = String(val);
+  if (!str) return "CUSTOM";
+  const snake = str
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[\s-]+/g, "_")
+    .toUpperCase();
+  return snake || "CUSTOM";
+};
+
+const channelDescriptionKey = (name: unknown) => {
+  if (typeof name !== "string") return null;
+  const trimmed = name.trim();
+  if (!/^CH_[A-Z0-9_]+$/.test(trimmed)) return null;
+  return `lighting.channel.${trimmed.toLowerCase()}`;
+};
+
+function DMXDeviceInspector({ device }: Props) {
+  const { configScenePath, configError, setDevices, dmxValues, setDmxValue } = useLightingContext();
+  if (!configScenePath || configError || !device) {
     return null;
   }
 
   const { t } = useI18n();
-  const normalizeType = (raw: any) => {
-    const val = raw ?? "";
-    const str = String(val);
-    if (!str) return "CUSTOM";
-    const snake = str
-      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-      .replace(/[\s-]+/g, "_")
-      .toUpperCase();
-    return snake || "CUSTOM";
-  };
-
-  const [availableTypes, setAvailableTypes] = useState<
-    {
-      id: string;
-      description: string;
-      translation_key?: string;
-      translationKey?: string;
-      channels: { id: string; name: string; description: string }[];
-    }[]
-  >([]);
+  const deviceTypeId = normalizeType(
+    (device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM",
+  );
+  const deviceTypeLabelKey = DEVICE_TYPE_LABEL_KEYS[deviceTypeId] ?? DEVICE_TYPE_LABEL_KEYS.CUSTOM;
   const [channelDigits, setChannelDigits] = useState<string>(() =>
     sanitizeChannelDigits(getAssignedChannel(device)),
   );
   const [channelsState, setChannelsState] = useState<any[]>([]);
   const [name, setName] = useState<string>(device.name ?? "");
-  const [enabled, setEnabled] = useState<boolean>(Boolean(device.enabled ?? true));
-  const [deviceType, setDeviceType] = useState<string>(
-    normalizeType((device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM"),
-  );
+  const nameRequestRef = useRef(0);
+  const enabled = Boolean(device.enabled ?? true);
+
+  useEffect(() => {
+    setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
+  }, [
+    device?.id,
+    // @ts-ignore
+    device?.assigned_channel,
+    // @ts-ignore
+    device?.assignedChannel,
+  ]);
 
   const deviceChannels = useMemo(
     () => {
@@ -79,58 +110,23 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
   useEffect(() => {
     setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
     setName(device.name ?? "");
-    setEnabled(Boolean(device.enabled ?? true));
-    setDeviceType(
-      normalizeType((device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM"),
-    );
     setChannelsState(Array.isArray((device as any)?.channels) ? (device as any).channels : []);
   }, [device]);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const list =
-          ((await (window as any).nevealdj?.listLightingDeviceTypes?.()) as
-            | { id: string; description: string; channels: any[] }[]
-            | null
-            | undefined) ?? [];
-        if (Array.isArray(list) && list.length) {
-          setAvailableTypes(
-            list.map((t) => ({
-              ...t,
-              id: normalizeType(t.id),
-              translation_key: (t as any).translation_key || (t as any).translationKey || t.description,
-            })),
-          );
-        }
-      } catch (err) {
-        console.warn("Failed to load device types", err);
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    if (!availableTypes.length) return;
-    const current = normalizeType(
-      (device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM",
-    );
-    const hasCurrent = availableTypes.some((t) => t.id === current);
-    if (hasCurrent) {
-      setDeviceType(current);
-    } else {
-      setDeviceType(availableTypes[0].id);
-    }
-  }, [availableTypes, device]);
-
   const displayChannel = "d" + formatChannel(channelDigits);
 
-  const persistChannel = (digits: string) => {
+  const persistChannel = async (digits: string) => {
     const formatted = formatChannel(digits);
     const channelNumber = Number(formatted);
     if (!Number.isFinite(channelNumber)) return;
     try {
-      (window as any).nevealdj?.setLightingDeviceChannel?.({
-        path: scenePath ?? undefined,
+      const api = (window as any).nevealdj;
+      if (!api?.setLightingDeviceChannel) {
+        notifyError("Lighting API unavailable.", "lighting");
+        return;
+      }
+      await api.setLightingDeviceChannel({
+        path: configScenePath ?? undefined,
         deviceId: String(device.id),
         channel: channelNumber,
       });
@@ -141,43 +137,63 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
       );
     } catch (err) {
       console.warn("Inspector: failed to persist channel", err);
+      notifyError("No se pudo guardar el canal del dispositivo.", "lighting");
+      setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
     }
   };
 
-  const persistMeta = async (nextName?: string, nextEnabled?: boolean, nextType?: string) => {
+  const persistMeta = async (
+    nextName?: string,
+    nextEnabled?: boolean,
+    options?: {
+      requestId?: number;
+      requestRef?: MutableRefObject<number>;
+      errorMessage?: string;
+    },
+  ): Promise<boolean> => {
     const payload: any = {
-      path: scenePath ?? undefined,
+      path: configScenePath ?? undefined,
       deviceId: String(device.id),
     };
     if (nextName !== undefined) payload.name = nextName;
     if (nextEnabled !== undefined) payload.enabled = nextEnabled;
-    if (nextType !== undefined) payload.deviceType = nextType || null;
+    const requestId = options?.requestId;
+    const requestRef = options?.requestRef;
     try {
-      const scene = await (window as any).nevealdj?.setLightingDeviceMeta?.(payload);
+      const api = (window as any).nevealdj;
+      if (!api?.setLightingDeviceMeta) {
+        notifyError("Lighting API unavailable.", "lighting");
+        return false;
+      }
+      const scene = await api.setLightingDeviceMeta(payload);
+      if (requestRef && requestId !== requestRef.current) return false;
       let found = findDeviceById(scene, String(device.id));
       let channels = Array.isArray(found?.channels) ? found.channels : undefined;
-      if (!channels && scenePath) {
+      if (!channels && configScenePath) {
         try {
-          const refreshed = await (window as any).nevealdj?.readLightingScene?.(scenePath);
+          const refreshed = await (window as any).nevealdj?.readLightingScene?.(configScenePath);
+          if (requestRef && requestId !== requestRef.current) return false;
           found = findDeviceById(refreshed, String(device.id));
           channels = Array.isArray(found?.channels) ? found.channels : undefined;
         } catch (err) {
           console.warn("[Inspector] failed to refresh scene after meta update", err);
         }
       }
+      const detail: Record<string, any> = { deviceId: String(device.id) };
+      if (nextName !== undefined) detail.name = nextName;
+      if (nextEnabled !== undefined) detail.enabled = nextEnabled;
+      if (channels !== undefined) detail.channels = channels;
       window.dispatchEvent(
         new CustomEvent("dmx-device-updated", {
-          detail: {
-            deviceId: String(device.id),
-            name: nextName,
-            enabled: nextEnabled,
-            device_type: nextType,
-            channels,
-          },
+          detail,
         }),
       );
+      return true;
     } catch (err) {
+      if (requestRef && requestId !== requestRef.current) return false;
       console.warn("Inspector: failed to persist metadata", err);
+      notifyError(options?.errorMessage ?? "No se pudo guardar los cambios del dispositivo.", "lighting");
+      return false;
     }
   };
 
@@ -188,15 +204,15 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
         name: (ch as any).name ?? undefined,
       }));
       const scene = await (window as any).nevealdj?.setLightingDeviceMeta?.({
-        path: scenePath ?? undefined,
+        path: configScenePath ?? undefined,
         deviceId: String(device.id),
         channels: clean,
       });
       let found = findDeviceById(scene, String(device.id));
       let persisted = Array.isArray(found?.channels) ? found.channels : undefined;
-      if (!persisted && scenePath) {
+      if (!persisted && configScenePath) {
         try {
-          const refreshed = await (window as any).nevealdj?.readLightingScene?.(scenePath);
+          const refreshed = await (window as any).nevealdj?.readLightingScene?.(configScenePath);
           found = findDeviceById(refreshed, String(device.id));
           persisted = Array.isArray(found?.channels) ? found.channels : undefined;
         } catch (err) {
@@ -217,6 +233,31 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
     }
   };
 
+  const updateEnabled = (nextEnabled: boolean) => {
+    setDevices((prev) =>
+      prev.map((item: any) => {
+        if (String(item.id) !== String(device.id)) return item;
+        if (item && typeof item.render === "function") {
+          item.enabled = nextEnabled;
+          return item;
+        }
+        return { ...item, enabled: nextEnabled };
+      }),
+    );
+  };
+
+  const persistEnabled = async (nextEnabled: boolean) => {
+    const prevEnabled = Boolean(device.enabled ?? true);
+    if (nextEnabled === prevEnabled) return;
+    updateEnabled(nextEnabled);
+    const ok = await persistMeta(undefined, nextEnabled, {
+      errorMessage: "No se pudo guardar el estado del dispositivo.",
+    });
+    if (!ok) {
+      updateEnabled(prevEnabled);
+    }
+  };
+
   return (
     <main className="grid grid-rows-[28px_calc(100%-29px)] h-full overflow-hidden">
       <div className="module flex justify-between p-1">
@@ -224,6 +265,11 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
         <div className="flex gap-1">
           <button
             className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'
+            onClick={() => {
+              device
+                .delete?.(configScenePath ?? undefined)
+                .catch(() => notifyError("No se pudo eliminar el dispositivo.", "lighting"));
+            }}
           >
             <i className="pi pi-trash text-gray-500 text-[.6em]"></i>
           </button>
@@ -240,7 +286,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
             onChange={(e) => {
               const digits = sanitizeChannelDigits(e.target.value);
               setChannelDigits(digits);
-              persistChannel(digits);
+              void persistChannel(digits);
             }}
             onKeyDown={(e) => {
               const isDigit = /^[0-9]$/.test(e.key);
@@ -259,11 +305,22 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
                 type="text"
                 value={name}
                 onChange={(e) => {
-                  setName(e.target.value);
+                  const nextName = e.target.value;
+                  setName(nextName);
+                  const requestId = ++nameRequestRef.current;
+                  void persistMeta(nextName, undefined, {
+                    requestId,
+                    requestRef: nameRequestRef,
+                    errorMessage: "No se pudo guardar el nombre del dispositivo.",
+                  });
                 }}
-                onBlur={() => {
-                  if (name === (device.name ?? "")) return;
-                  persistMeta(name, undefined);
+                onKeyUp={(e) => {
+                  const nextName = e.currentTarget.value;
+                  window.dispatchEvent(
+                    new CustomEvent("dmx-device-updated", {
+                      detail: { deviceId: String(device.id), name: nextName },
+                    }),
+                  );
                 }}
                 className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
                 maxLength={48}
@@ -276,11 +333,7 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
                 type="checkbox"
                 checked={enabled}
                 onChange={(e) => {
-                  setEnabled(e.target.checked);
-                }}
-                onBlur={() => {
-                  if (enabled === Boolean(device.enabled ?? true)) return;
-                  persistMeta(undefined, enabled);
+                  void persistEnabled(e.target.checked);
                 }}
                 className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0 float-start"
               />
@@ -293,64 +346,27 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
             className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
           >
             <i className="pi pi-angle-left"></i>
-            <select
-              value={deviceType}
-              onChange={(e) => {
-                const nextType = normalizeType(e.target.value);
-                setDeviceType(nextType);
-                persistMeta(undefined, undefined, nextType);
-              }}
-              className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
-            >
-              {(availableTypes.length
-                ? availableTypes
-                : [{ id: "CUSTOM", description: "Custom fixture definition", channels: [] }]
-              ).map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.id.replace(/_/g, " ")} ({type.channels.length})
-                </option>
-              ))}
-            </select>
+            <span className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer">{(device.LABEL)}</span>
             <i className="pi pi-angle-right"></i>
           </label>
         </div>
         <div className="module-1 p-1">
-          <p className="text-gray-500 text-[.8em]">
-            {
-              (() => {
-                const list =
-                  availableTypes.length
-                    ? availableTypes
-                    : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
-                const found = list.find((x) => x.id === deviceType);
-                if (!found) return "";
-                const key = found.translation_key || (found as any).translationKey || found.description;
-                return t(key, found.description || key);
-              })()
-            }
-          </p>
+          <p className="text-gray-500 text-[.8em]">{t(deviceTypeLabelKey, deviceTypeLabelKey)}</p>
         </div>
         <div className="flex-1">
           <div className="module-1 p-1 h-full">
             {(() => {
-              const list =
-                availableTypes.length
-                  ? availableTypes
-                  : [{ id: "CUSTOM", description: "lighting.deviceType.custom", translation_key: "lighting.deviceType.custom", channels: [] }];
-              const foundType = list.find((x) => x.id === deviceType);
-              const typeChannels = foundType?.channels || [];
               const channels = channelsState.length
                 ? channelsState
-                : deviceChannels.length
-                  ? deviceChannels
-                  : typeChannels;
+                : deviceChannels;
               if (!channels.length) return null;
               return (
                 <div className="text-gray-400 text-xs space-y-1 flex flex-col">
                   {channels.map((ch, idx) => {
-                    const key = (ch as any).description;
-                    const desc = key ? t(key, key) : "";
-                    const label = ch.name;
+                    const descKey = channelDescriptionKey((ch as any).name);
+                    const descRaw = descKey ? t(descKey) : "";
+                    const desc = descKey && descRaw !== descKey ? descRaw : "";
+                    const label = typeof (ch as any).name === "string" ? (ch as any).name : "";
                     const channelKey = typeof (ch as any).key === "number" ? (ch as any).key : idx;
                     const displayNumber = (channelKey + 1).toString().padStart(3, "0").slice(-3);
                     return (
@@ -378,6 +394,9 @@ function DMXDeviceInspector({ device, hasScene, hasConfigError, scenePath }: Pro
                               className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
                               maxLength={48}
                             />
+                            <Fader value={dmxValues[channelKey + device.assigned_channel] ?? 0} height={200} ticks={25} min={0} max={255} onChange={(next) =>
+                              setDmxValue(channelKey + device.assigned_channel, next)
+                            } progressive={true} orientation="horizontal" />
                           </div>
                         </div>
                         <p className="text-gray-500 relative -top-2">{desc}</p>

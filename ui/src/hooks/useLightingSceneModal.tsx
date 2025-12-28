@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { notifyError, notifySuccess } from "../utils/notifications";
 
 type CreateOptions = {
   onCreated?: (path: string | null) => void;
@@ -26,10 +27,10 @@ const useLightingSceneModal = ({ onCreated, t }: CreateOptions) => {
       const path = result?.path ?? null;
       onCreated?.(path);
       close();
-      alert(path ? `${t("lighting.sceneSaved")}\n${path}` : t("lighting.sceneCreated"));
+      notifySuccess(path ? `${t("lighting.sceneSaved")}\n${path}` : t("lighting.sceneCreated"));
     } catch (error) {
       console.error("No se pudo crear el escenario", error);
-      alert(t("lighting.sceneError"));
+      notifyError(t("lighting.sceneError"));
     } finally {
       setCreating(false);
     }

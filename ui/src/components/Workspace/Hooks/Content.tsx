@@ -1,6 +1,8 @@
 import type Device from "../Devices/Device";
+import { useLightingContext } from "../../../contexts/LightingContext";
 
 function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan: { x: number; y: number } }) {
+    const { selectedDeviceIds, dmxValues } = useLightingContext();
     if (devices.length === 0)
         return (
             <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
@@ -17,7 +19,14 @@ function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan:
 
     return (
         <div style={style}>
-            {devices.map((device: Device) => device.render(false, () => {}))}
+            {devices.map((device: Device) => {
+                const isSelected = selectedDeviceIds.includes(String(device.id));
+                device.selected = isSelected;
+                if (device.enabled)
+                    return device.render(dmxValues);
+                else
+                    return <></>
+            })}
         </div>
     );
 }

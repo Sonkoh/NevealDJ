@@ -3,6 +3,7 @@ import Device from "./Device";
 class ParLed extends Device {
     public static readonly ID = "PAR_LED" as const;
     public static readonly LABEL = "Par Led" as const;
+    public static readonly DESCRIPTION = "lighting.deviceType.parLed" as const;
     public static readonly icon = (<svg className="size-4" version="1.0" xmlns="http://www.w3.org/2000/svg"
         width="400.000000pt" height="400.000000pt" viewBox="0 0 400.000000 400.000000"
         preserveAspectRatio="xMidYMid meet">
@@ -55,18 +56,24 @@ class ParLed extends Device {
 117 81 -2 105 -7 151 -30z"/>
         </g>
     </svg>)
+    render(dmxValues: Record<number, number>) {
+        const ch = (name: string) =>
+            dmxValues[
+            (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel
+            ] ?? 0;
 
-    render(selected: boolean = false, onPointerDown: any) {
+        const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map(ch => String(ch));
+
         return <div
             key={this.id}
-            className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+            data-device-id={this.id}
+            className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
                 }`}
             style={{
-                left: `${this.x}%`,
-                top: `${this.y}%`,
+                left: `${this.position.x}%`,
+                top: `${this.position.y}%`,
                 transform: "translate(-50%, -50%)",
             }}
-            onPointerDown={(event) => onPointerDown(event, this)}
         >
             <div className="relative flex flex-col items-center gap-1 select-none">
                 {/* <div
@@ -81,15 +88,18 @@ class ParLed extends Device {
                             top: "32%",
                         }}
                     /> */}
-                <div
-                    className="relative size-16 rounded-full border border-gray-800 flex items-center justify-center shadow-lg bg-gray-800"
-                    style={{
-                        backgroundImage: "url('./icons/par_led.svg')",
-                        backgroundSize: "cover"
-                    }}
-                >
+                <div className="bg-gray-800 rounded-full">
+                    <div
+                        className="relative size-16 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
+                        style={{
+                            backgroundImage: "url('./icons/par_led.svg')",
+                            backgroundSize: "cover",
+                            backgroundColor: `rgba(${r},${g},${b},${a})`
+                        }}
+                    >
+                    </div>
                 </div>
-                <div className={`${selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}>
+                <div className={`${this.selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}>
                     <span>{this.name}</span>
                 </div>
             </div>

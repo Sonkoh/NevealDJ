@@ -1,32 +1,33 @@
-import { useEffect, useState, useMemo, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import Workspace from './components/Workspace/core';
 import DMXDevicesList from './components/DMXDevicesList';
 import DMXDeviceInspector from './components/DMXDeviceInspector';
 import { useI18n } from './i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
-import { useSelectedScene } from './contexts/SelectedSceneContext';
-import { useDevicesScenes } from './contexts/DevicesScenesContext';
-import type { LightingDevice } from './types/lighting';
-import type { TreeApi } from 'react-arborist';
+import { useLightingContext } from './contexts/LightingContext';
 import DMXView from './components/DMXView';
 import PaletteBar from './components/Workspace/PaletteBar';
 
 function LightingMode() {
   const { t } = useI18n();
-  const connectingText = useMemo(() => t('lighting.connecting'), [t]);
-  const readyText = useMemo(() => t('lighting.ready'), [t]);
-  const notConnectedText = useMemo(() => t('lighting.notConnected'), [t]);
-  const [status, setStatus] = useState<string>(connectingText);
-  const [lastScenePath, setLastScenePath] = useState<string | null>(null);
-  const [configScenePath, setConfigScenePath] = useState<string | null>(null);
-  const [configError, setConfigError] = useState<boolean>(false);
-  const { scenes, setScenes, scenesDir, setScenesDir } = useDevicesScenes();
-  const { selectedScene, setSelectedScene } = useSelectedScene();
+  const {
+    scenes,
+    setScenes,
+    scenesDir,
+    setScenesDir,
+    selectedScene,
+    setSelectedScene,
+    devices,
+    selectedDeviceIds,
+    setSelectedDeviceIds,
+    activeDeviceId,
+    setActiveDeviceId,
+    configScenePath,
+    setConfigScenePath,
+    configError,
+    setConfigError,
+  } = useLightingContext();
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
-  const [focusDeviceId, setFocusDeviceId] = useState<string | number | null>(null);
-  const [activeDevice, setActiveDevice] = useState<LightingDevice | null>(null);
-  const tree = useRef<TreeApi<LightingDevice> | null>(null);
-
   const {
     sceneName,
     setSceneName,
@@ -39,7 +40,7 @@ function LightingMode() {
     t,
     onCreated: (path) => {
       if (path) {
-        setLastScenePath(path);
+        setConfigError(false);
         setConfigScenePath(path);
         setSelectedScene(path);
         loadScenes();
@@ -74,32 +75,14 @@ function LightingMode() {
     let mounted = true;
     (async () => {
       try {
-        const response = await (window as any).nevealdj?.lightingPing?.();
-        if (!mounted) return;
-        setStatus(response || readyText);
-      } catch (error) {
-        console.error("lighting ping failed", error);
-        if (!mounted) return;
-        setStatus(notConnectedText);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [readyText, notConnectedText]);
-
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
         const cfg = await (window as any).nevealdj?.getConfig?.();
         if (!mounted) return;
         const storedPath = typeof cfg?.lighting?.path === "string" && cfg.lighting.path.trim()
           ? cfg.lighting.path
           : null;
         setConfigScenePath(storedPath);
-        setLastScenePath(storedPath);
         setSelectedScene(storedPath || "none");
+        setConfigError(false);
         if (storedPath) {
           (window as any).nevealdj?.setActiveLightingScene?.(storedPath)?.catch?.((err: any) =>
             console.warn("lighting set active failed", err),
@@ -121,43 +104,11 @@ function LightingMode() {
     loadScenes();
   }, []);
 
-  useEffect(() => {
-    if (!focusDeviceId || !tree.current) return;
-    const id = String(focusDeviceId);
-    const raf = requestAnimationFrame(() => {
-      tree.current?.select(id);
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [focusDeviceId, devicesRefresh]);
 
-  useEffect(() => {
-    const handleDeviceUpdate = (event: CustomEvent) => {
-      const detail = event.detail || {};
-      const deviceId = detail.deviceId ?? detail.id;
-      if (!deviceId || !activeDevice || String(activeDevice.id) !== String(deviceId)) return;
-      setActiveDevice((prev) => {
-        if (!prev) return prev;
-        const nextType = detail.device_type ?? detail.deviceType;
-        return {
-          ...prev,
-          name: detail.name !== undefined ? detail.name : prev.name,
-          enabled: detail.enabled !== undefined ? detail.enabled : prev.enabled,
-          device_type: nextType !== undefined ? nextType : (prev as any).device_type,
-          deviceType: undefined,
-          channels: detail.channels !== undefined ? detail.channels : (prev as any).channels,
-          assigned_channel:
-            detail.channel !== undefined ? detail.channel : (prev as any).assigned_channel,
-          assignedChannel: undefined,
-        };
-      });
-    };
-    // @ts-ignore CustomEvent typing
-    window.addEventListener("dmx-device-updated", handleDeviceUpdate as EventListener);
-    return () => {
-      // @ts-ignore
-      window.removeEventListener("dmx-device-updated", handleDeviceUpdate as EventListener);
-    };
-  }, [activeDevice]);
+  const activeDevice =
+    activeDeviceId !== null
+      ? devices.find((device) => String(device.id) === activeDeviceId) ?? null
+      : null;
 
   return (
     <main className="grid grid-cols-[300px_1fr_300px] h-full">
@@ -175,36 +126,18 @@ function LightingMode() {
             <div className="module flex justify-between p-1">
               <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
             </div>
-            <div className="module h-full">
+            <div className="module-1 h-full">
               <DMXDevicesList
                 refreshToken={devicesRefresh}
-                focusDeviceId={focusDeviceId}
-                // treeRef={tree}
-                onSelectDevice={(device) => {
-                  setActiveDevice(device);
-                  setFocusDeviceId(device?.id ?? null);
-                }}
               />
             </div>
           </main>
-          <main className="overflow-scroll grid h-full">
-            {activeDevice && Boolean(configScenePath) && !configError ? (
-              <div className="h-full overflow-hidden">
-                <DMXDeviceInspector
-                  device={activeDevice}
-                  hasScene={Boolean(configScenePath)}
-                  hasConfigError={configError}
-                  scenePath={configScenePath}
-                />
+          <main className="overflow-scroll grid h-full module-1">
+            {Boolean(configScenePath) && !configError && activeDevice ? (
+              <div className="h-full overflow-hidden space-y-2">
+                <DMXDeviceInspector device={activeDevice} />
               </div>
-            ) : (
-              <main className="h-full overflow-hidden">
-                <div className="module flex justify-between p-1">
-                  <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
-                </div>
-                <div className="module-1 h-full"></div>
-              </main>
-            )}
+            ) : null}
           </main>
         </main>
       </main>
@@ -277,14 +210,14 @@ function LightingMode() {
                     setSelectedScene(value);
                     if (value === "none") {
                       setConfigScenePath(null);
-                      setLastScenePath(null);
+                      setConfigError(false);
                       (window as any).nevealdj?.setConfig?.({ lighting: { path: null } }).catch?.((err: any) => {
                         console.warn("lighting config update failed", err);
                       });
                       return;
                     }
                     setConfigScenePath(value);
-                    setLastScenePath(value);
+                    setConfigError(false);
                     (window as any).nevealdj?.setActiveLightingScene?.(value)?.catch?.((err: any) =>
                       console.warn("lighting set active failed", err),
                     );
@@ -316,12 +249,19 @@ function LightingMode() {
               {configScenePath && !configError ? (
                 <Workspace
                   onCreateDevice={(node: any) => {
-                    setFocusDeviceId(node?.id ?? null);
-                    setActiveDevice(node ?? null);
                     setDevicesRefresh((n) => n + 1);
+                    if (node?.id) {
+                      const id = String(node.id);
+                      setSelectedDeviceIds([id]);
+                      setActiveDeviceId(id);
+                    }
                   }}
                   onFocusDevice={(deviceId) => {
-                    setFocusDeviceId(deviceId);
+                    if (deviceId) {
+                      const id = String(deviceId);
+                      setSelectedDeviceIds([id]);
+                      setActiveDeviceId(id);
+                    }
                   }}
                 />
               ) : (

@@ -1,15 +1,13 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
-import { useEffect, useRef, useState } from "react";
-import { useDevicesScenes } from '../contexts/DevicesScenesContext';
-import { useSelectedScene } from "../contexts/SelectedSceneContext";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLightingContext } from "../contexts/LightingContext";
 import type { RefObject } from "react";
-import { type LightingDevice } from "../types/lighting";
+import { notifyError } from "../utils/notifications";
+import type Device from "./Workspace/Devices/Device";
 
 type Props = {
     refreshToken?: number;
-    focusDeviceId?: string | number | null;
-    onSelectDevice?: (device: LightingDevice | null) => void;
-    treeRef?: RefObject<TreeApi<LightingDevice>>;
+    treeRef?: RefObject<TreeApi<Device>>;
 };
 
 const normalizeTypeId = (val: any): string | undefined => {
@@ -22,23 +20,36 @@ const normalizeTypeId = (val: any): string | undefined => {
         .toUpperCase();
 };
 
-const normalizeDevices = (input: any[], parentId = "device"): LightingDevice[] => {
+const normalizeDevices = (input: any[], parentId = "device"): Device[] => {
     if (!Array.isArray(input)) return [];
     return input.map((item, index) => {
+        const raw = item ?? {};
         const id = String(item?.id ?? `${parentId}-${index}`);
         const name =
             typeof item?.name === "string" && item.name.trim()
                 ? item.name.trim()
                 : `Device ${index + 1}`;
-        const device_type = normalizeTypeId(item?.device_type ?? item?.deviceType ?? item?.type);
+        const device_type = normalizeTypeId(raw?.device_type ?? raw?.deviceType ?? raw?.type);
+        const position =
+            raw && typeof raw.position === "object" && raw.position !== null
+                ? raw.position
+                : { x: raw?.x ?? 50, y: raw?.y ?? 50 };
+        const positionIndex =
+            typeof raw?.position === "number" && Number.isFinite(raw.position) ? raw.position : raw?.positionIndex;
+        const { x: _x, y: _y, position: _position, ...rest } = raw;
         return {
-            ...item,
+            ...rest,
             id,
             name,
             device_type,
             deviceType: undefined,
             type: undefined,
             children: null,
+            channels: Array.isArray(item?.channels) ? item.channels : [],
+            assigned_channel:
+                item?.assigned_channel !== undefined ? item.assigned_channel : item?.assignedChannel ?? null,
+            position,
+            positionIndex,
         };
     });
 };
@@ -67,7 +78,7 @@ type NodeExtras = {
     channelDigits: string;
 };
 
-function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any> & NodeExtras) {
+function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<Device> & NodeExtras) {
     const isSelected = node.isSelected;
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -79,10 +90,9 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
     }, [channelDigits]);
 
     const displayChannel = (channelDigits || "").padStart(3, "0");
-
     return (
         <div
-            style={{ ...style, backgroundColor: isSelected ? "var(--color-gray-900)" : undefined }}
+            style={{ ...style, backgroundColor: isSelected ? "var(--color-gray-900)" : undefined, color: node.data.enabled || node.data.id == "root" ? undefined : "var(--color-gray-500)" }}
             ref={dragHandle}
             data-selected={isSelected ? "true" : undefined}
             tabIndex={node.data.id === "root" ? -1 : 0}
@@ -115,13 +125,18 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<any>
 }
 
 
-// devices and selectedIds are managed inside the component (hooks must not run at module scope)
+// devices and selectedDeviceIds are managed inside the component (hooks must not run at module scope)
 
-function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeRef }: Props) {
-    const internalTreeRef = treeRef ?? useRef<TreeApi<LightingDevice>>(null);
-    const { devices, setDevices } = useDevicesScenes();
-    const { selectedScene } = useSelectedScene();
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
+    const internalTreeRef = treeRef ?? useRef<TreeApi<Device>>(null);
+    const {
+        devices,
+        setDevices,
+        selectedScene,
+        selectedDeviceIds,
+        setSelectedDeviceIds,
+        setActiveDeviceId,
+    } = useLightingContext();
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerHeight, setContainerHeight] = useState<number>(300);
     const [sceneTitle, setSceneTitle] = useState<string>("Scene");
@@ -130,6 +145,23 @@ function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeR
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
     const [channelInput, setChannelInput] = useState<string>("");
     const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
+
+    useEffect(() => {
+        const tree = internalTreeRef.current;
+        if (!tree) return;
+        const ids = selectedDeviceIds
+            .map((id) => String(id))
+            .filter((id) => id && id !== "root");
+        const current = Array.from(tree.selectedIds ?? []);
+        const isSame =
+            ids.length === current.length && ids.every((id) => tree.selectedIds.has(id));
+        if (isSame) return;
+        if (!ids.length) {
+            tree.deselectAll();
+            return;
+        }
+        tree.setSelection({ ids, anchor: ids[0], mostRecent: ids[0] });
+    }, [devices, selectedDeviceIds]);
 
     useEffect(() => {
         if (!activeScene) return;
@@ -177,15 +209,6 @@ function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeR
             window.removeEventListener("resize", updateHeight);
         };
     }, [activeScene]);
-
-    useEffect(() => {
-        if (!focusDeviceId || !internalTreeRef.current || !devices.length) return;
-        const id = String(focusDeviceId);
-        const raf = requestAnimationFrame(() => {
-            internalTreeRef.current?.select(id);
-        });
-        return () => cancelAnimationFrame(raf);
-    }, [focusDeviceId, devices, internalTreeRef]);
 
     // palette-created is handled by DevicesScenesProvider; selection handled here via Tree onSelect
 
@@ -240,33 +263,13 @@ function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeR
         const handleExternalUpdate = (event: CustomEvent) => {
             const deviceId = String(event?.detail?.deviceId ?? "");
             if (!deviceId) return;
-            const { channel, name, enabled, device_type, deviceType, channels } = event.detail || {};
-            console.log("[DevicesList] dmx-device-updated", { deviceId, channel, name, enabled, device_type, deviceType, channels });
-            const nextType = device_type ?? deviceType;
-
-            if (channel !== undefined) {
-                const digits = sanitizeChannelDigits(String(channel ?? ""));
-                const formatted = formatChannel(digits);
-                setChannelsById((prev) => ({ ...prev, [deviceId]: formatted }));
-                if (selectedIds.includes(deviceId)) {
-                    setChannelInput(digits);
-                }
-            }
-
-            if (name !== undefined || enabled !== undefined || nextType !== undefined || channels !== undefined) {
-                setDevices((prev) =>
-                    prev.map((d) =>
-                        String(d.id) === deviceId
-                            ? {
-                                  ...d,
-                                  name: name !== undefined ? name : d.name,
-                                  enabled: enabled !== undefined ? enabled : d.enabled,
-                                  device_type: nextType !== undefined ? nextType : (d as any).device_type,
-                                  channels: channels !== undefined ? channels : d.channels,
-                            }
-                            : d,
-                    ),
-                );
+            const { channel } = event.detail || {};
+            if (channel === undefined) return;
+            const digits = sanitizeChannelDigits(String(channel ?? ""));
+            const formatted = formatChannel(digits);
+            setChannelsById((prev) => ({ ...prev, [deviceId]: formatted }));
+            if (selectedDeviceIds.includes(deviceId)) {
+                setChannelInput(digits);
             }
         };
         // @ts-ignore CustomEvent typing
@@ -275,52 +278,81 @@ function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeR
             // @ts-ignore
             window.removeEventListener("dmx-device-updated", handleExternalUpdate as EventListener);
         };
-    }, [selectedIds]);
+    }, [selectedDeviceIds]);
 
-    const updateSelectedChannels = (digits: string, ids: string[] = selectedIds) => {
-        if (!activeScene) return;
-        if (!ids.length) return;
-        const formatted = formatChannel(digits);
-        setChannelsById((prev) => {
-            const next = { ...prev };
-            let changed = false;
-            for (const id of ids) {
-                if (id === "root") continue;
-                if (next[id] !== formatted) {
-                    next[id] = formatted;
-                    changed = true;
+    const updateSelectedChannels = useCallback(
+        async (digits: string, ids: string[] = selectedDeviceIds) => {
+            if (!activeScene) return;
+            if (!ids.length) return;
+            const formatted = formatChannel(digits);
+            setChannelsById((prev) => {
+                const next = { ...prev };
+                let changed = false;
+                for (const id of ids) {
+                    if (id === "root") continue;
+                    if (next[id] !== formatted) {
+                        next[id] = formatted;
+                        changed = true;
+                    }
                 }
+                return changed ? next : prev;
+            });
+            const channelNumber = Number(formatted);
+            if (!Number.isFinite(channelNumber)) return;
+            const payloads = ids
+                .filter((id) => id && id !== "root")
+                .map((id) => ({
+                    path: activeScene,
+                    deviceId: id,
+                    channel: channelNumber,
+                }));
+            if (!payloads.length) return;
+            const api = (window as any).nevealdj;
+            if (!api?.setLightingDeviceChannel) {
+                notifyError("Lighting API unavailable.", "lighting");
+                return;
             }
-            return changed ? next : prev;
-        });
-        const channelNumber = Number(formatted);
-        if (!Number.isFinite(channelNumber)) return;
-        const payloads = ids
-            .filter((id) => id && id !== "root")
-            .map((id) => ({
-                path: activeScene,
-                deviceId: id,
-                channel: channelNumber,
-            }));
-        if (payloads.length) {
-            payloads.forEach((p) => {
-                try {
-                    (window as any).nevealdj?.setLightingDeviceChannel?.(p);
+            const results = await Promise.allSettled(
+                payloads.map((p) => api.setLightingDeviceChannel(p)),
+            );
+            const failedIds: string[] = [];
+            results.forEach((result, index) => {
+                const payload = payloads[index];
+                if (!payload) return;
+                if (result.status === "fulfilled") {
                     window.dispatchEvent(
                         new CustomEvent("dmx-device-updated", {
-                            detail: { deviceId: p.deviceId, channel: p.channel },
+                            detail: { deviceId: payload.deviceId, channel: payload.channel },
                         }),
                     );
-                } catch (err) {
-                    console.warn("Failed to persist channel", err);
+                } else {
+                    failedIds.push(payload.deviceId);
+                    console.warn("Failed to persist channel", result.reason);
                 }
             });
-        }
-    };
+            if (failedIds.length) {
+                notifyError("No se pudo guardar el canal en algunos dispositivos.", "lighting");
+                setChannelsById((prev) => {
+                    const next = { ...prev };
+                    failedIds.forEach((id) => {
+                        const device = devices.find((d) => String(d.id) === id);
+                        const fallback = device
+                            ? formatChannel(initialChannelDigits(getAssignedChannel(device)))
+                            : prev[id];
+                        if (fallback !== undefined) {
+                            next[id] = fallback;
+                        }
+                    });
+                    return next;
+                });
+            }
+        },
+        [activeScene, devices, selectedDeviceIds],
+    );
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
-            if (!selectedIds.length) return;
+            if (!selectedDeviceIds.length) return;
             const target = event.target as HTMLElement | null;
             if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
                 return;
@@ -339,11 +371,11 @@ function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeR
             }
             event.preventDefault();
             setChannelInput(nextRaw);
-            updateSelectedChannels(nextRaw);
+            void updateSelectedChannels(nextRaw);
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [activeScene, channelInput, selectedIds]);
+    }, [activeScene, channelInput, selectedDeviceIds, updateSelectedChannels]);
 
     if (!activeScene) {
         return null;
@@ -361,13 +393,20 @@ function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeR
         {
             name: sceneTitle,
             id: "root",
-            children: [...devices].sort((a, b) => a.position - b.position),
+            children: [...devices].sort((a, b) => {
+                const aIndex = Number.isFinite(a.positionIndex) ? a.positionIndex : Number.POSITIVE_INFINITY;
+                const bIndex = Number.isFinite(b.positionIndex) ? b.positionIndex : Number.POSITIVE_INFINITY;
+                if (aIndex === bIndex) {
+                    return String(a.name ?? "").localeCompare(String(b.name ?? ""));
+                }
+                return aIndex - bIndex;
+            }),
             icon: "pi pi-sliders-v",
             open: true,
         },
     ];
 
-    const renderNode = (nodeProps: NodeRendererProps<any>) => {
+    const renderNode = (nodeProps: NodeRendererProps<Device>) => {
         const rawId = nodeProps?.node?.data?.id;
         const id = rawId == null ? "" : String(rawId);
         const channelDigits =
@@ -397,12 +436,10 @@ function DMXDevicesList({ refreshToken = 0, focusDeviceId, onSelectDevice, treeR
                     const ids = (nodes ?? [])
                         .map((n) => String(n?.data?.id ?? ""))
                         .filter((id) => id && id !== "root");
-                    setSelectedIds(ids);
+                    setSelectedDeviceIds(ids);
                     setChannelInput("");
-                    const first = nodes?.[0];
-                    if (onSelectDevice && first && first.data?.id !== "root") {
-                        onSelectDevice(first.data as LightingDevice);
-                    }
+                    const first = ids[0] ?? null;
+                    setActiveDeviceId(first);
                 }}
                 height={containerHeight || 0}
                 width="100%"

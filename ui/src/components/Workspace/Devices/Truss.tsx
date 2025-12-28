@@ -20,41 +20,24 @@ class Truss extends Device {
         <line x1="28" y1="4" x2="4" y2="28" />
     </svg>)
 
-    // constructor() {
-//         width: paletteItem.kind === "TRUSS" ? widthPercent : undefined,
-//         height: paletteItem.kind === "TRUSS" ? TRUSS_HEIGHT : undefined,
-//         rotation: paletteItem.kind === "TRUSS" ? DEFAULT_ROTATION : undefined,
-    // }
-
-    render() {
-            return (
+    render(onPointerDown?: (event: any, device: Truss) => void) {
+        return (
             <div
-                key={item.id}
-                className="absolute"
-                data-truss-id={item.id}
-                ref={(el) => {
-                    itemRefs.current[item.id] = el;
-                }}
+                key={this.id}
+                data-device-id={this.id}
+                className="absolute cursor-grab active:cursor-grabbing"
                 style={{
-                    left: `${item.x}%`,
-                    top: `${item.y}%`,
-                    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-                    width: `${item.width ?? 72}%`,
-                    height: item.height ?? TRUSS_HEIGHT,
+                    left: `${this.position?.x ?? 0}%`,
+                    top: `${this.position?.y ?? 0}%`,
+                    transform: "translate(-50%, -50%)",
+                    width: "40%",
+                    height: 24,
                 }}
-                onPointerDown={handleTrussPointerDown}
-                onPointerUp={handleTrussPointerUp}
+                onPointerDown={(event) => onPointerDown?.(event, this)}
             >
-                <div className="relative h-full w-full rounded shadow-[0_8px_18px_rgba(0,0,0,0.55)] overflow-hidden border-[#58647b] border-solid" style={{ borderWidth: "5px 0" }}>
+                <div className="relative h-full w-full rounded shadow-[0_6px_16px_rgba(0,0,0,0.45)] overflow-hidden border border-slate-600/60 bg-slate-900/60">
                     <div
-                        className="absolute inset-0"
-                        style={{
-                            background:
-                                "linear-gradient(180deg, rgba(15,23,42,0.7) 0%, rgba(10,17,28,0.85) 100%)",
-                        }}
-                    />
-                    <div
-                        className="absolute inset-0 opacity-90"
+                        className="absolute inset-0 opacity-80"
                         style={{
                             backgroundImage: "url('./truss-in.png')",
                             backgroundRepeat: "repeat-x",
@@ -62,32 +45,9 @@ class Truss extends Device {
                             backgroundSize: "auto 100%",
                         }}
                     />
-                    <div className="absolute inset-0 flex items-center justify-between px-3 text-[10px] uppercase tracking-widest text-gray-100/90 pointer-events-none" />
-                    {selectedIds.includes(item.id) ?
-                        <>
-                            <div className="absolute inset-0 pointer-events-none">
-                                <div className="absolute inset-1 border border-amber-300/40 rounded" />
-                            </div>
-                            <button
-                                className="absolute top-1/2 -left-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
-                                style={{ pointerEvents: "auto" }}
-                                onPointerDown={(e) => {
-                                    e.stopPropagation();
-                                    startResize(item, e.clientX, e.clientY, "left");
-                                }}
-                                title="Arrastra para cambiar largo (lado izquierdo)"
-                            />
-                            <button
-                                className="absolute top-1/2 -right-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
-                                style={{ pointerEvents: "auto" }}
-                                onPointerDown={(e) => {
-                                    e.stopPropagation();
-                                    startResize(item, e.clientX, e.clientY, "right");
-                                }}
-                                title="Arrastra para cambiar largo (lado derecho)"
-                            />
-                        </>
-                        : null}
+                    {this.selected ? (
+                        <div className="absolute inset-0 border border-amber-300/50 rounded pointer-events-none" />
+                    ) : null}
                 </div>
             </div>
         );
@@ -121,8 +81,8 @@ class Truss extends Device {
     //                 itemRefs.current[item.id] = el;
     //             }}
     //             style={{
-    //                 left: `${item.x}%`,
-    //                 top: `${item.y}%`,
+    //                 left: `${item.position?.x ?? 0}%`,
+    //                 top: `${item.position?.y ?? 0}%`,
     //                 transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
     //                 width: `${item.width ?? 72}%`,
     //                 height: item.height ?? TRUSS_HEIGHT,

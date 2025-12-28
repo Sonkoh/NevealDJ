@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import Mixer from './components/Mixer.tsx';
 import SoundWave from './components/SoundWave.tsx';
-import Deck from './components/Deck.tsx';
+import Deck from './components/DJ/Deck.tsx';
 import Browser from './components/Browser.tsx';
 
 

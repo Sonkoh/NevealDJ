@@ -188,11 +188,56 @@ pub fn add_device_to_scene(path: Option<String>, device_type: Option<String>) ->
         .as_ref()
         .and_then(|s| parse_device_type(s.as_str()))
         .or(Some(crate::DeviceType::Custom));
+    if device.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
+        if let Some(dt) = device.device_type.as_ref() {
+            if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
+                device.channels = Some(defaults);
+            } else {
+                device.channels = Some(Vec::new());
+            }
+        }
+    }
     device.position = Some(parsed.devices.len() as u32);
     parsed.devices.push(device);
     parsed.next_device_index = next_index.saturating_add(1);
     let payload = serde_json::to_string_pretty(&parsed)?;
+    if let Some(parent) = resolved.parent() {
+        fs::create_dir_all(parent)?;
+    }
     fs::write(&resolved, payload)?;
+    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
+    let devices = normalize_devices(parsed.devices);
+    let created_at = if parsed.created_at.trim().is_empty() {
+        now_iso()
+    } else {
+        parsed.created_at.clone()
+    };
+    Ok(Scene {
+        name: parsed.name,
+        created_at,
+        devices,
+        cues: parsed.cues,
+        trusses: parsed.trusses,
+        path: resolved.to_string_lossy().to_string(),
+    })
+}
+
+pub fn delete_device_from_scene(path: Option<String>, device_id: String) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    let raw = fs::read_to_string(&resolved)
+        .with_context(|| format!("Reading scene {}", resolved.display()))?;
+    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
+    let before = parsed.devices.len();
+    parsed.devices.retain(|d| d.id != device_id);
+    if parsed.devices.len() == before {
+        anyhow::bail!("Device {} not found in scene", device_id);
+    }
+    let payload = serde_json::to_string_pretty(&parsed)?;
+    if let Some(parent) = resolved.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&resolved, payload)?;
+    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
     let devices = normalize_devices(parsed.devices);
     let created_at = if parsed.created_at.trim().is_empty() {
         now_iso()
@@ -230,7 +275,11 @@ pub fn set_device_channel(
         anyhow::bail!("Device {} not found in scene", device_id);
     }
     let payload = serde_json::to_string_pretty(&parsed)?;
+    if let Some(parent) = resolved.parent() {
+        fs::create_dir_all(parent)?;
+    }
     fs::write(&resolved, payload)?;
+    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
     let devices = normalize_devices(parsed.devices);
     let created_at = if parsed.created_at.trim().is_empty() {
         now_iso()
@@ -306,7 +355,11 @@ pub fn set_device_meta(
         anyhow::bail!("Device {} not found in scene", device_id);
     }
     let payload = serde_json::to_string_pretty(&parsed)?;
+    if let Some(parent) = resolved.parent() {
+        fs::create_dir_all(parent)?;
+    }
     fs::write(&resolved, payload)?;
+    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
     let devices = normalize_devices(parsed.devices);
     let created_at = if parsed.created_at.trim().is_empty() {
         now_iso()
@@ -333,7 +386,11 @@ pub fn set_trusses(
     let mut parsed: SceneFile = serde_json::from_str(&raw)?;
     parsed.trusses = trusses;
     let payload = serde_json::to_string_pretty(&parsed)?;
+    if let Some(parent) = resolved.parent() {
+        fs::create_dir_all(parent)?;
+    }
     fs::write(&resolved, payload)?;
+    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
     let devices = normalize_devices(parsed.devices);
     let created_at = if parsed.created_at.trim().is_empty() {
         now_iso()

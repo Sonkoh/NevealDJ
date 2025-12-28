@@ -96,6 +96,11 @@ pub fn add_device_to_scene(path: Option<String>, device_type: Option<String>) ->
 }
 
 #[napi]
+pub fn delete_device_from_scene(path: Option<String>, device_id: String) -> Result<Scene> {
+    scenes::delete_device_from_scene(path, device_id).map_err(to_napi)
+}
+
+#[napi]
 pub fn set_device_channel(
     path: Option<String>,
     device_id: String,

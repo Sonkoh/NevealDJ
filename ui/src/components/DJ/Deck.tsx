@@ -6,15 +6,15 @@ import {
     PointerEvent as ReactPointerEvent,
     useCallback,
 } from "react";
-import Icon from "./Icon";
-import Waveform from "./Waveform";
-import expandWindow from "../hooks/ExpandWindow";
-import { useI18n } from "../i18n";
+import Icon from "../Icon";
+import Waveform from "../Waveform";
+import expandWindow from "../../hooks/ExpandWindow";
+import { useI18n } from "../../i18n";
 import {
     DECK_TRACK_EVENT,
     type DeckTrackDetail,
     subscribeToDeckTrackChannel,
-} from "../utils/appEvents";
+} from "../../utils/appEvents";
 
 type DeckProps = {
     id: string | number;

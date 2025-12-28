@@ -33,6 +33,7 @@ pub struct SceneCue {
 pub struct LightingDevice {
     pub id: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<LightingDevice>>,
     pub enabled: Option<bool>,
     #[serde(rename = "type")]

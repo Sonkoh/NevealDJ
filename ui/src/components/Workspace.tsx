@@ -95,8 +95,6 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
     const pendingWidthApplyRef = useRef<boolean>(false);
 
     const setItemPosition = (item: Device, x: number, y: number) => {
-        item.x = x;
-        item.y = y;
         item.position = { x, y };
         return item;
     };
@@ -250,10 +248,21 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
                         (window as any).nevealdj?.setLightingDeviceMeta?.({
                             path: scenePath ?? undefined,
                             deviceId: String(dev.id),
-                            x: dev.x,
-                            y: dev.y,
+                            x: dev.position?.x ?? 0,
+                            y: dev.position?.y ?? 0,
                         });
-                        window.dispatchEvent(new CustomEvent("dmx-device-updated", { detail: { deviceId: String(dev.id), x: dev.x, y: dev.y } }));
+                        const position =
+                            dev.position && typeof dev.position === "object"
+                                ? { x: dev.position.x, y: dev.position.y }
+                                : { x: 0, y: 0 };
+                        window.dispatchEvent(
+                            new CustomEvent("dmx-device-updated", {
+                                detail: {
+                                    deviceId: String(dev.id),
+                                    position,
+                                },
+                            }),
+                        );
                     } catch (e) {
                         // ignore persistence errors for now
                     }
@@ -357,7 +366,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
             const newCenterPxY = anchorPxY + resizing.axisSin * halfPx * direction;
             const newCenterX = clamp((newCenterPxX / stage.width) * 100, MIN_POS, MAX_POS);
             const newCenterY = clamp((newCenterPxY / stage.height) * 100, MIN_POS, MAX_POS);
-            const updated = { width: widthPercent, x: newCenterX, y: newCenterY };
+            const updated = { width: widthPercent, position: { x: newCenterX, y: newCenterY } };
             updateItem(resizing.id, (i) => ({ ...i, ...updated }));
             const movingBounds = [getTrussBounds({ ...items.find((i) => i.id === resizing.id)!, ...updated }, stage)];
             const otherBounds = items
@@ -405,8 +414,8 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
     const getItemCenterPx = (item: Device) => {
         const stage = stageRef.current?.getBoundingClientRect();
         if (!stage) return null;
-        const x = (item.x / 100) * stage.width;
-        const y = (item.y / 100) * stage.height;
+        const x = ((item.position?.x ?? 0) / 100) * stage.width;
+        const y = ((item.position?.y ?? 0) / 100) * stage.height;
         return { x, y };
     };
 
@@ -544,7 +553,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
         const payload = items
             .filter((i) => set.has(i.id))
             .map((i) => {
-                const { id, ...rest } = i;
+                const { id, x: _x, y: _y, ...rest } = i as any;
                 return { ...rest };
             });
         if (payload.length) {
@@ -556,13 +565,16 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
     const cloneItems = (source: ClipboardItem[], anchor?: { x: number; y: number } | null) => {
         const offset = 4;
         return source.map((item, index) => {
-            const baseX = anchor?.x ?? item.x ?? 50;
-            const baseY = anchor?.y ?? item.y ?? 20;
+            const baseX = anchor?.x ?? item.position?.x ?? 50;
+            const baseY = anchor?.y ?? item.position?.y ?? 20;
+            const { x: _x, y: _y, ...rest } = item as any;
             return {
-                ...item,
+                ...rest,
                 id: nextId(),
-                x: clamp(baseX + offset * index, MIN_POS, MAX_POS),
-                y: clamp(baseY + offset * index, MIN_POS, MAX_POS),
+                position: {
+                    x: clamp(baseX + offset * index, MIN_POS, MAX_POS),
+                    y: clamp(baseY + offset * index, MIN_POS, MAX_POS),
+                },
             };
         });
     };
@@ -728,8 +740,8 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
     //             className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
     //                 }`}
     //             style={{
-    //                 left: `${item.x}%`,
-    //                 top: `${item.y}%`,
+    //                 left: `${item.position?.x ?? 0}%`,
+    //                 top: `${item.position?.y ?? 0}%`,
     //                 transform: "translate(-50%, -50%)",
     //             }}
     //             onPointerDown={(event) => handleStagePointerDown(event, item)}
@@ -775,8 +787,8 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
     //             className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${selectedIds.includes(item.id) ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
     //                 }`}
     //             style={{
-    //                 left: `${item.x}%`,
-    //                 top: `${item.y}%`,
+    //                 left: `${item.position?.x ?? 0}%`,
+    //                 top: `${item.position?.y ?? 0}%`,
     //                 transform: "translate(-50%, -50%)",
     //             }}
     //             onPointerDown={(event) => handleStagePointerDown(event, item)}
@@ -817,8 +829,8 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
     //             key={item.id}
     //             className="absolute cursor-grab active:cursor-grabbing"
     //             style={{
-    //                 left: `${item.x}%`,
-    //                 top: `${item.y}%`,
+    //                 left: `${item.position?.x ?? 0}%`,
+    //                 top: `${item.position?.y ?? 0}%`,
     //                 transform: "translate(-50%, -50%)",
     //             }}
     //             onPointerDown={(event) => handleStagePointerDown(event, item)}
@@ -876,8 +888,8 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
     //     const rotationRad = (item.rotation ?? 0) * (Math.PI / 180);
     //     const axisCos = Math.cos(rotationRad);
     //     const axisSin = Math.sin(rotationRad);
-    //     const anchorPxX = edge === "left" ? (item.x / 100) * stage.width + axisCos * halfPx : (item.x / 100) * stage.width - axisCos * halfPx;
-    //     const anchorPxY = edge === "left" ? (item.y / 100) * stage.height + axisSin * halfPx : (item.y / 100) * stage.height - axisSin * halfPx;
+    //     const anchorPxX = edge === "left" ? ((item.position?.x ?? 0) / 100) * stage.width + axisCos * halfPx : ((item.position?.x ?? 0) / 100) * stage.width - axisCos * halfPx;
+    //     const anchorPxY = edge === "left" ? ((item.position?.y ?? 0) / 100) * stage.height + axisSin * halfPx : ((item.position?.y ?? 0) / 100) * stage.height - axisSin * halfPx;
     //     const vx0 = mapped.x - anchorPxX;
     //     const vy0 = mapped.y - anchorPxY;
     //     const startProjPx = vx0 * axisCos + vy0 * axisSin;
@@ -1002,7 +1014,7 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
         const origins: Record<string, { x: number; y: number }> = {};
         items.forEach((it) => {
             if (ids.includes(it.id)) {
-                origins[it.id] = { x: it.x, y: it.y };
+                origins[it.id] = { x: it.position?.x ?? 0, y: it.position?.y ?? 0 };
             }
         });
         setDragging({
@@ -1102,10 +1114,15 @@ const Workspace = forwardRef<WorkspaceHandle, Props>(function Workspace({ select
                 const updates = updater(item);
                 if (updates) {
                     Object.assign(item as any, updates);
-                    if ("x" in updates || "y" in updates) {
-                        const nextX = (updates as any).x ?? item.x;
-                        const nextY = (updates as any).y ?? item.y;
-                        (item as any).position = { ...(item as any).position, x: nextX, y: nextY };
+                    if ("position" in updates) {
+                        const nextPos = (updates as any).position;
+                        if (nextPos && typeof nextPos === "object") {
+                            const base = item.position ?? { x: 0, y: 0 };
+                            item.position = {
+                                x: nextPos.x ?? base.x,
+                                y: nextPos.y ?? base.y,
+                            };
+                        }
                     }
                 }
                 return item;
