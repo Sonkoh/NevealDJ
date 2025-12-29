@@ -1,9 +1,10 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLightingContext } from "../contexts/LightingContext";
 import type { RefObject } from "react";
 import { notifyError } from "../utils/notifications";
 import type Device from "./Workspace/Devices/Device";
+import { DEFAULT_TRUSS_WIDTH_PCT } from "./Workspace/constants";
 
 type Props = {
     refreshToken?: number;
@@ -52,6 +53,44 @@ const normalizeDevices = (input: any[], parentId = "device"): Device[] => {
             positionIndex,
         };
     });
+};
+
+const normalizeTrusses = (input: any[]): any[] => {
+    if (!Array.isArray(input)) return [];
+    return input.map((item, index) => {
+        const raw = item ?? {};
+        const id = String(raw?.id ?? `truss-${index}`);
+        const label =
+            typeof raw?.label === "string" && raw.label.trim()
+                ? raw.label.trim()
+                : "Truss";
+        const x = Number.isFinite(raw?.x) ? raw.x : 50;
+        const y = Number.isFinite(raw?.y) ? raw.y : 50;
+        const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PCT;
+        const rotation = Number.isFinite(raw?.rotation) ? raw.rotation : 0;
+        const color = typeof raw?.color === "string" && raw.color.trim() ? raw.color : undefined;
+        return {
+            id,
+            name: label,
+            label,
+            device_type: "TRUSS",
+            position: { x, y },
+            width,
+            rotation,
+            color,
+            channels: [],
+            assigned_channel: null,
+            device: false,
+        };
+    });
+};
+
+const isTreeDevice = (device: any) => {
+    if (!device) return false;
+    if (device.device === false) return false;
+    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+    if (type === "TRUSS") return false;
+    return true;
 };
 
 const sanitizeChannelDigits = (raw: string) => raw.replace(/\D/g, "").slice(-3);
@@ -145,13 +184,20 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
     const [channelInput, setChannelInput] = useState<string>("");
     const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
+    const treeDevices = useMemo(() => devices.filter(isTreeDevice), [devices]);
+    const treeDeviceIds = useMemo(
+        () => new Set(treeDevices.map((device) => String(device.id))),
+        [treeDevices],
+    );
+    const selectedTreeIds = useMemo(
+        () => selectedDeviceIds.map((id) => String(id)).filter((id) => treeDeviceIds.has(id)),
+        [selectedDeviceIds, treeDeviceIds],
+    );
 
     useEffect(() => {
         const tree = internalTreeRef.current;
         if (!tree) return;
-        const ids = selectedDeviceIds
-            .map((id) => String(id))
-            .filter((id) => id && id !== "root");
+        const ids = selectedTreeIds.filter((id) => id && id !== "root");
         const current = Array.from(tree.selectedIds ?? []);
         const isSame =
             ids.length === current.length && ids.every((id) => tree.selectedIds.has(id));
@@ -161,7 +207,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             return;
         }
         tree.setSelection({ ids, anchor: ids[0], mostRecent: ids[0] });
-    }, [devices, selectedDeviceIds]);
+    }, [devices, selectedTreeIds]);
 
     useEffect(() => {
         if (!activeScene) return;
@@ -227,10 +273,11 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
                 const scene = await (window as any).nevealdj?.readLightingScene?.(activeScene);
                 if (!mounted) return;
                 const list = normalizeDevices(Array.isArray(scene?.devices) ? scene.devices : []);
+                const trusses = normalizeTrusses(Array.isArray(scene?.trusses) ? scene.trusses : []);
                 const title = typeof scene?.name === "string" && scene.name.trim()
                     ? scene.name.trim()
                     : activeScene.split(/[\\/]/).pop() || "Scene";
-                setDevices(list);
+                setDevices([...trusses, ...list]);
                 setSceneTitle(title);
             } catch (err: any) {
                 console.warn("Failed to load devices from scene", err);
@@ -250,14 +297,14 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     useEffect(() => {
         setChannelsById((prev) => {
             const next: Record<string, string> = {};
-            for (const device of devices) {
+            for (const device of treeDevices) {
                 const id = String(device.id);
                 const existing = prev[id] ?? initialChannelDigits(getAssignedChannel(device));
                 next[id] = formatChannel(existing);
             }
             return next;
         });
-    }, [devices]);
+    }, [treeDevices]);
 
     useEffect(() => {
         const handleExternalUpdate = (event: CustomEvent) => {
@@ -268,7 +315,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             const digits = sanitizeChannelDigits(String(channel ?? ""));
             const formatted = formatChannel(digits);
             setChannelsById((prev) => ({ ...prev, [deviceId]: formatted }));
-            if (selectedDeviceIds.includes(deviceId)) {
+            if (selectedTreeIds.includes(deviceId)) {
                 setChannelInput(digits);
             }
         };
@@ -278,18 +325,18 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             // @ts-ignore
             window.removeEventListener("dmx-device-updated", handleExternalUpdate as EventListener);
         };
-    }, [selectedDeviceIds]);
+    }, [selectedTreeIds]);
 
     const updateSelectedChannels = useCallback(
-        async (digits: string, ids: string[] = selectedDeviceIds) => {
+        async (digits: string, ids: string[] = selectedTreeIds) => {
             if (!activeScene) return;
-            if (!ids.length) return;
+            const targetIds = ids.filter((id) => treeDeviceIds.has(id) && id !== "root");
+            if (!targetIds.length) return;
             const formatted = formatChannel(digits);
             setChannelsById((prev) => {
                 const next = { ...prev };
                 let changed = false;
-                for (const id of ids) {
-                    if (id === "root") continue;
+                for (const id of targetIds) {
                     if (next[id] !== formatted) {
                         next[id] = formatted;
                         changed = true;
@@ -299,8 +346,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             });
             const channelNumber = Number(formatted);
             if (!Number.isFinite(channelNumber)) return;
-            const payloads = ids
-                .filter((id) => id && id !== "root")
+            const payloads = targetIds
                 .map((id) => ({
                     path: activeScene,
                     deviceId: id,
@@ -347,12 +393,12 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
                 });
             }
         },
-        [activeScene, devices, selectedDeviceIds],
+        [activeScene, devices, selectedTreeIds, treeDeviceIds],
     );
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
-            if (!selectedDeviceIds.length) return;
+            if (!selectedTreeIds.length) return;
             const target = event.target as HTMLElement | null;
             if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
                 return;
@@ -371,11 +417,11 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             }
             event.preventDefault();
             setChannelInput(nextRaw);
-            void updateSelectedChannels(nextRaw);
+            void updateSelectedChannels(nextRaw, selectedTreeIds);
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [activeScene, channelInput, selectedDeviceIds, updateSelectedChannels]);
+    }, [activeScene, channelInput, selectedTreeIds, updateSelectedChannels]);
 
     if (!activeScene) {
         return null;
@@ -393,7 +439,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
         {
             name: sceneTitle,
             id: "root",
-            children: [...devices].sort((a, b) => {
+            children: [...treeDevices].sort((a, b) => {
                 const aIndex = Number.isFinite(a.positionIndex) ? a.positionIndex : Number.POSITIVE_INFINITY;
                 const bIndex = Number.isFinite(b.positionIndex) ? b.positionIndex : Number.POSITIVE_INFINITY;
                 if (aIndex === bIndex) {

@@ -19,7 +19,7 @@ function DMXView({ range }: Props) {
       {range.map((channel: number) => (
         <main key={channel}>
           <div className="module p-1 cursor-grab active:cursor-grabbing">
-            <p className="text-sm text-center text-gray-400 font-bold text-[.8em]">CH{(channel + 1).toString().padStart(3, '0').slice(-3)}</p>
+            <p className="text-sm text-center text-gray-400 font-bold text-[.8em]">CH{(channel).toString().padStart(3, '0').slice(-3)}</p>
           </div>
           <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">
             <DMXChannel value={getValue(channel)} />

@@ -168,6 +168,12 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
             if (item.device_type !== undefined) instance.device_type = item.device_type;
             if (item.deviceType !== undefined) instance.device_type = item.deviceType;
             if (item.channels !== undefined) instance.channels = item.channels;
+            if (item.label !== undefined) instance.label = item.label;
+            const width = Number(item.width);
+            if (Number.isFinite(width)) instance.width = width;
+            const rotation = Number(item.rotation);
+            if (Number.isFinite(rotation)) instance.rotation = rotation;
+            if (item.color !== undefined) instance.color = item.color;
             if (position && typeof position === 'object') {
               instance.position = { x: position.x ?? 0, y: position.y ?? 0 };
             }

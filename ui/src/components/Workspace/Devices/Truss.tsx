@@ -1,4 +1,5 @@
 import Device from "./Device";
+import { DEFAULT_TRUSS_WIDTH_PCT } from "../constants";
 
 class Truss extends Device {
     public static readonly ID = "TRUSS" as const;
@@ -20,7 +21,14 @@ class Truss extends Device {
         <line x1="28" y1="4" x2="4" y2="28" />
     </svg>)
 
-    render(onPointerDown?: (event: any, device: Truss) => void) {
+    public resizable: boolean = true
+
+    render(_dmxValues: Record<number, number>) {
+        void _dmxValues;
+        const width =
+            typeof this.width === "number" && Number.isFinite(this.width)
+                ? this.width
+                : DEFAULT_TRUSS_WIDTH_PCT;
         return (
             <div
                 key={this.id}
@@ -30,23 +38,36 @@ class Truss extends Device {
                     left: `${this.position?.x ?? 0}%`,
                     top: `${this.position?.y ?? 0}%`,
                     transform: "translate(-50%, -50%)",
-                    width: "40%",
+                    width: `${width}%`,
                     height: 24,
                 }}
-                onPointerDown={(event) => onPointerDown?.(event, this)}
             >
-                <div className="relative h-full w-full rounded shadow-[0_6px_16px_rgba(0,0,0,0.45)] overflow-hidden border border-slate-600/60 bg-slate-900/60">
+                <div className="relative h-full w-full">
                     <div
-                        className="absolute inset-0 opacity-80"
-                        style={{
-                            backgroundImage: "url('./truss-in.png')",
-                            backgroundRepeat: "repeat-x",
-                            backgroundPosition: "left",
-                            backgroundSize: "auto 100%",
-                        }}
-                    />
-                    {this.selected ? (
-                        <div className="absolute inset-0 border border-amber-300/50 rounded pointer-events-none" />
+                        className={`relative h-full w-full rounded overflow-hidden border-[#58647b] border-solid ${this.selected ? "shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}
+                        style={{ borderWidth: "5px 0" }}
+                    >
+                        <div
+                            className="absolute inset-0 opacity-80"
+                            style={{
+                                backgroundImage: "url('./truss-in.png')",
+                                backgroundRepeat: "repeat-x",
+                                backgroundPosition: "left",
+                                backgroundSize: "auto 100%",
+                            }}
+                        />
+                    </div>
+                    {this.selected && this.resizable ? (
+                        <>
+                            <div
+                                data-resize-edge="left"
+                                className="absolute top-1/2 -left-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
+                            />
+                            <div
+                                data-resize-edge="right"
+                                className="absolute top-1/2 -right-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
+                            />
+                        </>
                     ) : null}
                 </div>
             </div>

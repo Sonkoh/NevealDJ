@@ -14,8 +14,6 @@ function Workspace() {
         zoom,
         pan,
         selectedScene,
-        setSelectedDeviceIds,
-        setActiveDeviceId,
     } = useLightingContext();
 
     const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
@@ -41,7 +39,8 @@ function Workspace() {
     return (
         <div
             ref={stageRef as any}
-            className="h-full relative module-1 overflow-hidden"
+            className="h-full relative module-1 overflow-hidden focus:outline-none"
+            tabIndex={0}
             onDragOver={(event) => {
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";

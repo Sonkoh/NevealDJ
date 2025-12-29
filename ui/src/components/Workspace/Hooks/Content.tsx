@@ -22,6 +22,7 @@ function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan:
             {devices.map((device: Device) => {
                 const isSelected = selectedDeviceIds.includes(String(device.id));
                 device.selected = isSelected;
+                device.dmxValues = dmxValues;
                 if (device.enabled)
                     return device.render(dmxValues);
                 else

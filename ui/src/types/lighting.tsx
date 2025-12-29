@@ -2,6 +2,7 @@ import type { JSX } from "react";
 import type Truss from "../components/Workspace/Devices/Truss";
 import type Device from "../components/Workspace/Devices/Device";
 import type ParLed from "../components/Workspace/Devices/ParLed";
+import type Strobe from "../components/Workspace/Devices/Strobe";
 
 export type Layout = {
   id: string;
@@ -20,6 +21,7 @@ export type DeviceChannel = {
 export type DeviceType =
   | typeof Truss.ID
   | typeof ParLed.ID
+  | typeof Strobe.ID
 // | "TRUSS"
 // | "CUSTOM"
 // | "FOG_MACHINE"

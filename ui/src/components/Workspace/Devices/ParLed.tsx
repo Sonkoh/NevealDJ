@@ -62,12 +62,12 @@ class ParLed extends Device {
             (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel
             ] ?? 0;
 
-        const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map(ch => String(ch));
-
+        const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map(c => String(ch(c)));
+        const color = `rgba(${r},${g},${b},${a})`;
         return <div
             key={this.id}
             data-device-id={this.id}
-            className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
+            className={`absolute cursor-grab active:cursor-grabbing
                 }`}
             style={{
                 left: `${this.position.x}%`,
@@ -79,22 +79,23 @@ class ParLed extends Device {
                 {/* <div
                         className="absolute -z-10"
                         style={{
-                            width: 120,
+                            width: 64,
                             height: 220,
-                            background: `radial-gradient(ellipse at top, ${beamColor}44 0%, ${beamColor}22 40%, transparent 70%)`,
+                            background: `radial-gradient(ellipse at top, ${color} 0%, ${color} 40%, transparent 70%)`,
                             filter: "blur(2px)",
                             transform: "translate(-50%, -4%)",
                             left: "50%",
                             top: "32%",
+                            opacity: ".4"
                         }}
                     /> */}
-                <div className="bg-gray-800 rounded-full">
+                <div className={`bg-gray-800 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
                     <div
-                        className="relative size-16 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
+                        className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
                         style={{
                             backgroundImage: "url('./icons/par_led.svg')",
                             backgroundSize: "cover",
-                            backgroundColor: `rgba(${r},${g},${b},${a})`
+                            backgroundColor: color
                         }}
                     >
                     </div>

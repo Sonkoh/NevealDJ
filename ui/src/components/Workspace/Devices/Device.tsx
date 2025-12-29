@@ -1,5 +1,6 @@
 import type { JSX } from "react"
-import { useLightingContext } from "../../../contexts/LightingContext";
+import { DEFAULT_TRUSS_WIDTH_PCT } from "../constants";
+import { nextId } from "../helpers";
 
 interface Channel {
     key: number;
@@ -27,11 +28,18 @@ export default class Device {
     public selected: boolean = false
     public device: boolean = true
     public draggable: boolean = true
-    
+    public dmxValues: Record<number, number> = {}
+    public resizable: boolean = false
+    public width?: number
+    public rotation?: number
+    public color?: string
+    public label?: string
+
     constructor(id: string, name: string, channels: Array<Channel>, position: { x: number; y: number }) {
         this.ID = (this.constructor as any).ID;
         this.LABEL = (this.constructor as any).LABEL;
         this.DESCRIPTION = (this.constructor as any).DESCRIPTION;
+        this.device = (this.constructor as any).device ?? true;
         this.id = id;
         this.name = name;
         this.channels = channels;
@@ -44,12 +52,53 @@ export default class Device {
     static create(scene: string, position: { x: number; y: number }): Promise<any> {
         return new Promise(async (resolve, reject) => {
             try {
+                if (!scene || scene === "none") return reject("Not scene loaded");
                 switch (this.ID) {
                     case 'TRUSS':
-
+                        const api = (window as any).nevealdj;
+                        if (!api?.readLightingScene || !api?.setLightingTrusses) {
+                            return reject("Lighting API unavailable");
+                        }
+                        const safePosition = {
+                            x: position?.x ?? 0,
+                            y: position?.y ?? 0,
+                        };
+                        const id = String(nextId());
+                        const label =
+                            typeof (this as any).LABEL === "string" && (this as any).LABEL.trim()
+                                ? (this as any).LABEL.trim()
+                                : "Truss";
+                        let existing: any[] = [];
+                        try {
+                            const sceneData = await api.readLightingScene(scene);
+                            existing = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
+                        } catch (err) {
+                            console.warn("[Device.create] Failed to read trusses from scene", err);
+                            return reject(err);
+                        }
+                        const truss = {
+                            id,
+                            label,
+                            x: safePosition.x,
+                            y: safePosition.y,
+                            width: DEFAULT_TRUSS_WIDTH_PCT,
+                            rotation: 0,
+                        };
+                        await api.setLightingTrusses({
+                            path: scene,
+                            trusses: [...existing, truss],
+                        });
+                        const trussDevice: Device = new this(id, label, [], safePosition);
+                        trussDevice.device_type = "TRUSS";
+                        trussDevice.width = truss.width;
+                        trussDevice.rotation = truss.rotation;
+                        trussDevice.label = truss.label;
+                        window.dispatchEvent(
+                            new CustomEvent('nevealdj:palette-device-created', { detail: { device: trussDevice, node: truss } }),
+                        );
+                        resolve({ device: trussDevice, node: truss });
                         break;
                     default:
-                        if (!scene || scene === "none") return reject("Not scene loaded");
                         const updated = await (window as any).nevealdj?.addLightingDevice?.(scene, this.ID);
                         const node = updated?.devices?.[updated.devices.length - 1];
                         if (!node) return reject("Failed to create device");
@@ -68,7 +117,7 @@ export default class Device {
                         }
                         const device: Device = new this(node.id, node.name, node.channels, position);
                         window.dispatchEvent(new CustomEvent('nevealdj:palette-device-created', { detail: { device, node } }));
-                        resolve({ device: Device, node });
+                        resolve({ device, node });
                         break;
                 }
             } catch (err) {
@@ -84,13 +133,24 @@ export default class Device {
                 throw new Error("Not scene loaded");
             }
             const api = (window as any).nevealdj;
-            if (!api?.deleteLightingDevice) {
-                throw new Error("Lighting API unavailable");
+            const type = String(this.ID ?? this.device_type ?? "").toUpperCase();
+            if (this.device === false || type === "TRUSS") {
+                if (!api?.readLightingScene || !api?.setLightingTrusses) {
+                    throw new Error("Lighting API unavailable");
+                }
+                const sceneData = await api.readLightingScene(scene);
+                const trusses = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
+                const next = trusses.filter((truss: any) => String(truss?.id) !== String(this.id));
+                await api.setLightingTrusses({ path: scene ?? undefined, trusses: next });
+            } else {
+                if (!api?.deleteLightingDevice) {
+                    throw new Error("Lighting API unavailable");
+                }
+                await api.deleteLightingDevice({
+                    path: scene ?? undefined,
+                    deviceId: String(this.id),
+                });
             }
-            await api.deleteLightingDevice({
-                path: scene ?? undefined,
-                deviceId: String(this.id),
-            });
             window.dispatchEvent(
                 new CustomEvent("dmx-device-removed", {
                     detail: { deviceId: String(this.id) },
@@ -105,7 +165,7 @@ export default class Device {
     ch(channel: string) {
 
         const key = this.channels.find((ch) => ch.name == channel)?.key;
-        if (key)
+        if (key !== undefined)
             return this.dmxValues[key + this.assigned_channel] ?? 0;
         return 0;
     }
