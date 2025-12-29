@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource/nunito/400.css';
 import '@fontsource/nunito/600.css';
@@ -6,14 +6,15 @@ import '@fontsource/nunito/700.css';
 import '@fontsource/dseg7-classic/400.css';
 import './index.css';
 import TopBar, { type ModeKey } from './shared/components/TopBar.tsx';
-import Deck from './features/dj/components/Deck.tsx';
 import { I18nProvider, useI18n } from './i18n';
 import 'primereact/resources/primereact.min.css'
 import 'primeicons/primeicons.css'
-import DJMode from './features/dj/DJMode.tsx';
-import LightingMode from './features/lighting/LightingMode.tsx';
 import { LightingProvider } from './features/lighting/context/LightingContext';
 import BottomBar from './shared/components/BottomBar.tsx';
+
+const Deck = lazy(() => import('./features/dj/components/Deck.tsx'));
+const DJMode = lazy(() => import('./features/dj/DJMode.tsx'));
+const LightingMode = lazy(() => import('./features/lighting/LightingMode.tsx'));
 
 const searchParams = new URLSearchParams(window.location.search);
 const view = searchParams.get('view');
@@ -48,7 +49,9 @@ const App = () => {
   }
 
   return isDeckOnlyView ? (
-    <Deck id={deckId} disableExpand />
+    <Suspense fallback={<div className="p-4 text-xs text-gray-400">Loading...</div>}>
+      <Deck id={deckId} disableExpand />
+    </Suspense>
   ) : (
     <main>
       <TopBar
@@ -58,13 +61,15 @@ const App = () => {
         onChangeMode={setMode}
       />
       <div className='h-[calc(100vh-66px)]'>
-        {mode === "lighting" ? (
-          <LightingProvider>
-            <LightingMode />
-          </LightingProvider>
-        ) : (
-          <DJMode visible={visible} setVisible={setVisible} />
-        )}
+        <Suspense fallback={<div className="p-4 text-xs text-gray-400">Loading...</div>}>
+          {mode === "lighting" ? (
+            <LightingProvider>
+              <LightingMode />
+            </LightingProvider>
+          ) : (
+            <DJMode visible={visible} setVisible={setVisible} />
+          )}
+        </Suspense>
       </div>
       <BottomBar />
     </main>

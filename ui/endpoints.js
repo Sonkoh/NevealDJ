@@ -38,6 +38,7 @@ const {
     setDeviceChannel,
     setDeviceMeta,
     setSceneTrusses,
+    flushSceneWrites,
     getDmxValue,
     setDmxValue,
     getDmxUniverse,
@@ -45,6 +46,14 @@ const {
 
 init();
 initLightingEngine();
+
+app.on("before-quit", () => {
+    try {
+        flushSceneWrites?.();
+    } catch (err) {
+        console.warn("[lighting:flush-scene-writes] failed", err);
+    }
+});
 
 const engine = new DjEngine();
 const lightingEngine = new LightingEngine();
@@ -507,8 +516,13 @@ module.exports = () => {
         }
         const x = payload?.x === undefined || payload?.x === null ? undefined : Number(payload.x);
         const y = payload?.y === undefined || payload?.y === null ? undefined : Number(payload.y);
+        const rawRotation =
+            payload?.rotation === undefined || payload?.rotation === null
+                ? undefined
+                : Number(payload.rotation);
+        const rotation = rawRotation === undefined || Number.isFinite(rawRotation) ? rawRotation : undefined;
         try {
-            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels, x, y);
+            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels, x, y, rotation);
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
             throw err;

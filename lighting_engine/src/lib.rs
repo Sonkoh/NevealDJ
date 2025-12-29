@@ -119,8 +119,9 @@ pub fn set_device_meta(
     channels: Option<Vec<DeviceChannel>>,
     x: Option<f64>,
     y: Option<f64>,
+    rotation: Option<f64>,
 ) -> Result<Scene> {
-    scenes::set_device_meta(path, device_id, name, enabled, device_type, channels, x, y)
+    scenes::set_device_meta(path, device_id, name, enabled, device_type, channels, x, y, rotation)
         .map_err(to_napi)
 }
 
@@ -130,6 +131,12 @@ pub fn set_scene_trusses(
     trusses: Vec<TrussLayout>,
 ) -> Result<Scene> {
     scenes::set_trusses(path, trusses).map_err(to_napi)
+}
+
+#[napi]
+pub fn flush_scene_writes() -> Result<()> {
+    scenes::flush_scene_writes().map_err(to_napi)?;
+    Ok(())
 }
 
 #[napi]

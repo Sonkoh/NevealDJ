@@ -65,6 +65,10 @@ class ParLed extends Device {
 
         const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map(c => String(ch(c)));
         const color = `rgba(${r},${g},${b},${a})`;
+        const rotation =
+            typeof this.rotation === "number" && Number.isFinite(this.rotation)
+                ? this.rotation
+                : 0;
         return <div
             key={this.id}
             data-device-id={this.id}
@@ -77,8 +81,19 @@ class ParLed extends Device {
             }}
         >
             <div className="relative flex flex-col items-center gap-1 select-none">
-                {/* <div
-                        className="absolute -z-10"
+                {this.selected && this.rotable ? (
+                    <div
+                        data-rotate-handle
+                        className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
+                        title="Rotar"
+                    />
+                ) : null}
+                <div
+                    className="relative flex flex-col items-center gap-1"
+                    style={{ transform: `rotate(${rotation}deg)` }}
+                >
+                    <div
+                        className="absolute -z-10 pointer-events-none"
                         style={{
                             width: 64,
                             height: 220,
@@ -89,19 +104,22 @@ class ParLed extends Device {
                             top: "32%",
                             opacity: ".4"
                         }}
-                    /> */}
-                <div className={`bg-gray-800 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
-                    <div
-                        className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
-                        style={{
-                            backgroundImage: "url('./icons/par_led.svg')",
-                            backgroundSize: "cover",
-                            backgroundColor: color
-                        }}
-                    >
+                    />
+                    <div className={`bg-gray-800 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
+                        <div
+                            className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
+                            style={{
+                                backgroundImage: "url('./icons/par_led.svg')",
+                                backgroundSize: "cover",
+                                backgroundColor: color
+                            }}
+                        >
+                        </div>
                     </div>
                 </div>
-                <div className={`${this.selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}>
+                <div
+                    className={`${this.selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}
+                >
                     <span>{this.name}</span>
                 </div>
             </div>

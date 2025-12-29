@@ -726,18 +726,40 @@ function Drag() {
                 }
                 const path = scenePathRef.current ?? undefined;
                 if (path) {
-                    const trusses = devicesRef.current
-                        .filter((device: any) => isTrussDevice(device))
-                        .map((device: any) => toTrussLayout(device))
-                        .filter((truss: any) => truss.id);
-                    try {
-                        const api = (window as any).nevealdj;
-                        const result = api?.setLightingTrusses?.({ path, trusses });
-                        result?.catch?.((err: any) =>
-                            console.warn("[Drag] failed to persist trusses", err),
-                        );
-                    } catch (err) {
-                        console.warn("[Drag] failed to persist trusses", err);
+                    const rotatedDevice = devicesRef.current.find(
+                        (device: any) => String(device.id) === String(rotation.id),
+                    );
+                    if (rotatedDevice && !isTrussDevice(rotatedDevice)) {
+                        const rotationValue = Number(rotatedDevice.rotation);
+                        if (Number.isFinite(rotationValue)) {
+                            try {
+                                const api = (window as any).nevealdj;
+                                const result = api?.setLightingDeviceMeta?.({
+                                    path,
+                                    deviceId: String(rotatedDevice.id),
+                                    rotation: rotationValue,
+                                });
+                                result?.catch?.((err: any) =>
+                                    console.warn("[Drag] failed to persist device rotation", err),
+                                );
+                            } catch (err) {
+                                console.warn("[Drag] failed to persist device rotation", err);
+                            }
+                        }
+                    } else {
+                        const trusses = devicesRef.current
+                            .filter((device: any) => isTrussDevice(device))
+                            .map((device: any) => toTrussLayout(device))
+                            .filter((truss: any) => truss.id);
+                        try {
+                            const api = (window as any).nevealdj;
+                            const result = api?.setLightingTrusses?.({ path, trusses });
+                            result?.catch?.((err: any) =>
+                                console.warn("[Drag] failed to persist trusses", err),
+                            );
+                        } catch (err) {
+                            console.warn("[Drag] failed to persist trusses", err);
+                        }
                     }
                 }
                 return;

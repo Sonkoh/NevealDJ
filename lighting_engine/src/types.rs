@@ -42,6 +42,8 @@ pub struct LightingDevice {
     pub x: f64,
     #[serde(default)]
     pub y: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
     pub channels: Option<Vec<DeviceChannel>>,
     #[napi(js_name = "assigned_channel")]
     pub assigned_channel: Option<u32>,

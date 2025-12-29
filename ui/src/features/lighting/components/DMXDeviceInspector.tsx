@@ -395,7 +395,7 @@ function DMXDeviceInspector({ device }: Props) {
                               maxLength={48}
                             />
                           </div>
-                          <Fader value={dmxValues[channelKey + device.assigned_channel] ?? 0} ticks={25} min={0} max={255} onChange={(next) =>
+                          <Fader value={dmxValues[channelKey + device.assigned_channel] ?? 0} ticks={10} min={0} max={255} onChange={(next) =>
                             setDmxValue(channelKey + device.assigned_channel, next)
                           } progressive={true} orientation="horizontal" style={{maxWidth: "100%"}} />
                         </div>

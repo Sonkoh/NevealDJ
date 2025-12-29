@@ -159,6 +159,8 @@ export default function ContextMenu() {
                     typeof assignedNumber === "number" && Number.isFinite(assignedNumber)
                         ? assignedNumber
                         : null;
+                const rotationRaw = Number(device?.rotation);
+                const rotationValue = Number.isFinite(rotationRaw) ? rotationRaw : undefined;
                 return {
                     kind: "device",
                     position,
@@ -167,6 +169,7 @@ export default function ContextMenu() {
                     assigned_channel: assigned,
                     channels,
                     typeId,
+                    rotation: rotationValue,
                 } as ClipboardItem;
             })
             .filter(Boolean) as ClipboardItem[];
@@ -421,6 +424,7 @@ export default function ContextMenu() {
                     if (entry.item.name) payload.name = entry.item.name;
                     if (entry.item.enabled !== undefined) payload.enabled = entry.item.enabled;
                     if (Array.isArray(entry.item.channels)) payload.channels = entry.item.channels;
+                    if (entry.item.rotation !== undefined) payload.rotation = entry.item.rotation;
                     if (api?.setLightingDeviceMeta) {
                         await api.setLightingDeviceMeta(payload);
                     }
@@ -445,6 +449,7 @@ export default function ContextMenu() {
                     const instance: any = new DeviceClass(deviceId, name, channels, entry.position);
                     if (entry.item.enabled !== undefined) instance.enabled = entry.item.enabled;
                     if (assigned !== null) instance.assigned_channel = assigned;
+                    if (entry.item.rotation !== undefined) instance.rotation = entry.item.rotation;
                     instance.device_type = typeId;
                     instance.channels = channels;
                     addDevice(instance);

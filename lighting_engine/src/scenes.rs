@@ -1,12 +1,16 @@
+use crate::device_defs;
 use crate::engine;
 use crate::{LightingDevice, Scene, SceneCue, SceneMeta};
-use crate::device_defs;
 use anyhow::Context;
 use chrono::Utc;
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Serialize, Deserialize)]
 struct SceneFile {
@@ -27,6 +31,30 @@ struct SceneFile {
 struct StateFile {
     active_scene: Option<String>,
 }
+
+const WRITE_THROTTLE: Duration = Duration::from_secs(30);
+
+struct CachedScene {
+    scene: SceneFile,
+    dirty: bool,
+    last_write: Option<Instant>,
+}
+
+struct SceneCache {
+    scenes: HashMap<String, CachedScene>,
+    flush_scheduled: bool,
+}
+
+impl Default for SceneCache {
+    fn default() -> Self {
+        Self {
+            scenes: HashMap::new(),
+            flush_scheduled: false,
+        }
+    }
+}
+
+static SCENE_CACHE: Lazy<Mutex<SceneCache>> = Lazy::new(|| Mutex::new(SceneCache::default()));
 
 pub fn scenes_dir() -> anyhow::Result<PathBuf> {
     engine::scenes_dir()
@@ -71,7 +99,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
     let dir = scenes_dir()?;
     let safe_name = sanitize_name(&name);
     let timestamp = Utc::now().to_rfc3339();
-    let file_name = format!("{}-{}.json", safe_name, timestamp.replace(':', "-"));
+    let file_name = format!("{}-{}.nveal", safe_name, timestamp.replace(':', "-"));
     let path = dir.join(&file_name);
 
     let scene = SceneFile {
@@ -82,37 +110,32 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
         cues: Vec::new(),
         trusses: Vec::new(),
     };
-    let payload = serde_json::to_string_pretty(&scene)?;
-    fs::write(&path, payload)?;
+    persist_scene_file(&path, &scene)?;
+    {
+        let mut cache = SCENE_CACHE.lock().unwrap();
+        cache.scenes.insert(
+            scene_cache_key(&path),
+            CachedScene {
+                scene,
+                dirty: false,
+                last_write: Some(Instant::now()),
+            },
+        );
+    }
 
     let meta = SceneMeta {
         name,
         file_name,
         path: path.to_string_lossy().to_string(),
     };
-    persist_active_scene(Some(meta.path.clone()))?;
     Ok(meta)
 }
 
 pub fn read_scene(path: Option<String>) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
-    let raw = fs::read_to_string(&resolved)
-        .with_context(|| format!("Reading scene {}", resolved.display()))?;
-    let parsed: SceneFile = serde_json::from_str(&raw)?;
-    let created = if parsed.created_at.trim().is_empty() {
-        now_iso()
-    } else {
-        parsed.created_at.clone()
-    };
-    let devices = normalize_devices(parsed.devices);
-    Ok(Scene {
-        name: parsed.name,
-        created_at: created,
-        devices,
-        cues: parsed.cues,
-        trusses: parsed.trusses,
-        path: resolved.to_string_lossy().to_string(),
-    })
+    let mut cache = SCENE_CACHE.lock().unwrap();
+    let entry = ensure_cached_scene(&mut cache, &resolved)?;
+    Ok(build_scene(&resolved, &entry.scene))
 }
 
 pub fn set_active_scene(path: String) -> anyhow::Result<SceneMeta> {
@@ -170,6 +193,7 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
         device_type: Some(crate::DeviceType::Custom),
         x: 50.0,
         y: 50.0,
+        rotation: None,
         channels: Some(Vec::new()),
         assigned_channel: Some(0),
         position: None,
@@ -178,79 +202,39 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
 
 pub fn add_device_to_scene(path: Option<String>, device_type: Option<String>) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
-    let raw = fs::read_to_string(&resolved)
-        .with_context(|| format!("Reading scene {}", resolved.display()))?;
-    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
-    let mut device = create_device_template()?;
-    let next_index = parsed.next_device_index;
-    device.name = format!("DMX_{}", next_index);
-    device.device_type = device_type
-        .as_ref()
-        .and_then(|s| parse_device_type(s.as_str()))
-        .or(Some(crate::DeviceType::Custom));
-    if device.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
-        if let Some(dt) = device.device_type.as_ref() {
-            if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
-                device.channels = Some(defaults);
-            } else {
-                device.channels = Some(Vec::new());
+    update_scene_with(&resolved, |parsed| {
+        let mut device = create_device_template()?;
+        let next_index = parsed.next_device_index;
+        device.name = format!("DMX_{}", next_index);
+        device.device_type = device_type
+            .as_ref()
+            .and_then(|s| parse_device_type(s.as_str()))
+            .or(Some(crate::DeviceType::Custom));
+        if device.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
+            if let Some(dt) = device.device_type.as_ref() {
+                if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
+                    device.channels = Some(defaults);
+                } else {
+                    device.channels = Some(Vec::new());
+                }
             }
         }
-    }
-    device.position = Some(parsed.devices.len() as u32);
-    parsed.devices.push(device);
-    parsed.next_device_index = next_index.saturating_add(1);
-    let payload = serde_json::to_string_pretty(&parsed)?;
-    if let Some(parent) = resolved.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&resolved, payload)?;
-    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
-    let devices = normalize_devices(parsed.devices);
-    let created_at = if parsed.created_at.trim().is_empty() {
-        now_iso()
-    } else {
-        parsed.created_at.clone()
-    };
-    Ok(Scene {
-        name: parsed.name,
-        created_at,
-        devices,
-        cues: parsed.cues,
-        trusses: parsed.trusses,
-        path: resolved.to_string_lossy().to_string(),
+        device.position = Some(parsed.devices.len() as u32);
+        parsed.devices.push(device);
+        parsed.next_device_index = next_index.saturating_add(1);
+        Ok(())
     })
 }
 
 pub fn delete_device_from_scene(path: Option<String>, device_id: String) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
-    let raw = fs::read_to_string(&resolved)
-        .with_context(|| format!("Reading scene {}", resolved.display()))?;
-    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
-    let before = parsed.devices.len();
-    parsed.devices.retain(|d| d.id != device_id);
-    if parsed.devices.len() == before {
-        anyhow::bail!("Device {} not found in scene", device_id);
-    }
-    let payload = serde_json::to_string_pretty(&parsed)?;
-    if let Some(parent) = resolved.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&resolved, payload)?;
-    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
-    let devices = normalize_devices(parsed.devices);
-    let created_at = if parsed.created_at.trim().is_empty() {
-        now_iso()
-    } else {
-        parsed.created_at.clone()
-    };
-    Ok(Scene {
-        name: parsed.name,
-        created_at,
-        devices,
-        cues: parsed.cues,
-        trusses: parsed.trusses,
-        path: resolved.to_string_lossy().to_string(),
+    update_scene_with(&resolved, |parsed| {
+        let before = parsed.devices.len();
+        parsed.devices.retain(|d| d.id != device_id);
+        if parsed.devices.len() == before {
+            anyhow::bail!("Device {} not found in scene", device_id);
+        }
+        Ok(())
     })
 }
 
@@ -260,39 +244,19 @@ pub fn set_device_channel(
     channel: Option<u32>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
-    let raw = fs::read_to_string(&resolved)
-        .with_context(|| format!("Reading scene {}", resolved.display()))?;
-    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
-    let mut found = false;
-    for dev in parsed.devices.iter_mut() {
-        if dev.id == device_id {
-            dev.assigned_channel = channel;
-            found = true;
-            break;
+    update_scene_with(&resolved, |parsed| {
+        let mut found = false;
+        for dev in parsed.devices.iter_mut() {
+            if dev.id == device_id {
+                dev.assigned_channel = channel;
+                found = true;
+                break;
+            }
         }
-    }
-    if !found {
-        anyhow::bail!("Device {} not found in scene", device_id);
-    }
-    let payload = serde_json::to_string_pretty(&parsed)?;
-    if let Some(parent) = resolved.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&resolved, payload)?;
-    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
-    let devices = normalize_devices(parsed.devices);
-    let created_at = if parsed.created_at.trim().is_empty() {
-        now_iso()
-    } else {
-        parsed.created_at.clone()
-    };
-    Ok(Scene {
-        name: parsed.name,
-        created_at,
-        devices,
-        cues: parsed.cues,
-        trusses: parsed.trusses,
-        path: resolved.to_string_lossy().to_string(),
+        if !found {
+            anyhow::bail!("Device {} not found in scene", device_id);
+        }
+        Ok(())
     })
 }
 
@@ -305,74 +269,62 @@ pub fn set_device_meta(
     channels: Option<Vec<crate::DeviceChannel>>,
     x: Option<f64>,
     y: Option<f64>,
+    rotation: Option<f64>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
-    let raw = fs::read_to_string(&resolved)
-        .with_context(|| format!("Reading scene {}", resolved.display()))?;
-    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
-    let mut found = false;
-    for dev in parsed.devices.iter_mut() {
-        if dev.id == device_id {
-            if let Some(n) = name.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-                dev.name = n.to_string();
-            }
-            if let Some(flag) = enabled {
-                dev.enabled = Some(flag);
-            }
-            if let Some(dt) = device_type
-                .as_ref()
-                .and_then(|s| parse_device_type(s.as_str()))
-            {
-                let current_type = dev.device_type.clone();
-                let changed_type = current_type.as_ref().map(|x| x.id()) != Some(dt.id());
-                dev.device_type = Some(dt.clone());
-                if changed_type {
-                    if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
-                        dev.channels = Some(defaults);
-                    } else {
-                        dev.channels = Some(Vec::new());
-                    }
-                } else if dev.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) && channels.is_none() {
-                    if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
-                        dev.channels = Some(defaults);
+    update_scene_with(&resolved, |parsed| {
+        let mut found = false;
+        for dev in parsed.devices.iter_mut() {
+            if dev.id == device_id {
+                if let Some(n) = name.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    dev.name = n.to_string();
+                }
+                if let Some(flag) = enabled {
+                    dev.enabled = Some(flag);
+                }
+                if let Some(dt) = device_type
+                    .as_ref()
+                    .and_then(|s| parse_device_type(s.as_str()))
+                {
+                    let current_type = dev.device_type.clone();
+                    let changed_type = current_type.as_ref().map(|x| x.id()) != Some(dt.id());
+                    dev.device_type = Some(dt.clone());
+                    if changed_type {
+                        if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
+                            dev.channels = Some(defaults);
+                        } else {
+                            dev.channels = Some(Vec::new());
+                        }
+                    } else if dev.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true)
+                        && channels.is_none()
+                    {
+                        if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
+                            dev.channels = Some(defaults);
+                        }
                     }
                 }
+                if let Some(ch) = channels.as_ref() {
+                    dev.channels = Some(ch.clone());
+                }
+                if let Some(nx) = x {
+                    dev.x = nx;
+                }
+                if let Some(ny) = y {
+                    dev.y = ny;
+                }
+                if let Some(rot) = rotation {
+                    if rot.is_finite() {
+                        dev.rotation = Some(rot);
+                    }
+                }
+                found = true;
+                break;
             }
-            if let Some(ch) = channels.as_ref() {
-                dev.channels = Some(ch.clone());
-            }
-            if let Some(nx) = x {
-                dev.x = nx;
-            }
-            if let Some(ny) = y {
-                dev.y = ny;
-            }
-            found = true;
-            break;
         }
-    }
-    if !found {
-        anyhow::bail!("Device {} not found in scene", device_id);
-    }
-    let payload = serde_json::to_string_pretty(&parsed)?;
-    if let Some(parent) = resolved.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&resolved, payload)?;
-    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
-    let devices = normalize_devices(parsed.devices);
-    let created_at = if parsed.created_at.trim().is_empty() {
-        now_iso()
-    } else {
-        parsed.created_at.clone()
-    };
-    Ok(Scene {
-        name: parsed.name,
-        created_at,
-        devices,
-        cues: parsed.cues,
-        trusses: parsed.trusses,
-        path: resolved.to_string_lossy().to_string(),
+        if !found {
+            anyhow::bail!("Device {} not found in scene", device_id);
+        }
+        Ok(())
     })
 }
 
@@ -381,30 +333,229 @@ pub fn set_trusses(
     trusses: Vec<crate::TrussLayout>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
-    let raw = fs::read_to_string(&resolved)
-        .with_context(|| format!("Reading scene {}", resolved.display()))?;
-    let mut parsed: SceneFile = serde_json::from_str(&raw)?;
-    parsed.trusses = trusses;
-    let payload = serde_json::to_string_pretty(&parsed)?;
-    if let Some(parent) = resolved.parent() {
-        fs::create_dir_all(parent)?;
+    update_scene_with(&resolved, |parsed| {
+        parsed.trusses = trusses;
+        Ok(())
+    })
+}
+
+pub fn flush_scene_writes() -> anyhow::Result<()> {
+    let mut cache = SCENE_CACHE.lock().unwrap();
+    let now = Instant::now();
+    let mut first_error: Option<anyhow::Error> = None;
+    for (path, entry) in cache.scenes.iter_mut() {
+        if !entry.dirty {
+            continue;
+        }
+        let path_buf = PathBuf::from(path);
+        if let Err(err) = persist_scene_file(&path_buf, &entry.scene) {
+            if first_error.is_none() {
+                first_error = Some(err);
+            }
+            entry.dirty = true;
+        } else {
+            entry.dirty = false;
+            entry.last_write = Some(now);
+        }
     }
-    fs::write(&resolved, payload)?;
-    persist_active_scene(Some(resolved.to_string_lossy().to_string()))?;
-    let devices = normalize_devices(parsed.devices);
+    cache.flush_scheduled = false;
+    if let Some(err) = first_error {
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn scene_cache_key(path: &Path) -> String {
+    path.to_string_lossy().to_string()
+}
+
+fn load_scene_file(path: &Path) -> anyhow::Result<SceneFile> {
+    let raw = fs::read_to_string(path)
+        .with_context(|| format!("Reading scene {}", path.display()))?;
+    let parsed: SceneFile = serde_json::from_str(&raw)?;
+    Ok(parsed)
+}
+
+fn build_scene(path: &Path, parsed: &SceneFile) -> Scene {
+    let devices = normalize_devices(parsed.devices.clone());
     let created_at = if parsed.created_at.trim().is_empty() {
         now_iso()
     } else {
         parsed.created_at.clone()
     };
-    Ok(Scene {
-        name: parsed.name,
+    Scene {
+        name: parsed.name.clone(),
         created_at,
         devices,
-        cues: parsed.cues,
-        trusses: parsed.trusses,
-        path: resolved.to_string_lossy().to_string(),
-    })
+        cues: parsed.cues.clone(),
+        trusses: parsed.trusses.clone(),
+        path: path.to_string_lossy().to_string(),
+    }
+}
+
+fn persist_scene_file(path: &Path, parsed: &SceneFile) -> anyhow::Result<()> {
+    let payload = serde_json::to_string_pretty(parsed)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, payload)?;
+    persist_active_scene(Some(path.to_string_lossy().to_string()))?;
+    Ok(())
+}
+
+fn ensure_cached_scene<'a>(
+    cache: &'a mut SceneCache,
+    path: &Path,
+) -> anyhow::Result<&'a mut CachedScene> {
+    let key = scene_cache_key(path);
+    if !cache.scenes.contains_key(&key) {
+        let parsed = load_scene_file(path)?;
+        cache.scenes.insert(
+            key.clone(),
+            CachedScene {
+                scene: parsed,
+                dirty: false,
+                last_write: None,
+            },
+        );
+    }
+    Ok(cache
+        .scenes
+        .get_mut(&key)
+        .expect("scene cache entry missing"))
+}
+
+fn update_scene_with<F>(resolved: &Path, mutator: F) -> anyhow::Result<Scene>
+where
+    F: FnOnce(&mut SceneFile) -> anyhow::Result<()>,
+{
+    let mut cache = SCENE_CACHE.lock().unwrap();
+    {
+        let entry = ensure_cached_scene(&mut cache, resolved)?;
+        mutator(&mut entry.scene)?;
+    }
+    let scene = {
+        let entry = ensure_cached_scene(&mut cache, resolved)?;
+        build_scene(resolved, &entry.scene)
+    };
+    maybe_flush_scene(&mut cache, resolved)?;
+    Ok(scene)
+}
+
+fn maybe_flush_scene(cache: &mut SceneCache, path: &Path) -> anyhow::Result<()> {
+    let key = scene_cache_key(path);
+    let should_schedule = {
+        let entry = cache
+            .scenes
+            .get_mut(&key)
+            .ok_or_else(|| anyhow::anyhow!("Scene cache missing for {}", key))?;
+        let now = Instant::now();
+        let should_write = entry
+            .last_write
+            .map(|last| now.duration_since(last) >= WRITE_THROTTLE)
+            .unwrap_or(true);
+        if should_write {
+            persist_scene_file(path, &entry.scene)?;
+            entry.last_write = Some(now);
+            entry.dirty = false;
+            false
+        } else {
+            entry.dirty = true;
+            true
+        }
+    };
+    if should_schedule {
+        schedule_flush_if_needed(cache);
+    }
+    Ok(())
+}
+
+fn schedule_flush_if_needed(cache: &mut SceneCache) {
+    if cache.flush_scheduled {
+        return;
+    }
+    let now = Instant::now();
+    if next_flush_delay(cache, now).is_none() {
+        return;
+    }
+    cache.flush_scheduled = true;
+    thread::spawn(move || flush_worker());
+}
+
+fn flush_worker() {
+    loop {
+        let delay = {
+            let mut cache = SCENE_CACHE.lock().unwrap();
+            let now = Instant::now();
+            match next_flush_delay(&cache, now) {
+                Some(delay) => delay,
+                None => {
+                    cache.flush_scheduled = false;
+                    return;
+                }
+            }
+        };
+        if !delay.is_zero() {
+            thread::sleep(delay);
+        }
+        flush_due_scenes();
+    }
+}
+
+fn next_flush_delay(cache: &SceneCache, now: Instant) -> Option<Duration> {
+    let mut next_due: Option<Instant> = None;
+    for entry in cache.scenes.values() {
+        if !entry.dirty {
+            continue;
+        }
+        let due = entry
+            .last_write
+            .map(|last| last + WRITE_THROTTLE)
+            .unwrap_or(now);
+        next_due = Some(match next_due {
+            Some(existing) if existing <= due => existing,
+            _ => due,
+        });
+    }
+    match next_due {
+        None => None,
+        Some(due) => {
+            if due <= now {
+                Some(Duration::from_secs(0))
+            } else {
+                Some(due.duration_since(now))
+            }
+        }
+    }
+}
+
+fn flush_due_scenes() {
+    let mut cache = SCENE_CACHE.lock().unwrap();
+    let now = Instant::now();
+    let keys: Vec<String> = cache.scenes.keys().cloned().collect();
+    for key in keys {
+        let Some(entry) = cache.scenes.get_mut(&key) else {
+            continue;
+        };
+        if !entry.dirty {
+            continue;
+        }
+        let due = entry
+            .last_write
+            .map(|last| last + WRITE_THROTTLE)
+            .unwrap_or(now);
+        if due > now {
+            continue;
+        }
+        let path = PathBuf::from(&key);
+        if let Err(err) = persist_scene_file(&path, &entry.scene) {
+            eprintln!("[lighting_engine] Failed to persist scene {}: {}", key, err);
+            entry.dirty = true;
+        } else {
+            entry.dirty = false;
+            entry.last_write = Some(now);
+        }
+    }
 }
 
 fn resolve_scene_path(path: Option<String>) -> anyhow::Result<PathBuf> {

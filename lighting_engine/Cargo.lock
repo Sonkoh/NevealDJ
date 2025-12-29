@@ -382,6 +382,7 @@ dependencies = [
  "dirs",
  "napi",
  "napi-derive",
+ "once_cell",
  "serde",
  "serde_json",
 ]
