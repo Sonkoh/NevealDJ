@@ -1,5 +1,5 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useLightingContext } from "../context/LightingContext";
 import type { RefObject } from "react";
 import { notifyError } from "../../../shared/utils/notifications";
@@ -133,6 +133,7 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<Devi
         <div
             style={{ ...style, backgroundColor: isSelected ? "var(--color-gray-900)" : undefined, color: node.data.enabled || node.data.id == "root" ? undefined : "var(--color-gray-500)" }}
             ref={dragHandle}
+            data-tree-node-id={node.data.id}
             data-selected={isSelected ? "true" : undefined}
             tabIndex={node.data.id === "root" ? -1 : 0}
             className="cursor-pointer"
@@ -396,6 +397,54 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
         [activeScene, devices, selectedTreeIds, treeDeviceIds],
     );
 
+    const handleContextMenu = useCallback(
+        (event: ReactMouseEvent<HTMLDivElement>) => {
+            const target = event.target as HTMLElement | null;
+            const nodeEl = target?.closest?.("[data-tree-node-id]") as HTMLElement | null;
+            const rawId = nodeEl?.getAttribute("data-tree-node-id");
+            const deviceId = rawId && rawId !== "root" ? String(rawId) : null;
+            event.preventDefault();
+            event.stopPropagation();
+            let selectionIds = selectedDeviceIds;
+            if (deviceId) {
+                const treeSelected = selectedDeviceIds.filter((id) => treeDeviceIds.has(String(id)));
+                const nonTreeSelected = selectedDeviceIds.filter(
+                    (id) => !treeDeviceIds.has(String(id)),
+                );
+                const alreadySelected = treeSelected.includes(deviceId);
+                let nextTree = treeSelected;
+                if (event.shiftKey) {
+                    if (!alreadySelected) nextTree = [...treeSelected, deviceId];
+                } else if (!alreadySelected) {
+                    nextTree = [deviceId];
+                }
+                const merged = Array.from(new Set([...nonTreeSelected, ...nextTree]));
+                selectionIds = merged;
+                if (
+                    merged.length !== selectedDeviceIds.length ||
+                    merged.some((id, index) => id !== selectedDeviceIds[index])
+                ) {
+                    setSelectedDeviceIds(merged);
+                    setChannelInput("");
+                }
+                setActiveDeviceId(deviceId);
+            }
+            window.dispatchEvent(
+                new CustomEvent("lighting:context-menu", {
+                    detail: {
+                        source: "tree",
+                        deviceId,
+                        x: event.clientX,
+                        y: event.clientY,
+                        shiftKey: event.shiftKey,
+                        selectionIds,
+                    },
+                }),
+            );
+        },
+        [selectedDeviceIds, setActiveDeviceId, setChannelInput, setSelectedDeviceIds, treeDeviceIds],
+    );
+
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             if (!selectedTreeIds.length) return;
@@ -466,7 +515,12 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     };
 
     return (
-        <div ref={containerRef} className="p-1 h-full overflow-auto">
+        <div
+            ref={containerRef}
+            data-lighting-tree
+            className="p-1 h-full overflow-auto"
+            onContextMenu={handleContextMenu}
+        >
             <Tree
                 ref={internalTreeRef}
                 data={treeData}
@@ -482,7 +536,11 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
                     const ids = (nodes ?? [])
                         .map((n) => String(n?.data?.id ?? ""))
                         .filter((id) => id && id !== "root");
-                    setSelectedDeviceIds(ids);
+                    const nonTreeSelected = selectedDeviceIds.filter(
+                        (id) => !treeDeviceIds.has(String(id)),
+                    );
+                    const merged = Array.from(new Set([...nonTreeSelected, ...ids]));
+                    setSelectedDeviceIds(merged);
                     setChannelInput("");
                     const first = ids[0] ?? null;
                     setActiveDeviceId(first);

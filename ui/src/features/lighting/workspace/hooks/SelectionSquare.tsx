@@ -9,6 +9,13 @@ type SelectionBox = {
     endY: number;
 };
 
+type RightClickState = {
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startPoint: { x: number; y: number } | null;
+};
+
 const getDevicePosition = (device: any) => {
     const pos =
         device?.position && typeof device.position === "object"
@@ -27,6 +34,7 @@ export default function SelectionSquare() {
     const zoomRef = useRef(zoom);
     const devicesRef = useRef(devices);
     const selectionRef = useRef<SelectionBox | null>(null);
+    const rightClickRef = useRef<RightClickState | null>(null);
     const suppressContextMenuRef = useRef(false);
 
     useEffect(() => {
@@ -57,10 +65,8 @@ export default function SelectionSquare() {
 
         const handlePointerDown = (event: PointerEvent) => {
             if (event.button !== 2) return;
-            if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-            const target = event.target as HTMLElement | null;
-            const deviceEl = target?.closest?.("[data-device-id]") as HTMLElement | null;
-            if (deviceEl && deviceEl.dataset.deviceKind !== "truss") return;
+            if (event.altKey || event.metaKey || event.ctrlKey) return;
+            // Allow selection square to start on any device so lights and trusses can be selected together.
             const point = getPoint(event.clientX, event.clientY);
             if (!point) return;
             event.preventDefault();
@@ -70,18 +76,34 @@ export default function SelectionSquare() {
                 // ignore focus errors
             }
             suppressContextMenuRef.current = true;
-            setSelectedDeviceIds([]);
-            setActiveDeviceId(null);
-            const box = {
-                startX: point.x,
-                startY: point.y,
-                endX: point.x,
-                endY: point.y,
+            rightClickRef.current = {
+                pointerId: event.pointerId,
+                startClientX: event.clientX,
+                startClientY: event.clientY,
+                startPoint: point,
             };
-            selectionRef.current = box;
-            setSelectionBox(box);
 
             const handleMove = (moveEvent: PointerEvent) => {
+                const state = rightClickRef.current;
+                if (!state || moveEvent.pointerId !== state.pointerId) return;
+                const dx = moveEvent.clientX - state.startClientX;
+                const dy = moveEvent.clientY - state.startClientY;
+                const moved = Math.max(Math.abs(dx), Math.abs(dy)) > 3;
+                if (!selectionRef.current && moved) {
+                    const start = state.startPoint ?? getPoint(state.startClientX, state.startClientY);
+                    if (!start) return;
+                    setSelectedDeviceIds([]);
+                    setActiveDeviceId(null);
+                    const box = {
+                        startX: start.x,
+                        startY: start.y,
+                        endX: start.x,
+                        endY: start.y,
+                    };
+                    selectionRef.current = box;
+                    setSelectionBox(box);
+                }
+                if (!selectionRef.current) return;
                 const next = getPoint(moveEvent.clientX, moveEvent.clientY);
                 if (!next) return;
                 setSelectionBox((prev) => {
@@ -92,7 +114,10 @@ export default function SelectionSquare() {
                 });
             };
 
-            const handleUp = () => {
+            const handleUp = (upEvent: PointerEvent) => {
+                const state = rightClickRef.current;
+                if (!state || upEvent.pointerId !== state.pointerId) return;
+                rightClickRef.current = null;
                 const current = selectionRef.current;
                 selectionRef.current = null;
                 setSelectionBox(null);
@@ -107,6 +132,21 @@ export default function SelectionSquare() {
                         .map((item) => item.id);
                     setSelectedDeviceIds(ids);
                     setActiveDeviceId(ids[0] ?? null);
+                } else {
+                    const target = upEvent.target as HTMLElement | null;
+                    const deviceEl = target?.closest?.("[data-device-id]") as HTMLElement | null;
+                    const deviceId = deviceEl?.getAttribute("data-device-id");
+                    window.dispatchEvent(
+                        new CustomEvent("lighting:context-menu", {
+                            detail: {
+                                source: "workspace",
+                                deviceId: deviceId ? String(deviceId) : null,
+                                x: upEvent.clientX,
+                                y: upEvent.clientY,
+                                shiftKey: upEvent.shiftKey,
+                            },
+                        }),
+                    );
                 }
                 window.removeEventListener("pointermove", handleMove);
                 window.removeEventListener("pointerup", handleUp);

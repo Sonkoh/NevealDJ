@@ -56,6 +56,7 @@ class ParLed extends Device {
 117 81 -2 105 -7 151 -30z"/>
         </g>
     </svg>)
+
     render(dmxValues: Record<number, number>) {
         const ch = (name: string) =>
             dmxValues[

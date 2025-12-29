@@ -7,6 +7,7 @@ import { PALETTE } from "./constants";
 import * as Cursor from "./hooks/Cursor";
 import SelectionSquare from "./hooks/SelectionSquare";
 import Guides from "./hooks/Guides";
+import ContextMenu from "./hooks/ContextMenu";
 
 function Workspace() {
     const {
@@ -55,6 +56,7 @@ function Workspace() {
             <Drag />
             <SelectionSquare />
             <Guides />
+            <ContextMenu />
         </div>
     );
 }

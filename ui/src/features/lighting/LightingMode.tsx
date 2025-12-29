@@ -18,7 +18,6 @@ function LightingMode() {
     selectedScene,
     setSelectedScene,
     devices,
-    selectedDeviceIds,
     setSelectedDeviceIds,
     activeDeviceId,
     setActiveDeviceId,

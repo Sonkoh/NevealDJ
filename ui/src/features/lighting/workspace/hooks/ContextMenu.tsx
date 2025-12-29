@@ -1,0 +1,770 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { notifyError } from "../../../../shared/utils/notifications";
+import { useLightingContext } from "../../context/LightingContext";
+import { mapClientToContent } from "./Cursor";
+import { clamp, nextId } from "../helpers";
+import {
+    DEFAULT_TRUSS_WIDTH_PCT,
+    MAX_POS,
+    MIN_POS,
+    MOVE_STEP_PX,
+    PALETTE,
+} from "../constants";
+
+type ContextMenuSource = "workspace" | "tree";
+
+type ContextMenuDetail = {
+    source: ContextMenuSource;
+    x: number;
+    y: number;
+    deviceId?: string | null;
+    shiftKey?: boolean;
+    selectionIds?: string[];
+};
+
+type MenuState = {
+    source: ContextMenuSource;
+    x: number;
+    y: number;
+    deviceId: string | null;
+    selectionIds?: string[];
+};
+
+type ClipboardItem = {
+    kind: "device" | "truss";
+    position: { x: number; y: number };
+    name?: string;
+    label?: string;
+    enabled?: boolean;
+    assigned_channel?: number | null;
+    channels?: Array<{ key: number; name?: string }>;
+    typeId?: string;
+    width?: number;
+    rotation?: number;
+    color?: string;
+};
+
+type ClipboardState = {
+    items: ClipboardItem[];
+    origin: { x: number; y: number };
+};
+
+const CONTEXT_MENU_EVENT = "lighting:context-menu";
+
+const paletteById = new Map<string, any>();
+PALETTE.forEach((Item: any) => {
+    const id = String(Item?.ID ?? "").toUpperCase();
+    if (id) paletteById.set(id, Item);
+});
+
+const isTrussDevice = (device: any) => {
+    if (!device) return false;
+    if (device.device === false) return true;
+    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? device.type ?? "").toUpperCase();
+    return type === "TRUSS";
+};
+
+const getDeviceTypeId = (device: any) => {
+    const raw = device?.ID ?? device?.device_type ?? device?.deviceType ?? device?.type;
+    const id = raw == null ? "" : String(raw);
+    return id ? id.toUpperCase() : "";
+};
+
+const getDevicePosition = (device: any) => {
+    const pos =
+        device?.position && typeof device.position === "object"
+            ? device.position
+            : { x: device?.x, y: device?.y };
+    const x = Number(pos?.x);
+    const y = Number(pos?.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x, y };
+};
+
+export default function ContextMenu() {
+    const {
+        devices,
+        addDevice,
+        setDevices,
+        selectedDeviceIds,
+        setSelectedDeviceIds,
+        setActiveDeviceId,
+        stageRef,
+        pan,
+        zoom,
+        configScenePath,
+        selectedScene,
+    } = useLightingContext();
+    const [menu, setMenu] = useState<MenuState | null>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const clipboardRef = useRef<ClipboardState | null>(null);
+    const [, setClipboardVersion] = useState(0);
+    const pasteIndexRef = useRef(0);
+    const lastContextPointRef = useRef<{ x: number; y: number } | null>(null);
+
+    const scenePath =
+        configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+
+    const selection = useMemo(() => {
+        const selectionIds = menu?.selectionIds ?? selectedDeviceIds;
+        const byId = new Map<string, any>();
+        devices.forEach((device) => byId.set(String(device?.id), device));
+        const ordered = selectionIds
+            .map((id) => byId.get(String(id)))
+            .filter(Boolean);
+        if (menu?.deviceId) {
+            const fallback = byId.get(String(menu.deviceId));
+            if (fallback && !ordered.includes(fallback)) ordered.push(fallback);
+        }
+        return ordered;
+    }, [devices, menu?.deviceId, menu?.selectionIds, selectedDeviceIds]);
+
+    const hasSelection = selection.length > 0;
+    const hasClipboard = Boolean(clipboardRef.current?.items?.length);
+
+    const buildClipboardFromSelection = useCallback((items: any[]) => {
+        const mapped = items
+            .map((device) => {
+                const position = getDevicePosition(device);
+                if (!position) return null;
+                if (isTrussDevice(device)) {
+                    const width = Number(device?.width);
+                    const rotation = Number(device?.rotation);
+                    return {
+                        kind: "truss",
+                        position,
+                        label: device?.label ?? device?.name ?? "Truss",
+                        name: device?.name ?? device?.label,
+                        width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PCT,
+                        rotation: Number.isFinite(rotation) ? rotation : 0,
+                        color: device?.color ?? undefined,
+                    } as ClipboardItem;
+                }
+                const typeId = getDeviceTypeId(device);
+                if (!typeId || typeId === "TRUSS") return null;
+                const channels = Array.isArray(device?.channels)
+                    ? device.channels.map((ch: any, idx: number) => ({
+                        key: typeof ch?.key === "number" ? ch.key : idx,
+                        name: ch?.name ?? undefined,
+                    }))
+                    : [];
+                const assignedRaw =
+                    device?.assigned_channel !== undefined
+                        ? device.assigned_channel
+                        : device?.assignedChannel ?? null;
+                const assignedNumber =
+                    assignedRaw === null || assignedRaw === undefined ? null : Number(assignedRaw);
+                const assigned =
+                    typeof assignedNumber === "number" && Number.isFinite(assignedNumber)
+                        ? assignedNumber
+                        : null;
+                return {
+                    kind: "device",
+                    position,
+                    name: device?.name ?? device?.label ?? "",
+                    enabled: device?.enabled !== undefined ? Boolean(device.enabled) : true,
+                    assigned_channel: assigned,
+                    channels,
+                    typeId,
+                } as ClipboardItem;
+            })
+            .filter(Boolean) as ClipboardItem[];
+        if (!mapped.length) return null;
+        const minX = Math.min(...mapped.map((item) => item.position.x));
+        const minY = Math.min(...mapped.map((item) => item.position.y));
+        return { items: mapped, origin: { x: minX, y: minY } } as ClipboardState;
+    }, []);
+
+    const closeMenu = useCallback(() => setMenu(null), []);
+
+    const updateClipboard = useCallback((next: ClipboardState | null) => {
+        clipboardRef.current = next;
+        setClipboardVersion((prev) => prev + 1);
+    }, []);
+
+    const deleteSelection = useCallback(
+        async (items: any[]) => {
+            if (!items.length) return;
+            if (!scenePath) {
+                notifyError("No hay escena activa.", "lighting");
+                return;
+            }
+            const api = (window as any).nevealdj;
+            const tasks: Promise<unknown>[] = [];
+            const fallback: any[] = [];
+
+            items.forEach((device) => {
+                if (typeof device?.delete === "function") {
+                    tasks.push(device.delete(scenePath));
+                } else {
+                    fallback.push(device);
+                }
+            });
+
+            const trussFallback = fallback.filter((device) => isTrussDevice(device));
+            const deviceFallback = fallback.filter((device) => !isTrussDevice(device));
+
+            if (deviceFallback.length) {
+                if (!api?.deleteLightingDevice) {
+                    notifyError("Lighting API unavailable.", "lighting");
+                    return;
+                }
+                tasks.push(
+                    (async () => {
+                        const results = await Promise.allSettled(
+                            deviceFallback.map((device) =>
+                                api.deleteLightingDevice({
+                                    path: scenePath ?? undefined,
+                                    deviceId: String(device?.id ?? ""),
+                                }),
+                            ),
+                        );
+                        results.forEach((result, index) => {
+                            if (result.status === "fulfilled") {
+                                const device = deviceFallback[index];
+                                if (!device) return;
+                                window.dispatchEvent(
+                                    new CustomEvent("dmx-device-removed", {
+                                        detail: { deviceId: String(device?.id ?? "") },
+                                    }),
+                                );
+                            }
+                        });
+                    })(),
+                );
+            }
+
+            if (trussFallback.length) {
+                if (!api?.readLightingScene || !api?.setLightingTrusses) {
+                    notifyError("Lighting API unavailable.", "lighting");
+                    return;
+                }
+                tasks.push(
+                    (async () => {
+                        const sceneData = await api.readLightingScene(scenePath);
+                        const trusses = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
+                        const removeIds = new Set(trussFallback.map((truss) => String(truss?.id)));
+                        const next = trusses.filter((truss: any) => !removeIds.has(String(truss?.id)));
+                        await api.setLightingTrusses({ path: scenePath, trusses: next });
+                        trussFallback.forEach((truss) => {
+                            window.dispatchEvent(
+                                new CustomEvent("dmx-device-removed", {
+                                    detail: { deviceId: String(truss?.id ?? "") },
+                                }),
+                            );
+                        });
+                    })(),
+                );
+            }
+
+            if (tasks.length) {
+                await Promise.allSettled(tasks);
+            } else if (fallback.length) {
+                setDevices((prev) =>
+                    prev.filter((device) => !fallback.some((item) => String(item?.id) === String(device?.id))),
+                );
+            }
+
+            setSelectedDeviceIds([]);
+            setActiveDeviceId(null);
+        },
+        [scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds],
+    );
+
+    const getAnchorPercent = useCallback(
+        (clientX?: number | null, clientY?: number | null) => {
+            const stage = stageRef.current;
+            if (!stage) return { x: 50, y: 50 };
+            const rect = stage.getBoundingClientRect();
+            if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 50, y: 50 };
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const safeX =
+                typeof clientX === "number" &&
+                    clientX >= rect.left &&
+                    clientX <= rect.right
+                    ? clientX
+                    : centerX;
+            const safeY =
+                typeof clientY === "number" &&
+                    clientY >= rect.top &&
+                    clientY <= rect.bottom
+                    ? clientY
+                    : centerY;
+            const mapped = mapClientToContent(stage, safeX, safeY, pan, zoom);
+            if (!mapped || mapped.width <= 0 || mapped.height <= 0) return { x: 50, y: 50 };
+            return { x: (mapped.x / mapped.width) * 100, y: (mapped.y / mapped.height) * 100 };
+        },
+        [pan, stageRef, zoom],
+    );
+
+    const getPasteOffset = useCallback((stepIndex: number) => {
+        const stage = stageRef.current;
+        if (!stage || stepIndex <= 0) return { x: 0, y: 0 };
+        const rect = stage.getBoundingClientRect();
+        if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+        const offsetPx = MOVE_STEP_PX * 2 * stepIndex;
+        return {
+            x: (offsetPx / rect.width) * 100,
+            y: (offsetPx / rect.height) * 100,
+        };
+    }, [stageRef]);
+
+    const pasteItems = useCallback(
+        async (options?: { clipboard?: ClipboardState | null; offsetStep?: number }) => {
+            const clipboard = options?.clipboard ?? clipboardRef.current;
+            if (!clipboard?.items?.length) return;
+            if (!scenePath) {
+                notifyError("No hay escena activa.", "lighting");
+                return;
+            }
+            const api = (window as any).nevealdj;
+            if (!api) {
+                notifyError("Lighting API unavailable.", "lighting");
+                return;
+            }
+
+            const pointer = lastContextPointRef.current;
+            const anchor = getAnchorPercent(pointer?.x ?? null, pointer?.y ?? null);
+            const stepIndex = pasteIndexRef.current + (options?.offsetStep ?? 0);
+            const offset = getPasteOffset(stepIndex);
+            pasteIndexRef.current = stepIndex + 1;
+
+            const positioned = clipboard.items.map((item, index) => {
+                const x = clamp(
+                    anchor.x + (item.position.x - clipboard.origin.x) + offset.x,
+                    MIN_POS,
+                    MAX_POS,
+                );
+                const y = clamp(
+                    anchor.y + (item.position.y - clipboard.origin.y) + offset.y,
+                    MIN_POS,
+                    MAX_POS,
+                );
+                return { item, index, position: { x, y } };
+            });
+
+            const trussEntries = positioned
+                .filter((entry) => entry.item.kind === "truss")
+                .map((entry) => ({ ...entry, id: String(nextId()) }));
+            const trussIdByIndex = new Map<number, string>(
+                trussEntries.map((entry) => [entry.index, entry.id]),
+            );
+            const deviceIdByIndex = new Map<number, string>();
+
+            if (trussEntries.length) {
+                if (!api?.readLightingScene || !api?.setLightingTrusses) {
+                    notifyError("Lighting API unavailable.", "lighting");
+                    return;
+                }
+                try {
+                    const sceneData = await api.readLightingScene(scenePath);
+                    const existing = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
+                    const newTrusses = trussEntries.map(({ item, id, position }) => ({
+                        id,
+                        label: item.label ?? item.name ?? "Truss",
+                        x: position.x,
+                        y: position.y,
+                        width:
+                            Number.isFinite(Number(item.width)) ? Number(item.width) : DEFAULT_TRUSS_WIDTH_PCT,
+                        rotation: Number.isFinite(Number(item.rotation)) ? Number(item.rotation) : 0,
+                        color: item.color ?? undefined,
+                    }));
+                    await api.setLightingTrusses({ path: scenePath, trusses: [...existing, ...newTrusses] });
+                    const TrussClass = paletteById.get("TRUSS");
+                    if (TrussClass) {
+                        newTrusses.forEach((truss) => {
+                            const trussDevice: any = new TrussClass(
+                                truss.id,
+                                truss.label ?? "Truss",
+                                [],
+                                { x: truss.x, y: truss.y },
+                            );
+                            trussDevice.device_type = "TRUSS";
+                            trussDevice.width = truss.width;
+                            trussDevice.rotation = truss.rotation;
+                            trussDevice.color = truss.color;
+                            trussDevice.label = truss.label;
+                            addDevice(trussDevice);
+                        });
+                    }
+                } catch (err) {
+                    console.warn("[ContextMenu] failed to paste trusses", err);
+                    notifyError("No se pudieron pegar algunos trusses.", "lighting");
+                }
+            }
+
+            const deviceEntries = positioned.filter((entry) => entry.item.kind === "device");
+            if (deviceEntries.length && !api?.addLightingDevice) {
+                notifyError("Lighting API unavailable.", "lighting");
+                return;
+            }
+
+            for (const entry of deviceEntries) {
+                const typeId = entry.item.typeId ? entry.item.typeId.toUpperCase() : "";
+                if (!typeId) continue;
+                const DeviceClass = paletteById.get(typeId);
+                if (!DeviceClass) continue;
+                try {
+                    const result = await api.addLightingDevice(scenePath, typeId);
+                    const node = result?.devices?.[result.devices.length - 1];
+                    if (!node) continue;
+                    const deviceId = String(node.id);
+                    deviceIdByIndex.set(entry.index, deviceId);
+                    const payload: any = {
+                        path: scenePath,
+                        deviceId,
+                        x: entry.position.x,
+                        y: entry.position.y,
+                    };
+                    if (entry.item.name) payload.name = entry.item.name;
+                    if (entry.item.enabled !== undefined) payload.enabled = entry.item.enabled;
+                    if (Array.isArray(entry.item.channels)) payload.channels = entry.item.channels;
+                    if (api?.setLightingDeviceMeta) {
+                        await api.setLightingDeviceMeta(payload);
+                    }
+                    const assignedRaw = entry.item.assigned_channel;
+                    const assigned =
+                        typeof assignedRaw === "number" && Number.isFinite(assignedRaw)
+                            ? assignedRaw
+                            : null;
+                    if (assigned !== null && api?.setLightingDeviceChannel) {
+                        await api.setLightingDeviceChannel({
+                            path: scenePath,
+                            deviceId,
+                            channel: assigned,
+                        });
+                    }
+                    const channels = Array.isArray(entry.item.channels)
+                        ? entry.item.channels
+                        : Array.isArray(node?.channels)
+                            ? node.channels
+                            : [];
+                    const name = entry.item.name ?? node?.name ?? DeviceClass.LABEL ?? "Device";
+                    const instance: any = new DeviceClass(deviceId, name, channels, entry.position);
+                    if (entry.item.enabled !== undefined) instance.enabled = entry.item.enabled;
+                    if (assigned !== null) instance.assigned_channel = assigned;
+                    instance.device_type = typeId;
+                    instance.channels = channels;
+                    addDevice(instance);
+                } catch (err) {
+                    console.warn("[ContextMenu] failed to paste device", err);
+                }
+            }
+
+            const createdIds = positioned
+                .map((entry) =>
+                    entry.item.kind === "truss"
+                        ? trussIdByIndex.get(entry.index)
+                        : deviceIdByIndex.get(entry.index),
+                )
+                .filter(Boolean) as string[];
+            if (createdIds.length) {
+                setSelectedDeviceIds(createdIds);
+                setActiveDeviceId(createdIds[0] ?? null);
+            }
+        },
+        [
+            addDevice,
+            getAnchorPercent,
+            getPasteOffset,
+            scenePath,
+            setActiveDeviceId,
+            setSelectedDeviceIds,
+        ],
+    );
+
+    const handleCopy = useCallback(() => {
+        if (!hasSelection) return;
+        const clip = buildClipboardFromSelection(selection);
+        if (!clip) return;
+        updateClipboard(clip);
+        pasteIndexRef.current = 0;
+        closeMenu();
+    }, [buildClipboardFromSelection, closeMenu, hasSelection, selection, updateClipboard]);
+
+    const handleCut = useCallback(async () => {
+        if (!hasSelection) return;
+        const clip = buildClipboardFromSelection(selection);
+        if (!clip) return;
+        updateClipboard(clip);
+        pasteIndexRef.current = 0;
+        closeMenu();
+        await deleteSelection(selection);
+    }, [buildClipboardFromSelection, closeMenu, deleteSelection, hasSelection, selection, updateClipboard]);
+
+    const handlePaste = useCallback(
+        async (offsetStep = 0, clipboard?: ClipboardState | null) => {
+            closeMenu();
+            await pasteItems({ clipboard: clipboard ?? undefined, offsetStep });
+        },
+        [closeMenu, pasteItems],
+    );
+
+    const handleDuplicate = useCallback(async () => {
+        if (!hasSelection) return;
+        const clip = buildClipboardFromSelection(selection);
+        if (!clip) return;
+        closeMenu();
+        await pasteItems({ clipboard: clip, offsetStep: 1 });
+    }, [buildClipboardFromSelection, closeMenu, hasSelection, pasteItems, selection]);
+
+    const handleDelete = useCallback(async () => {
+        if (!hasSelection) return;
+        closeMenu();
+        await deleteSelection(selection);
+    }, [closeMenu, deleteSelection, hasSelection, selection]);
+
+    const handleSelectAll = useCallback(() => {
+        const ids = devices.map((device) => String(device?.id ?? "")).filter(Boolean);
+        setSelectedDeviceIds(ids);
+        setActiveDeviceId(ids[0] ?? null);
+        closeMenu();
+    }, [closeMenu, devices, setActiveDeviceId, setSelectedDeviceIds]);
+
+    useEffect(() => {
+        const handleOpen = (event: Event) => {
+            const detail = (event as CustomEvent<ContextMenuDetail>).detail;
+            if (!detail) return;
+            const deviceId = detail.deviceId ? String(detail.deviceId) : null;
+            lastContextPointRef.current = { x: detail.x, y: detail.y };
+            let nextSelectionIds: string[] | undefined = detail.selectionIds;
+            if (!nextSelectionIds && deviceId && detail.source === "workspace") {
+                const current = selectedDeviceIds;
+                const alreadySelected = current.includes(deviceId);
+                let next = current;
+                if (detail.shiftKey) {
+                    if (!alreadySelected) next = [...current, deviceId];
+                } else if (!alreadySelected) {
+                    next = [deviceId];
+                }
+                nextSelectionIds = next;
+                if (next !== current) {
+                    setSelectedDeviceIds(next);
+                }
+                setActiveDeviceId(deviceId);
+            }
+            setMenu({
+                source: detail.source,
+                x: detail.x,
+                y: detail.y,
+                deviceId,
+                selectionIds: nextSelectionIds,
+            });
+        };
+        window.addEventListener(CONTEXT_MENU_EVENT, handleOpen as EventListener);
+        return () => window.removeEventListener(CONTEXT_MENU_EVENT, handleOpen as EventListener);
+    }, [selectedDeviceIds, setActiveDeviceId, setSelectedDeviceIds]);
+
+    useEffect(() => {
+        if (!menu) return;
+        const handlePointerDown = (event: PointerEvent) => {
+            if (event.button !== 0) return;
+            const target = event.target as Node | null;
+            if (menuRef.current && target && menuRef.current.contains(target)) return;
+            setMenu(null);
+        };
+        const handleScroll = () => setMenu(null);
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setMenu(null);
+        };
+        window.addEventListener("pointerdown", handlePointerDown, true);
+        window.addEventListener("scroll", handleScroll, true);
+        window.addEventListener("keydown", handleEscape);
+        return () => {
+            window.removeEventListener("pointerdown", handlePointerDown, true);
+            window.removeEventListener("scroll", handleScroll, true);
+            window.removeEventListener("keydown", handleEscape);
+        };
+    }, [menu]);
+
+    useEffect(() => {
+        if (!menu || !menuRef.current) return;
+        const rect = menuRef.current.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const padding = 8;
+        let nextX = menu.x;
+        let nextY = menu.y;
+        if (nextX + rect.width > window.innerWidth - padding) {
+            nextX = Math.max(padding, window.innerWidth - rect.width - padding);
+        }
+        if (nextY + rect.height > window.innerHeight - padding) {
+            nextY = Math.max(padding, window.innerHeight - rect.height - padding);
+        }
+        if (nextX !== menu.x || nextY !== menu.y) {
+            setMenu((prev) => (prev ? { ...prev, x: nextX, y: nextY } : prev));
+        }
+    }, [menu]);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            const target = event.target as HTMLElement | null;
+            if (
+                target &&
+                (target.tagName === "INPUT" ||
+                    target.tagName === "TEXTAREA" ||
+                    target.tagName === "SELECT" ||
+                    target.isContentEditable)
+            ) {
+                return;
+            }
+            const active = document.activeElement as HTMLElement | null;
+            const stage = stageRef.current;
+            const tree = document.querySelector("[data-lighting-tree]") as HTMLElement | null;
+            const withinLighting =
+                Boolean(menu) ||
+                (stage && active && stage.contains(active)) ||
+                (tree && active && tree.contains(active));
+            if (!withinLighting) return;
+
+            const key = event.key;
+            const mod = event.metaKey || event.ctrlKey;
+            if (mod) {
+                const lower = key.toLowerCase();
+                if (lower === "c") {
+                    if (!hasSelection) return;
+                    event.preventDefault();
+                    handleCopy();
+                } else if (lower === "x") {
+                    if (!hasSelection) return;
+                    event.preventDefault();
+                    void handleCut();
+                } else if (lower === "v") {
+                    if (!hasClipboard) return;
+                    event.preventDefault();
+                    void handlePaste();
+                } else if (lower === "d") {
+                    if (!hasSelection) return;
+                    event.preventDefault();
+                    void handleDuplicate();
+                } else if (lower === "a") {
+                    event.preventDefault();
+                    handleSelectAll();
+                }
+                return;
+            }
+
+            if (key === "Delete" || key === "Backspace") {
+                if (!hasSelection) return;
+                if (stage && active && stage.contains(active)) return;
+                event.preventDefault();
+                void handleDelete();
+            }
+        };
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [
+        handleCopy,
+        handleCut,
+        handleDelete,
+        handleDuplicate,
+        handlePaste,
+        handleSelectAll,
+        hasClipboard,
+        hasSelection,
+        menu,
+        stageRef,
+    ]);
+
+    if (!menu || typeof document === "undefined") {
+        return null;
+    }
+
+    const modLabel =
+        typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform)
+            ? "Cmd"
+            : "Ctrl";
+
+    const menuItems: Array<{
+        id: string;
+        label: string;
+        shortcut?: string;
+        disabled?: boolean;
+        onClick: () => void;
+        separator?: boolean;
+    }> = [
+            {
+                id: "copy",
+                label: "Copiar",
+                shortcut: `${modLabel}+C`,
+                disabled: !hasSelection,
+                onClick: handleCopy,
+            },
+            {
+                id: "cut",
+                label: "Cortar",
+                shortcut: `${modLabel}+X`,
+                disabled: !hasSelection || !scenePath,
+                onClick: () => void handleCut(),
+            },
+            {
+                id: "paste",
+                label: "Pegar",
+                shortcut: `${modLabel}+V`,
+                disabled: !hasClipboard || !scenePath,
+                onClick: () => void handlePaste(),
+            },
+            {
+                id: "duplicate",
+                label: "Duplicar",
+                shortcut: `${modLabel}+D`,
+                disabled: !hasSelection || !scenePath,
+                onClick: () => void handleDuplicate(),
+            },
+            { id: "sep-1", label: "", separator: true, onClick: () => undefined },
+            {
+                id: "delete",
+                label: "Eliminar",
+                shortcut: "Del",
+                disabled: !hasSelection || !scenePath,
+                onClick: () => void handleDelete(),
+            },
+            { id: "sep-2", label: "", separator: true, onClick: () => undefined },
+            {
+                id: "select-all",
+                label: "Seleccionar todo",
+                shortcut: `${modLabel}+A`,
+                disabled: devices.length === 0,
+                onClick: handleSelectAll,
+            },
+        ];
+
+    return createPortal(
+        <div
+            ref={menuRef}
+            role="menu"
+            data-context-menu
+            className="fixed z-[100] min-w-[100px] rounded-md border border-[#31363c] bg-[#0e1116] shadow-xl backdrop-blur-sm"
+            style={{ left: menu.x, top: menu.y }}
+        >
+            {menuItems.map((item) => {
+                if (item.separator) {
+                    return <div key={item.id} className="my-1 h-px bg-gray-700/80" />;
+                }
+                return (
+                    <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        disabled={item.disabled}
+                        onClick={() => {
+                            if (item.disabled) return;
+                            item.onClick();
+                        }}
+                        className={`flex w-full items-center justify-between gap-px px-1 py-1 text-xs border-0 bg-transparent ${item.disabled
+                                ? "text-gray-500 cursor-not-allowed"
+                                : "text-gray-100 hover:bg-gray-700/60"
+                            }`}
+                    >
+                        <span>{item.label}</span>
+                        {item.shortcut ? (
+                            <span className="text-[10px] text-gray-400">{item.shortcut}</span>
+                        ) : null}
+                    </button>
+                );
+            })}
+        </div>,
+        document.body,
+    );
+}
