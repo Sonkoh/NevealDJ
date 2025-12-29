@@ -7,6 +7,9 @@ import {
     MAX_POS,
     MIN_POS,
     MOVE_STEP_PX,
+    PAR_LED_BEAM_HEIGHT_DEFAULT,
+    PAR_LED_BEAM_HEIGHT_MAX,
+    PAR_LED_BEAM_HEIGHT_MIN,
     RESIZE_STEP_PX,
     TRUSS_HEIGHT,
 } from "../constants";
@@ -46,6 +49,16 @@ type RotationState = {
     startAngle: number;
     initialRotation: number;
     stepDeg: number;
+    pointerId: number;
+};
+
+type BeamState = {
+    id: string;
+    startX: number;
+    startY: number;
+    axisX: number;
+    axisY: number;
+    startHeight: number;
     pointerId: number;
 };
 
@@ -234,6 +247,7 @@ function Drag() {
     const deviceDragRef = useRef<DeviceDragState | null>(null);
     const resizeRef = useRef<ResizeState | null>(null);
     const rotationRef = useRef<RotationState | null>(null);
+    const beamRef = useRef<BeamState | null>(null);
     const cursorRef = useRef<string | null>(null);
 
     const setDraggingCursor = useCallback(() => {
@@ -326,6 +340,68 @@ function Drag() {
                     startAngle,
                     initialRotation,
                     stepDeg,
+                    pointerId: event.pointerId,
+                };
+                setDraggingCursor();
+                if (nextSelected !== currentSelected) {
+                    setSelectedDeviceIds(nextSelected);
+                }
+                setActiveDeviceId(String(deviceId));
+                event.preventDefault();
+                try {
+                    stage.setPointerCapture(event.pointerId);
+                } catch (err) {
+                    // ignore capture errors
+                }
+                return;
+            }
+            const beamHandle = target?.closest?.("[data-beam-handle]") as HTMLElement | null;
+            if (beamHandle) {
+                const deviceEl = beamHandle.closest("[data-device-id]") as HTMLElement | null;
+                const deviceId = deviceEl?.getAttribute("data-device-id");
+                if (!deviceId) return;
+                const device = devicesRef.current.find((d: any) => String(d.id) === String(deviceId));
+                if (!device) return;
+                const isShift = event.shiftKey;
+                const currentSelected = selectedIdsRef.current;
+                const alreadySelected = currentSelected.includes(String(deviceId));
+                let nextSelected = currentSelected;
+                if (isShift) {
+                    if (!alreadySelected) {
+                        nextSelected = [...currentSelected, String(deviceId)];
+                    }
+                } else if (!alreadySelected) {
+                    nextSelected = [String(deviceId)];
+                }
+                try {
+                    stage.focus();
+                } catch (err) {
+                    // ignore focus errors
+                }
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped) return;
+                const rotationRad = (Number(device.rotation) || 0) * (Math.PI / 180);
+                const axisX = Math.sin(rotationRad);
+                const axisY = -Math.cos(rotationRad);
+                const heightRaw = Number(device.beam_height);
+                const startHeight = clamp(
+                    Number.isFinite(heightRaw) ? heightRaw : PAR_LED_BEAM_HEIGHT_DEFAULT,
+                    PAR_LED_BEAM_HEIGHT_MIN,
+                    PAR_LED_BEAM_HEIGHT_MAX,
+                );
+                beamRef.current = {
+                    id: String(deviceId),
+                    startX: mapped.x,
+                    startY: mapped.y,
+                    axisX,
+                    axisY,
+                    startHeight,
                     pointerId: event.pointerId,
                 };
                 setDraggingCursor();
@@ -599,6 +675,39 @@ function Drag() {
                 );
                 return;
             }
+            const beam = beamRef.current;
+            if (beam) {
+                if (event.pointerId !== beam.pointerId) return;
+                const stage = stageRef.current;
+                if (!stage) return;
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped) return;
+                const dx = mapped.x - beam.startX;
+                const dy = mapped.y - beam.startY;
+                const delta = dx * beam.axisX + dy * beam.axisY;
+                const nextHeight = clamp(
+                    Math.round(beam.startHeight + delta),
+                    PAR_LED_BEAM_HEIGHT_MIN,
+                    PAR_LED_BEAM_HEIGHT_MAX,
+                );
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        if (String(device.id) !== String(beam.id)) return device;
+                        if (device && typeof device.render === "function") {
+                            device.beam_height = nextHeight;
+                            return device;
+                        }
+                        return { ...device, beam_height: nextHeight };
+                    }),
+                );
+                return;
+            }
             const resize = resizeRef.current;
             if (resize) {
                 if (event.pointerId !== resize.pointerId) return;
@@ -759,6 +868,46 @@ function Drag() {
                             );
                         } catch (err) {
                             console.warn("[Drag] failed to persist trusses", err);
+                        }
+                    }
+                }
+                return;
+            }
+            const beam = beamRef.current;
+            if (beam) {
+                if (event.pointerId !== beam.pointerId) return;
+                beamRef.current = null;
+                resetDraggingCursor();
+                setAlignmentGuides(EMPTY_GUIDES);
+                const stage = stageRef.current;
+                if (stage) {
+                    try {
+                        stage.releasePointerCapture(event.pointerId);
+                    } catch (err) {
+                        // ignore release errors
+                    }
+                }
+                const path = scenePathRef.current ?? undefined;
+                if (path) {
+                    const beamDevice = devicesRef.current.find(
+                        (device: any) => String(device.id) === String(beam.id),
+                    );
+                    if (beamDevice && !isTrussDevice(beamDevice)) {
+                        const beamHeight = Number(beamDevice.beam_height);
+                        if (Number.isFinite(beamHeight)) {
+                            try {
+                                const api = (window as any).nevealdj;
+                                const result = api?.setLightingDeviceMeta?.({
+                                    path,
+                                    deviceId: String(beamDevice.id),
+                                    beamHeight,
+                                });
+                                result?.catch?.((err: any) =>
+                                    console.warn("[Drag] failed to persist beam height", err),
+                                );
+                            } catch (err) {
+                                console.warn("[Drag] failed to persist beam height", err);
+                            }
                         }
                     }
                 }

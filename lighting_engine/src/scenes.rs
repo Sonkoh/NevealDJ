@@ -194,6 +194,7 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
         x: 50.0,
         y: 50.0,
         rotation: None,
+        beam_height: None,
         channels: Some(Vec::new()),
         assigned_channel: Some(0),
         position: None,
@@ -270,6 +271,7 @@ pub fn set_device_meta(
     x: Option<f64>,
     y: Option<f64>,
     rotation: Option<f64>,
+    beam_height: Option<f64>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     update_scene_with(&resolved, |parsed| {
@@ -315,6 +317,11 @@ pub fn set_device_meta(
                 if let Some(rot) = rotation {
                     if rot.is_finite() {
                         dev.rotation = Some(rot);
+                    }
+                }
+                if let Some(height) = beam_height {
+                    if height.is_finite() {
+                        dev.beam_height = Some(height);
                     }
                 }
                 found = true;

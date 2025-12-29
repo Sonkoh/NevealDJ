@@ -42,6 +42,7 @@ type ClipboardItem = {
     typeId?: string;
     width?: number;
     rotation?: number;
+    beam_height?: number;
     color?: string;
 };
 
@@ -161,6 +162,8 @@ export default function ContextMenu() {
                         : null;
                 const rotationRaw = Number(device?.rotation);
                 const rotationValue = Number.isFinite(rotationRaw) ? rotationRaw : undefined;
+                const beamRaw = Number(device?.beam_height ?? device?.beamHeight);
+                const beamHeight = Number.isFinite(beamRaw) ? beamRaw : undefined;
                 return {
                     kind: "device",
                     position,
@@ -170,6 +173,7 @@ export default function ContextMenu() {
                     channels,
                     typeId,
                     rotation: rotationValue,
+                    beam_height: beamHeight,
                 } as ClipboardItem;
             })
             .filter(Boolean) as ClipboardItem[];
@@ -425,6 +429,7 @@ export default function ContextMenu() {
                     if (entry.item.enabled !== undefined) payload.enabled = entry.item.enabled;
                     if (Array.isArray(entry.item.channels)) payload.channels = entry.item.channels;
                     if (entry.item.rotation !== undefined) payload.rotation = entry.item.rotation;
+                    if (entry.item.beam_height !== undefined) payload.beamHeight = entry.item.beam_height;
                     if (api?.setLightingDeviceMeta) {
                         await api.setLightingDeviceMeta(payload);
                     }
@@ -450,6 +455,7 @@ export default function ContextMenu() {
                     if (entry.item.enabled !== undefined) instance.enabled = entry.item.enabled;
                     if (assigned !== null) instance.assigned_channel = assigned;
                     if (entry.item.rotation !== undefined) instance.rotation = entry.item.rotation;
+                    if (entry.item.beam_height !== undefined) instance.beam_height = entry.item.beam_height;
                     instance.device_type = typeId;
                     instance.channels = channels;
                     addDevice(instance);

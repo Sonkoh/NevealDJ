@@ -521,8 +521,15 @@ module.exports = () => {
                 ? undefined
                 : Number(payload.rotation);
         const rotation = rawRotation === undefined || Number.isFinite(rawRotation) ? rawRotation : undefined;
+        const rawBeam =
+            payload?.beamHeight === undefined || payload?.beamHeight === null
+                ? payload?.beam_height === undefined || payload?.beam_height === null
+                    ? undefined
+                    : Number(payload.beam_height)
+                : Number(payload.beamHeight);
+        const beamHeight = rawBeam === undefined || Number.isFinite(rawBeam) ? rawBeam : undefined;
         try {
-            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels, x, y, rotation);
+            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels, x, y, rotation, beamHeight);
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
             throw err;

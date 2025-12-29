@@ -70,6 +70,7 @@ export interface LightingDevice {
   x: number
   y: number
   rotation?: number
+  beam_height?: number
   channels?: Array<DeviceChannel>
   assigned_channel?: number
   position?: number
@@ -107,7 +108,7 @@ export declare function setActiveScene(path: string): SceneMeta
 
 export declare function setDeviceChannel(path: string | undefined | null, deviceId: string, channel?: number | undefined | null): Scene
 
-export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null): Scene
+export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null, beamHeight?: number | undefined | null): Scene
 
 export declare function setDmxValue(channel: number, value: number): void
 

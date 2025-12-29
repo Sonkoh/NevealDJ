@@ -1,4 +1,10 @@
 import Device from "./Device";
+import { clamp } from "../helpers";
+import {
+    PAR_LED_BEAM_HEIGHT_DEFAULT,
+    PAR_LED_BEAM_HEIGHT_MAX,
+    PAR_LED_BEAM_HEIGHT_MIN,
+} from "../constants";
 
 class ParLed extends Device {
     public static readonly ID = "PAR_LED" as const;
@@ -69,6 +75,13 @@ class ParLed extends Device {
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
                 ? this.rotation
                 : 0;
+        const beamHeightRaw = Number(this.beam_height);
+        const beamHeight = clamp(
+            Number.isFinite(beamHeightRaw) ? beamHeightRaw : PAR_LED_BEAM_HEIGHT_DEFAULT,
+            PAR_LED_BEAM_HEIGHT_MIN,
+            PAR_LED_BEAM_HEIGHT_MAX,
+        );
+        const beamOffsetPx = beamHeight * 0.04;
         return <div
             key={this.id}
             data-device-id={this.id}
@@ -95,8 +108,8 @@ class ParLed extends Device {
                     <div
                         className="absolute -z-10 pointer-events-none"
                         style={{
-                            width: 64,
-                            height: 220,
+                            width: 48,
+                            height: beamHeight,
                             background: `radial-gradient(ellipse at top, ${color} 0%, ${color} 40%, transparent 70%)`,
                             filter: "blur(2px)",
                             transform: "translate(-50%, -4%)",
@@ -105,6 +118,18 @@ class ParLed extends Device {
                             opacity: ".4"
                         }}
                     />
+                    {this.selected ? (
+                        <div
+                            data-beam-handle
+                            className="absolute z-10 h-3 w-3 rounded-full bg-amber-300 border border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.6)] cursor-ns-resize"
+                            style={{
+                                left: "50%",
+                                top: `calc(32% - ${beamOffsetPx}px)`,
+                                transform: "translate(-50%, -50%)",
+                            }}
+                            title="Alcance"
+                        />
+                    ) : null}
                     <div className={`bg-gray-800 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
                         <div
                             className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"

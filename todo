@@ -1,12 +1,10 @@
-sistema de rotacion par led
-
 optimizacion codigo
 
 al salirse que se guarde en el json la ultima posicion en el escenario
 
-alcance luces
+poder modificar el alcance de las par led
 
-truses mantengan tamaño hasta cuando hago resize
+truses mantengan tamaño hasta cuando hago resize de la ventana
 
 reducir consumo (lag)
 

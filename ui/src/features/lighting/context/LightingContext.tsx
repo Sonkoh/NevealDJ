@@ -190,9 +190,11 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
             if (Number.isFinite(width)) instance.width = width;
             const rotation = Number(item.rotation);
             if (Number.isFinite(rotation)) instance.rotation = rotation;
+            const beamHeight = Number(item.beam_height ?? item.beamHeight);
+            if (Number.isFinite(beamHeight)) instance.beam_height = beamHeight;
             if (item.color !== undefined) instance.color = item.color;
             if (position && typeof position === 'object') {
-              instance.position = { x: position.x ?? 0, y: position.y ?? 0 };
+                instance.position = { x: position.x ?? 0, y: position.y ?? 0 };
             }
             return instance;
           }
@@ -265,6 +267,10 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       if (nextType !== undefined) updates.device_type = nextType;
       if (detail.channels !== undefined) updates.channels = detail.channels;
       if (detail.channel !== undefined) updates.assigned_channel = detail.channel;
+      if (detail.beam_height !== undefined || detail.beamHeight !== undefined) {
+        const nextBeam = Number(detail.beam_height ?? detail.beamHeight);
+        if (Number.isFinite(nextBeam)) updates.beam_height = nextBeam;
+      }
       if (detail.position && typeof detail.position === 'object') {
         updates.position = detail.position;
       } else if (detail.x !== undefined || detail.y !== undefined) {

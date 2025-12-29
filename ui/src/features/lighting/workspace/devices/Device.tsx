@@ -37,6 +37,7 @@ export default class Device {
     public label?: string
     public step: number = 5
     public rotation_step: number = 5
+    public beam_height?: number
 
     constructor(id: string, name: string, channels: Array<Channel>, position: { x: number; y: number }) {
         this.ID = (this.constructor as any).ID;

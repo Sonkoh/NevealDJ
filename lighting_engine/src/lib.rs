@@ -120,8 +120,20 @@ pub fn set_device_meta(
     x: Option<f64>,
     y: Option<f64>,
     rotation: Option<f64>,
+    beam_height: Option<f64>,
 ) -> Result<Scene> {
-    scenes::set_device_meta(path, device_id, name, enabled, device_type, channels, x, y, rotation)
+    scenes::set_device_meta(
+        path,
+        device_id,
+        name,
+        enabled,
+        device_type,
+        channels,
+        x,
+        y,
+        rotation,
+        beam_height,
+    )
         .map_err(to_napi)
 }
 
