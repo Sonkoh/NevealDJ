@@ -29,6 +29,10 @@ class Truss extends Device {
             typeof this.width === "number" && Number.isFinite(this.width)
                 ? this.width
                 : DEFAULT_TRUSS_WIDTH_PCT;
+        const rotation =
+            typeof this.rotation === "number" && Number.isFinite(this.rotation)
+                ? this.rotation
+                : 0;
         return (
             <div
                 key={this.id}
@@ -37,7 +41,7 @@ class Truss extends Device {
                 style={{
                     left: `${this.position?.x ?? 0}%`,
                     top: `${this.position?.y ?? 0}%`,
-                    transform: "translate(-50%, -50%)",
+                    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
                     width: `${width}%`,
                     height: 24,
                 }}
@@ -68,6 +72,13 @@ class Truss extends Device {
                                 className="absolute top-1/2 -right-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
                             />
                         </>
+                    ) : null}
+                    {this.selected && this.rotable ? (
+                        <div
+                            data-rotate-handle
+                            className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
+                            title="Rotar"
+                        />
                     ) : null}
                 </div>
             </div>

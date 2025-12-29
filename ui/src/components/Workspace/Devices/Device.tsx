@@ -30,11 +30,13 @@ export default class Device {
     public draggable: boolean = true
     public dmxValues: Record<number, number> = {}
     public resizable: boolean = false
+    public rotable: boolean = true
     public width?: number
     public rotation?: number
     public color?: string
     public label?: string
     public step: number = 5
+    public rotation_step: number = 5
 
     constructor(id: string, name: string, channels: Array<Channel>, position: { x: number; y: number }) {
         this.ID = (this.constructor as any).ID;

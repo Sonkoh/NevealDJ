@@ -31,6 +31,16 @@ type ResizeState = {
     pointerId: number;
 };
 
+type RotationState = {
+    id: string;
+    centerX: number;
+    centerY: number;
+    startAngle: number;
+    initialRotation: number;
+    stepDeg: number;
+    pointerId: number;
+};
+
 const IGNORE_DRAG_SELECTOR = "button, input, textarea, select, [data-drag-ignore]";
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const isTrussDevice = (device: any) => {
@@ -40,6 +50,7 @@ const isTrussDevice = (device: any) => {
     return type === "TRUSS";
 };
 const isResizableDevice = (device: any) => Boolean(device?.resizable);
+const isRotatableDevice = (device: any) => Boolean(device?.rotable);
 const toTrussLayout = (device: any) => {
     const pos =
         device?.position && typeof device.position === "object"
@@ -80,6 +91,7 @@ function Drag() {
     const dragRef = useRef<DragState | null>(null);
     const deviceDragRef = useRef<DeviceDragState | null>(null);
     const resizeRef = useRef<ResizeState | null>(null);
+    const rotationRef = useRef<RotationState | null>(null);
     const cursorRef = useRef<string | null>(null);
 
     const setDraggingCursor = useCallback(() => {
@@ -128,6 +140,65 @@ function Drag() {
         const handlePointerDown = (event: PointerEvent) => {
             if (event.button !== 0) return;
             const target = event.target as HTMLElement | null;
+            const rotateHandle = target?.closest?.("[data-rotate-handle]") as HTMLElement | null;
+            if (rotateHandle) {
+                const deviceEl = rotateHandle.closest("[data-device-id]") as HTMLElement | null;
+                const deviceId = deviceEl?.getAttribute("data-device-id");
+                if (!deviceId) return;
+                const device = devicesRef.current.find((d: any) => String(d.id) === String(deviceId));
+                if (!device || !isRotatableDevice(device)) return;
+                const isShift = event.shiftKey;
+                const currentSelected = selectedIdsRef.current;
+                const alreadySelected = currentSelected.includes(String(deviceId));
+                let nextSelected = currentSelected;
+                if (isShift) {
+                    if (!alreadySelected) {
+                        nextSelected = [...currentSelected, String(deviceId)];
+                    }
+                } else if (!alreadySelected) {
+                    nextSelected = [String(deviceId)];
+                }
+                try {
+                    stage.focus();
+                } catch (err) {
+                    // ignore focus errors
+                }
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
+                const centerX = ((device.position?.x ?? 0) / 100) * mapped.width;
+                const centerY = ((device.position?.y ?? 0) / 100) * mapped.height;
+                const startAngle = Math.atan2(mapped.y - centerY, mapped.x - centerX);
+                const initialRotation = Number.isFinite(Number(device.rotation)) ? Number(device.rotation) : 0;
+                const stepRaw = Number(device.rotation_step);
+                const stepDeg = Number.isFinite(stepRaw) && stepRaw > 0 ? stepRaw : 5;
+                rotationRef.current = {
+                    id: String(deviceId),
+                    centerX,
+                    centerY,
+                    startAngle,
+                    initialRotation,
+                    stepDeg,
+                    pointerId: event.pointerId,
+                };
+                setDraggingCursor();
+                if (nextSelected !== currentSelected) {
+                    setSelectedDeviceIds(nextSelected);
+                }
+                setActiveDeviceId(String(deviceId));
+                event.preventDefault();
+                try {
+                    stage.setPointerCapture(event.pointerId);
+                } catch (err) {
+                    // ignore capture errors
+                }
+                return;
+            }
             const resizeHandle = target?.closest?.("[data-resize-edge]") as HTMLElement | null;
             if (resizeHandle) {
                 const edge = resizeHandle.getAttribute("data-resize-edge");
@@ -353,6 +424,39 @@ function Drag() {
 
     useEffect(() => {
         const handlePointerMove = (event: PointerEvent) => {
+            const rotation = rotationRef.current;
+            if (rotation) {
+                if (event.pointerId !== rotation.pointerId) return;
+                const stage = stageRef.current;
+                if (!stage) return;
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped) return;
+                const angle = Math.atan2(mapped.y - rotation.centerY, mapped.x - rotation.centerX);
+                const deltaDeg = ((angle - rotation.startAngle) * 180) / Math.PI;
+                const rawRotation = ((rotation.initialRotation + deltaDeg) % 360 + 360) % 360;
+                const snapped =
+                    rotation.stepDeg > 0
+                        ? Math.round(rawRotation / rotation.stepDeg) * rotation.stepDeg
+                        : rawRotation;
+                const nextRotation = ((snapped % 360) + 360) % 360;
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        if (String(device.id) !== String(rotation.id)) return device;
+                        if (device && typeof device.render === "function") {
+                            device.rotation = nextRotation;
+                            return device;
+                        }
+                        return { ...device, rotation: nextRotation };
+                    }),
+                );
+                return;
+            }
             const resize = resizeRef.current;
             if (resize) {
                 if (event.pointerId !== resize.pointerId) return;
@@ -445,6 +549,37 @@ function Drag() {
         };
 
         const finishDrag = (event: PointerEvent) => {
+            const rotation = rotationRef.current;
+            if (rotation) {
+                if (event.pointerId !== rotation.pointerId) return;
+                rotationRef.current = null;
+                resetDraggingCursor();
+                const stage = stageRef.current;
+                if (stage) {
+                    try {
+                        stage.releasePointerCapture(event.pointerId);
+                    } catch (err) {
+                        // ignore release errors
+                    }
+                }
+                const path = scenePathRef.current ?? undefined;
+                if (path) {
+                    const trusses = devicesRef.current
+                        .filter((device: any) => isTrussDevice(device))
+                        .map((device: any) => toTrussLayout(device))
+                        .filter((truss: any) => truss.id);
+                    try {
+                        const api = (window as any).nevealdj;
+                        const result = api?.setLightingTrusses?.({ path, trusses });
+                        result?.catch?.((err: any) =>
+                            console.warn("[Drag] failed to persist trusses", err),
+                        );
+                    } catch (err) {
+                        console.warn("[Drag] failed to persist trusses", err);
+                    }
+                }
+                return;
+            }
             const resize = resizeRef.current;
             if (resize) {
                 if (event.pointerId !== resize.pointerId) return;
