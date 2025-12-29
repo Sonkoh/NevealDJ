@@ -14,6 +14,8 @@ pub struct SceneMeta {
 pub struct Scene {
     pub name: String,
     pub created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout_unit: Option<String>,
     pub devices: Vec<LightingDevice>,
     pub cues: Vec<SceneCue>,
     #[serde(default)]

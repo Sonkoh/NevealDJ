@@ -1,5 +1,5 @@
 import type { JSX } from "react"
-import { DEFAULT_TRUSS_WIDTH_PCT } from "../constants";
+import { DEFAULT_TRUSS_WIDTH_PX } from "../constants";
 import { nextId } from "../helpers";
 import { getDmxValue } from "../../context/dmxStore";
 
@@ -87,7 +87,7 @@ export default class Device {
                             label,
                             x: safePosition.x,
                             y: safePosition.y,
-                            width: DEFAULT_TRUSS_WIDTH_PCT,
+                            width: DEFAULT_TRUSS_WIDTH_PX,
                             rotation: 0,
                         };
                         await api.setLightingTrusses({

@@ -87,6 +87,7 @@ export declare function readScene(path?: string | undefined | null): Scene
 export interface Scene {
   name: string
   createdAt: string
+  layoutUnit?: string
   devices: Array<LightingDevice>
   cues: Array<SceneCue>
   trusses: Array<TrussLayout>
@@ -111,6 +112,8 @@ export declare function setDeviceChannel(path: string | undefined | null, device
 export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null, beamHeight?: number | undefined | null): Scene
 
 export declare function setDmxValue(channel: number, value: number): void
+
+export declare function setSceneLayoutUnit(path: string | undefined | null, unit: string): Scene
 
 export declare function setSceneTrusses(path: string | undefined | null, trusses: Array<TrussLayout>): Scene
 

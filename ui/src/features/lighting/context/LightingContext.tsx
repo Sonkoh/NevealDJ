@@ -38,6 +38,11 @@ type AlignmentGuidesContextType = {
   setAlignmentGuides: (guides: AlignmentGuides) => void;
 };
 
+type LayoutUnitContextType = {
+  sceneLayoutUnit: string | null;
+  setSceneLayoutUnit: (value: string | null) => void;
+};
+
 type LightingContextType = DevicesScenesContextType &
   SelectedSceneContextType &
   {
@@ -46,7 +51,8 @@ type LightingContextType = DevicesScenesContextType &
     configError: boolean;
     setConfigError: (value: boolean) => void;
   } & DmxContextType &
-  AlignmentGuidesContextType;
+  AlignmentGuidesContextType &
+  LayoutUnitContextType;
 
 const STORAGE_KEY = 'nevealdj:selectedScene';
 
@@ -58,6 +64,17 @@ const normalizeSelectedScene = (value: string | null) => {
   if (!trimmed || trimmed === 'none' || trimmed === 'add') return 'none';
   if (trimmed.includes('=>') || trimmed.includes('function')) return 'none';
   return trimmed;
+};
+
+const normalizeDeviceTypeId = (value: unknown) => {
+  if (value === null || value === undefined) return undefined;
+  const str = String(value);
+  if (!str) return undefined;
+  const snake = str
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[\s-]+/g, "_")
+    .toUpperCase();
+  return snake || undefined;
 };
 
 export const LightingProvider = ({ children }: { children: ReactNode }) => {
@@ -73,6 +90,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     y: [],
     diagonals: [],
   });
+  const [sceneLayoutUnit, setSceneLayoutUnit] = useState<string | null>(null);
   const pendingDmxRef = useRef<Map<number, number>>(new Map());
   const dmxFlushRef = useRef<number | null>(null);
 
@@ -118,6 +136,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const setDmxValue = useCallback((channel: number, raw: number) => {
+    console.log(raw)
     const result = setDmxValueInStore(channel, raw);
     if (!result) return;
     pendingDmxRef.current.set(result.channel, result.value);
@@ -156,8 +175,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     if (!item) return item;
     if (typeof item.render === 'function') return item;
 
-    const typeId = (item.device_type ?? item.deviceType ?? item.type ?? item.ID ?? item.kind) as string | undefined;
-    const normalized = typeof typeId === 'string' ? String(typeId).toUpperCase() : undefined;
+    const typeId = item.device_type ?? item.deviceType ?? item.type ?? item.ID ?? item.kind;
+    const normalized = normalizeDeviceTypeId(typeId);
     const positionIndex =
       typeof item.position === 'number' && Number.isFinite(item.position) ? item.position : item.positionIndex;
 
@@ -178,8 +197,13 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
             if (item.enabled !== undefined) instance.enabled = item.enabled;
             if (item.assigned_channel !== undefined) instance.assigned_channel = item.assigned_channel;
             if (item.assignedChannel !== undefined) instance.assigned_channel = item.assignedChannel;
-            if (item.device_type !== undefined) instance.device_type = item.device_type;
-            if (item.deviceType !== undefined) instance.device_type = item.deviceType;
+            if (normalized) {
+              instance.device_type = normalized;
+            } else if (item.device_type !== undefined) {
+              instance.device_type = item.device_type;
+            } else if (item.deviceType !== undefined) {
+              instance.device_type = item.deviceType;
+            }
             if (item.channels !== undefined) instance.channels = item.channels;
             if (item.label !== undefined) instance.label = item.label;
             const width = Number(item.width);
@@ -352,6 +376,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       refreshDmxUniverse,
       alignmentGuides,
       setAlignmentGuides,
+      sceneLayoutUnit,
+      setSceneLayoutUnit,
     }),
     [
       devices,
@@ -365,6 +391,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       setDmxValue,
       refreshDmxUniverse,
       alignmentGuides,
+      sceneLayoutUnit,
     ],
   );
 

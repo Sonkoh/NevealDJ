@@ -1,5 +1,5 @@
 import Device from "./Device";
-import { DEFAULT_TRUSS_WIDTH_PCT } from "../constants";
+import { DEFAULT_TRUSS_WIDTH_PX } from "../constants";
 
 class Truss extends Device {
     public static readonly ID = "TRUSS" as const;
@@ -28,7 +28,7 @@ class Truss extends Device {
         const width =
             typeof this.width === "number" && Number.isFinite(this.width)
                 ? this.width
-                : DEFAULT_TRUSS_WIDTH_PCT;
+                : DEFAULT_TRUSS_WIDTH_PX;
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
                 ? this.rotation
@@ -40,10 +40,10 @@ class Truss extends Device {
                 data-device-kind="truss"
                 className="absolute cursor-grab active:cursor-grabbing"
                 style={{
-                    left: `${this.position?.x ?? 0}%`,
-                    top: `${this.position?.y ?? 0}%`,
+                    left: `${this.position?.x ?? 0}px`,
+                    top: `${this.position?.y ?? 0}px`,
                     transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-                    width: `${width}%`,
+                    width: `${width}px`,
                     height: 24,
                 }}
             >

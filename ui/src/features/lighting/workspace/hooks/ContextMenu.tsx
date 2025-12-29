@@ -6,7 +6,7 @@ import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 import { mapClientToContent } from "./Cursor";
 import { clamp, nextId } from "../helpers";
 import {
-    DEFAULT_TRUSS_WIDTH_PCT,
+    DEFAULT_TRUSS_WIDTH_PX,
     MAX_POS,
     MIN_POS,
     MOVE_STEP_PX,
@@ -95,7 +95,7 @@ const normalizeSceneTrusses = (input: any[]): any[] => {
                 : "Truss";
         const x = Number.isFinite(raw?.x) ? raw.x : 50;
         const y = Number.isFinite(raw?.y) ? raw.y : 50;
-        const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PCT;
+        const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PX;
         const rotation = Number.isFinite(raw?.rotation) ? raw.rotation : 0;
         const color = typeof raw?.color === "string" && raw.color.trim() ? raw.color : undefined;
         return {
@@ -164,7 +164,7 @@ export default function ContextMenu() {
                         position,
                         label: device?.label ?? device?.name ?? "Truss",
                         name: device?.name ?? device?.label,
-                        width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PCT,
+                        width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX,
                         rotation: Number.isFinite(rotation) ? rotation : 0,
                         color: device?.color ?? undefined,
                     } as ClipboardItem;
@@ -306,7 +306,7 @@ export default function ContextMenu() {
         [scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds],
     );
 
-    const getAnchorPercent = useCallback(
+    const getAnchorPoint = useCallback(
         (clientX?: number | null, clientY?: number | null) => {
             const stage = stageRef.current;
             if (!stage) return { x: 50, y: 50 };
@@ -327,23 +327,16 @@ export default function ContextMenu() {
                     ? clientY
                     : centerY;
             const mapped = mapClientToContent(stage, safeX, safeY, pan, zoom);
-            if (!mapped || mapped.width <= 0 || mapped.height <= 0) return { x: 50, y: 50 };
-            return { x: (mapped.x / mapped.width) * 100, y: (mapped.y / mapped.height) * 100 };
+            if (!mapped) return { x: 50, y: 50 };
+            return { x: mapped.x, y: mapped.y };
         },
         [pan, stageRef, zoom],
     );
 
     const getPasteOffset = useCallback((stepIndex: number) => {
-        const stage = stageRef.current;
-        if (!stage || stepIndex <= 0) return { x: 0, y: 0 };
-        const rect = stage.getBoundingClientRect();
-        if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
         const offsetPx = MOVE_STEP_PX * 2 * stepIndex;
-        return {
-            x: (offsetPx / rect.width) * 100,
-            y: (offsetPx / rect.height) * 100,
-        };
-    }, [stageRef]);
+        return { x: offsetPx, y: offsetPx };
+    }, []);
 
     const pasteItems = useCallback(
         async (options?: { clipboard?: ClipboardState | null; offsetStep?: number }) => {
@@ -360,7 +353,7 @@ export default function ContextMenu() {
             }
 
             const pointer = lastContextPointRef.current;
-            const anchor = getAnchorPercent(pointer?.x ?? null, pointer?.y ?? null);
+            const anchor = getAnchorPoint(pointer?.x ?? null, pointer?.y ?? null);
             const stepIndex = pasteIndexRef.current + (options?.offsetStep ?? 0);
             const offset = getPasteOffset(stepIndex);
             pasteIndexRef.current = stepIndex + 1;
@@ -401,7 +394,7 @@ export default function ContextMenu() {
                         x: position.x,
                         y: position.y,
                         width:
-                            Number.isFinite(Number(item.width)) ? Number(item.width) : DEFAULT_TRUSS_WIDTH_PCT,
+                            Number.isFinite(Number(item.width)) ? Number(item.width) : DEFAULT_TRUSS_WIDTH_PX,
                         rotation: Number.isFinite(Number(item.rotation)) ? Number(item.rotation) : 0,
                         color: item.color ?? undefined,
                     }));
@@ -505,7 +498,7 @@ export default function ContextMenu() {
         },
         [
             addDevice,
-            getAnchorPercent,
+            getAnchorPoint,
             getPasteOffset,
             scenePath,
             setActiveDeviceId,

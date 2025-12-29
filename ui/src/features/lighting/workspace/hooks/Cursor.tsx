@@ -25,7 +25,5 @@ export const getRelativePoint = (
 ) => {
     const mapped = mapClientToContent(target, clientX, clientY, pan, zoom);
     if (!mapped) return null;
-    const x = (mapped.x / mapped.width) * 100;
-    const y = (mapped.y / mapped.height) * 100;
-    return { x, y };
+    return { x: mapped.x, y: mapped.y };
 };

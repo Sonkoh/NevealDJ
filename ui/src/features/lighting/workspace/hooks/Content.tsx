@@ -174,8 +174,7 @@ function Content({ devices }: { devices: Device[] }) {
 
     return (
         <div style={style}>
-            <DevicesLayer devices={devices} selectedIdSet={selectedIdSet} multiSelected={multiSelected} />
-        </div>
+            <DevicesLayer devices={devices} selectedIdSet={selectedIdSet} multiSelected={multiSelected} />        </div>
     );
 }
 

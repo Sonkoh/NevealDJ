@@ -56,9 +56,7 @@ export default function SelectionSquare() {
         if (!stage) return null;
         const mapped = mapClientToContent(stage, clientX, clientY, panRef.current, zoomRef.current);
         if (!mapped || mapped.width <= 0 || mapped.height <= 0) return null;
-        const x = (mapped.x / mapped.width) * 100;
-        const y = (mapped.y / mapped.height) * 100;
-        return { x, y };
+        return { x: mapped.x, y: mapped.y };
     }, [stageRef]);
 
     useEffect(() => {
@@ -194,10 +192,10 @@ export default function SelectionSquare() {
             <div
                 className="absolute border border-cyan-300/70 bg-cyan-300/10 rounded-sm"
                 style={{
-                    left: `${minX}%`,
-                    top: `${minY}%`,
-                    width: `${maxX - minX}%`,
-                    height: `${maxY - minY}%`,
+                    left: minX,
+                    top: minY,
+                    width: maxX - minX,
+                    height: maxY - minY,
                 }}
             />
         </div>

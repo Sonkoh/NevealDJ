@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
     ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, channels, x, y, rotation, beamHeight }),
   setLightingTrusses: ({ path, trusses }) =>
     ipcRenderer.invoke('lighting:set-trusses', { path, trusses }),
+  setLightingSceneLayoutUnit: ({ path, unit }) =>
+    ipcRenderer.invoke('lighting:set-layout-unit', { path, unit }),
   undoLightingScene: (path) => ipcRenderer.invoke('lighting:undo-scene', path),
   getDmxValue: (channel) => ipcRenderer.invoke('lighting:get-dmx-value', channel),
   setDmxValue: (channel, value) => ipcRenderer.invoke('lighting:set-dmx-value', { channel, value }),

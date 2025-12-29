@@ -3,7 +3,7 @@ import { useLightingContext } from "../../context/LightingContext";
 import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 import { mapClientToContent } from "./Cursor";
 import {
-    DEFAULT_TRUSS_WIDTH_PCT,
+    DEFAULT_TRUSS_WIDTH_PX,
     GUIDE_TOLERANCE_PX,
     MAX_POS,
     MIN_POS,
@@ -70,7 +70,6 @@ type BeamState = {
 
 type GuidePending = {
     stage: HTMLElement;
-    stageRect: DOMRect;
     positions: Record<string, { x: number; y: number }>;
     movingIds: Set<string>;
     sizeById?: Map<string, { widthPx: number; heightPx: number }>;
@@ -100,11 +99,8 @@ const collectDeviceElements = (stage: HTMLElement) => {
     });
     return map;
 };
-const buildSizeCache = (
-    stageRect: DOMRect,
-    devices: any[],
-    elementMap: Map<string, HTMLElement>,
-) => {
+const buildSizeCache = (devices: any[], elementMap: Map<string, HTMLElement>, zoom = 1) => {
+    const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
     const sizeById = new Map<string, { widthPx: number; heightPx: number }>();
     devices.forEach((device: any) => {
         const id = String(device?.id ?? "");
@@ -114,11 +110,11 @@ const buildSizeCache = (
         const el = elementMap.get(id);
         if (el) {
             const rect = el.getBoundingClientRect();
-            widthPx = rect.width;
-            heightPx = rect.height;
+            widthPx = rect.width / scale;
+            heightPx = rect.height / scale;
         }
         if (!widthPx && Number.isFinite(Number(device?.width))) {
-            widthPx = (Number(device.width) / 100) * stageRect.width;
+            widthPx = Number(device.width);
         }
         if (!heightPx && isTrussDevice(device)) {
             heightPx = TRUSS_HEIGHT;
@@ -139,7 +135,6 @@ const EMPTY_GUIDES = { x: [], y: [], diagonals: [] };
 
 const getDeviceBounds = (
     stage: HTMLElement,
-    stageRect: DOMRect,
     device: any,
     overridePosition?: { x: number; y: number },
     sizeById?: Map<string, { widthPx: number; heightPx: number }>,
@@ -169,19 +164,15 @@ const getDeviceBounds = (
         }
     }
     if (!widthPx && Number.isFinite(Number(device?.width))) {
-        widthPx = (Number(device.width) / 100) * stageRect.width;
+        widthPx = Number(device.width);
     }
     if (!heightPx && isTrussDevice(device)) {
         heightPx = TRUSS_HEIGHT;
     }
-    const widthPct = stageRect.width > 0 ? (widthPx / stageRect.width) * 100 : 0;
-    const heightPct = stageRect.height > 0 ? (heightPx / stageRect.height) * 100 : 0;
-    const left = centerX - widthPct / 2;
-    const right = centerX + widthPct / 2;
-    const top = centerY - heightPct / 2;
-    const bottom = centerY + heightPct / 2;
-    const centerPxX = (centerX / 100) * stageRect.width;
-    const centerPxY = (centerY / 100) * stageRect.height;
+    const left = centerX - widthPx / 2;
+    const right = centerX + widthPx / 2;
+    const top = centerY - heightPx / 2;
+    const bottom = centerY + heightPx / 2;
     return {
         centerX,
         centerY,
@@ -189,21 +180,20 @@ const getDeviceBounds = (
         right,
         top,
         bottom,
-        centerPxX,
-        centerPxY,
+        centerPxX: centerX,
+        centerPxY: centerY,
     };
 };
 
 const computeGuides = (
     stage: HTMLElement,
-    stageRect: DOMRect,
     devices: any[],
     movingPositions: Record<string, { x: number; y: number }>,
     movingIds: Set<string>,
     sizeById?: Map<string, { widthPx: number; heightPx: number }>,
 ) => {
-    const tolX = stageRect.width > 0 ? (GUIDE_TOLERANCE_PX / stageRect.width) * 100 : 0;
-    const tolY = stageRect.height > 0 ? (GUIDE_TOLERANCE_PX / stageRect.height) * 100 : 0;
+    const tolX = GUIDE_TOLERANCE_PX;
+    const tolY = GUIDE_TOLERANCE_PX;
     const xGuides: number[] = [];
     const yGuides: number[] = [];
     const diagonals: Array<{ x: number; y: number; angle: number }> = [];
@@ -212,28 +202,22 @@ const computeGuides = (
         if (!exists) list.push(value);
     };
     const addDiagonal = (x: number, y: number, angle: number) => {
-        const xPx = (x / 100) * stageRect.width;
-        const yPx = (y / 100) * stageRect.height;
         const exists = diagonals.some((line) => {
             if (line.angle !== angle) return false;
-            const dx = xPx - (line.x / 100) * stageRect.width;
-            const dy = yPx - (line.y / 100) * stageRect.height;
+            const dx = x - line.x;
+            const dy = y - line.y;
             return Math.hypot(dx, dy) <= GUIDE_TOLERANCE_PX;
         });
         if (!exists) diagonals.push({ x, y, angle });
     };
 
     const toPoints = (bounds: ReturnType<typeof getDeviceBounds>) => {
-        const leftPx = (bounds.left / 100) * stageRect.width;
-        const rightPx = (bounds.right / 100) * stageRect.width;
-        const topPx = (bounds.top / 100) * stageRect.height;
-        const bottomPx = (bounds.bottom / 100) * stageRect.height;
         return [
             { x: bounds.centerX, y: bounds.centerY, xPx: bounds.centerPxX, yPx: bounds.centerPxY },
-            { x: bounds.left, y: bounds.top, xPx: leftPx, yPx: topPx },
-            { x: bounds.right, y: bounds.top, xPx: rightPx, yPx: topPx },
-            { x: bounds.left, y: bounds.bottom, xPx: leftPx, yPx: bottomPx },
-            { x: bounds.right, y: bounds.bottom, xPx: rightPx, yPx: bottomPx },
+            { x: bounds.left, y: bounds.top, xPx: bounds.left, yPx: bounds.top },
+            { x: bounds.right, y: bounds.top, xPx: bounds.right, yPx: bounds.top },
+            { x: bounds.left, y: bounds.bottom, xPx: bounds.left, yPx: bounds.bottom },
+            { x: bounds.right, y: bounds.bottom, xPx: bounds.right, yPx: bounds.bottom },
         ];
     };
     const movingBounds = devices
@@ -241,7 +225,6 @@ const computeGuides = (
         .map((device: any) => {
             const bounds = getDeviceBounds(
                 stage,
-                stageRect,
                 device,
                 movingPositions[String(device.id)],
                 sizeById,
@@ -251,7 +234,7 @@ const computeGuides = (
     const otherBounds = devices
         .filter((device: any) => !movingIds.has(String(device.id)))
         .map((device: any) => {
-            const bounds = getDeviceBounds(stage, stageRect, device, undefined, sizeById);
+            const bounds = getDeviceBounds(stage, device, undefined, sizeById);
             return { ...bounds, points: toPoints(bounds) };
         });
 
@@ -294,8 +277,8 @@ const applyDevicePositionStyles = (
             elementById?.get(id) ??
             (stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null);
         if (!el) continue;
-        el.style.left = `${pos.x}%`;
-        el.style.top = `${pos.y}%`;
+        el.style.left = `${pos.x}px`;
+        el.style.top = `${pos.y}px`;
     }
 };
 const toTrussLayout = (device: any) => {
@@ -310,7 +293,7 @@ const toTrussLayout = (device: any) => {
         label: device?.label ?? device?.name ?? "Truss",
         x: Number.isFinite(pos?.x) ? pos.x : 0,
         y: Number.isFinite(pos?.y) ? pos.y : 0,
-        width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PCT,
+        width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX,
         rotation: Number.isFinite(rotation) ? rotation : 0,
         color: device?.color ?? undefined,
     };
@@ -365,12 +348,11 @@ function Drag() {
     const scheduleGuides = useCallback(
         (
             stage: HTMLElement,
-            stageRect: DOMRect,
             positions: Record<string, { x: number; y: number }>,
             movingIds: Set<string>,
             sizeById?: Map<string, { widthPx: number; heightPx: number }>,
         ) => {
-            guidePendingRef.current = { stage, stageRect, positions, movingIds, sizeById };
+            guidePendingRef.current = { stage, positions, movingIds, sizeById };
             if (guideRafRef.current !== null || typeof requestAnimationFrame === "undefined") {
                 return;
             }
@@ -380,7 +362,6 @@ function Drag() {
                 if (!pending) return;
                 const guides = computeGuides(
                     pending.stage,
-                    pending.stageRect,
                     devicesRef.current,
                     pending.positions,
                     pending.movingIds,
@@ -454,9 +435,13 @@ function Drag() {
                     panRef.current,
                     zoomRef.current,
                 );
-                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
-                const centerX = ((device.position?.x ?? 0) / 100) * mapped.width;
-                const centerY = ((device.position?.y ?? 0) / 100) * mapped.height;
+                if (!mapped) return;
+                const pos =
+                    device?.position && typeof device.position === "object"
+                        ? device.position
+                        : { x: device?.x ?? 0, y: device?.y ?? 0 };
+                const centerX = Number(pos?.x ?? 0);
+                const centerY = Number(pos?.y ?? 0);
                 const startAngle = Math.atan2(mapped.y - centerY, mapped.x - centerX);
                 const initialRotation = Number.isFinite(Number(device.rotation)) ? Number(device.rotation) : 0;
                 const stepRaw = Number(device.rotation_step);
@@ -577,17 +562,20 @@ function Drag() {
                     panRef.current,
                     zoomRef.current,
                 );
-                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
-                const widthPercent = Number.isFinite(Number(device.width))
+                if (!mapped) return;
+                const widthPx = Number.isFinite(Number(device.width))
                     ? Number(device.width)
-                    : DEFAULT_TRUSS_WIDTH_PCT;
-                const widthPx = (widthPercent / 100) * mapped.width;
+                    : DEFAULT_TRUSS_WIDTH_PX;
                 const halfPx = widthPx / 2;
                 const rotationRad = (Number(device.rotation) || 0) * (Math.PI / 180);
                 const axisCos = Math.cos(rotationRad);
                 const axisSin = Math.sin(rotationRad);
-                const centerPxX = ((device.position?.x ?? 0) / 100) * mapped.width;
-                const centerPxY = ((device.position?.y ?? 0) / 100) * mapped.height;
+                const pos =
+                    device?.position && typeof device.position === "object"
+                        ? device.position
+                        : { x: device?.x ?? 0, y: device?.y ?? 0 };
+                const centerPxX = Number(pos?.x ?? 0);
+                const centerPxY = Number(pos?.y ?? 0);
                 const anchorPxX =
                     edge === "left" ? centerPxX + axisCos * halfPx : centerPxX - axisCos * halfPx;
                 const anchorPxY =
@@ -666,7 +654,7 @@ function Drag() {
                     const el = elementMap.get(id);
                     if (el) elements.set(id, el);
                 });
-                const sizeById = buildSizeCache(stageRect, devicesRef.current, elementMap);
+                const sizeById = buildSizeCache(devicesRef.current, elementMap, zoomRef.current);
                 deviceDragRef.current = {
                     ids,
                     idSet,
@@ -861,7 +849,7 @@ function Drag() {
                     panRef.current,
                     zoomRef.current,
                 );
-                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
+                if (!mapped) return;
                 const vx = mapped.x - resize.anchorPxX;
                 const vy = mapped.y - resize.anchorPxY;
                 const proj = vx * resize.axisCos + vy * resize.axisSin;
@@ -872,23 +860,22 @@ function Drag() {
                     RESIZE_STEP_PX,
                     Math.round(rawWidthPx / RESIZE_STEP_PX) * RESIZE_STEP_PX,
                 );
-                const widthPercent = clamp((snappedWidthPx / mapped.width) * 100, 2, 400);
                 const direction = resize.edge === "left" ? -1 : 1;
                 const halfPx = snappedWidthPx / 2;
                 const newCenterPxX = resize.anchorPxX + resize.axisCos * halfPx * direction;
                 const newCenterPxY = resize.anchorPxY + resize.axisSin * halfPx * direction;
-                const newCenterX = clamp((newCenterPxX / mapped.width) * 100, MIN_POS, MAX_POS);
-                const newCenterY = clamp((newCenterPxY / mapped.height) * 100, MIN_POS, MAX_POS);
+                const newCenterX = clamp(newCenterPxX, MIN_POS, MAX_POS);
+                const newCenterY = clamp(newCenterPxY, MIN_POS, MAX_POS);
                 setDevices((prev) =>
                     prev.map((device: any) => {
                         if (String(device.id) !== String(resize.id)) return device;
                         const nextPos = { x: newCenterX, y: newCenterY };
                         if (device && typeof device.render === "function") {
                             device.position = nextPos;
-                            device.width = widthPercent;
+                            device.width = snappedWidthPx;
                             return device;
                         }
-                        return { ...device, position: nextPos, width: widthPercent };
+                        return { ...device, position: nextPos, width: snappedWidthPx };
                     }),
                 );
                 return;
@@ -906,19 +893,18 @@ function Drag() {
                     panRef.current,
                     zoomRef.current,
                 );
-                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
-                const dxPct = ((mapped.x - deviceDrag.startX) / mapped.width) * 100;
-                const dyPct = ((mapped.y - deviceDrag.startY) / mapped.height) * 100;
-                const stepX = mapped.width > 0 ? (MOVE_STEP_PX / mapped.width) * 100 : 0;
-                const stepY = mapped.height > 0 ? (MOVE_STEP_PX / mapped.height) * 100 : 0;
+                if (!mapped) return;
+                const dxPx = mapped.x - deviceDrag.startX;
+                const dyPx = mapped.y - deviceDrag.startY;
+                const step = MOVE_STEP_PX;
                 const nextPositions: Record<string, { x: number; y: number }> = {};
                 for (const id of deviceDrag.ids) {
                     const origin = deviceDrag.origins[id];
                     if (!origin) continue;
-                    const rawX = origin.x + dxPct;
-                    const rawY = origin.y + dyPct;
-                    const snappedX = stepX > 0 ? Math.round(rawX / stepX) * stepX : rawX;
-                    const snappedY = stepY > 0 ? Math.round(rawY / stepY) * stepY : rawY;
+                    const rawX = origin.x + dxPx;
+                    const rawY = origin.y + dyPx;
+                    const snappedX = step > 0 ? Math.round(rawX / step) * step : rawX;
+                    const snappedY = step > 0 ? Math.round(rawY / step) * step : rawY;
                     nextPositions[id] = {
                         x: clamp(snappedX, MIN_POS, MAX_POS),
                         y: clamp(snappedY, MIN_POS, MAX_POS),
@@ -929,7 +915,7 @@ function Drag() {
                 if (Object.keys(nextPositions).length) {
                     const idSet = deviceDrag.idSet ?? new Set(deviceDrag.ids);
                     deviceDrag.idSet = idSet;
-                    scheduleGuides(stage, stageRect, nextPositions, idSet, deviceDrag.sizeById);
+                    scheduleGuides(stage, nextPositions, idSet, deviceDrag.sizeById);
                 } else {
                     setAlignmentGuides(EMPTY_GUIDES);
                 }

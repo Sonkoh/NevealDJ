@@ -146,6 +146,11 @@ pub fn set_scene_trusses(
 }
 
 #[napi]
+pub fn set_scene_layout_unit(path: Option<String>, unit: String) -> Result<Scene> {
+    scenes::set_scene_layout_unit(path, unit).map_err(to_napi)
+}
+
+#[napi]
 pub fn undo_scene(path: Option<String>) -> Result<Scene> {
     scenes::undo_scene(path).map_err(to_napi)
 }

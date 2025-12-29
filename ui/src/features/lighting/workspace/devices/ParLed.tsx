@@ -88,8 +88,8 @@ class ParLed extends Device {
             className={`absolute cursor-grab active:cursor-grabbing
                 }`}
             style={{
-                left: `${this.position.x}%`,
-                top: `${this.position.y}%`,
+                left: `${this.position.x}px`,
+                top: `${this.position.y}px`,
                 transform: "translate(-50%, -50%)",
             }}
         >

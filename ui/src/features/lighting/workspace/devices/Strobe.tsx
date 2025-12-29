@@ -74,8 +74,8 @@ c298 -77 388 -444 161 -652 -76 -69 -146 -95 -256 -96 -75 -1 -93 3 -152 31
             className={`absolute cursor-grab active:cursor-grabbing transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : ""
                 }`}
             style={{
-                left: `${this.position.x}%`,
-                top: `${this.position.y}%`,
+                left: `${this.position.x}px`,
+                top: `${this.position.y}px`,
                 transform: "translate(-50%, -50%)",
             }}
         >

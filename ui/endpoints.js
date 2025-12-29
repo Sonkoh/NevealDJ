@@ -38,6 +38,7 @@ const {
     setDeviceChannel,
     setDeviceMeta,
     setSceneTrusses,
+    setSceneLayoutUnit,
     undoScene,
     flushSceneWrites,
     getDmxValue,
@@ -544,6 +545,23 @@ module.exports = () => {
             return setSceneTrusses(path, trusses);
         } catch (err) {
             console.warn("[lighting:set-trusses] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-layout-unit", async (_event, payload) => {
+        const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
+        const unit = typeof payload?.unit === "string" ? payload.unit : "";
+        if (!path) {
+            throw new Error("Scene path is required");
+        }
+        if (!unit) {
+            throw new Error("Layout unit is required");
+        }
+        try {
+            return setSceneLayoutUnit(path, unit);
+        } catch (err) {
+            console.warn("[lighting:set-layout-unit] failed", err);
             throw err;
         }
     });

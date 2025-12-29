@@ -17,6 +17,8 @@ struct SceneFile {
     name: String,
     #[serde(default = "now_iso", alias = "createdAt")]
     created_at: String,
+    #[serde(default, alias = "layoutUnit")]
+    layout_unit: Option<String>,
     #[serde(default = "default_device_index", alias = "nextDeviceIndex")]
     next_device_index: u32,
     #[serde(default, alias = "fixtures")]
@@ -128,6 +130,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
     let scene = SceneFile {
         name: name.clone(),
         created_at: timestamp.clone(),
+        layout_unit: Some("px".to_string()),
         next_device_index: default_device_index(),
         devices: Vec::new(),
         cues: Vec::new(),
@@ -376,6 +379,21 @@ pub fn set_trusses(
     })
 }
 
+pub fn set_scene_layout_unit(path: Option<String>, unit: String) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    let normalized = unit.trim().to_lowercase();
+    if normalized.is_empty() {
+        anyhow::bail!("Layout unit is required");
+    }
+    if normalized != "px" && normalized != "percent" {
+        anyhow::bail!("Unsupported layout unit {}", normalized);
+    }
+    update_scene_with(&resolved, |parsed| {
+        parsed.layout_unit = Some(normalized.clone());
+        Ok(())
+    })
+}
+
 pub fn undo_scene(path: Option<String>) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     let mut cache = SCENE_CACHE.lock().unwrap();
@@ -441,6 +459,7 @@ fn build_scene(path: &Path, parsed: &SceneFile) -> Scene {
     Scene {
         name: parsed.name.clone(),
         created_at,
+        layout_unit: parsed.layout_unit.clone(),
         devices,
         cues: parsed.cues.clone(),
         trusses: parsed.trusses.clone(),

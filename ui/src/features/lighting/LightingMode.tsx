@@ -111,7 +111,8 @@ function LightingMode() {
       : null;
 
   return (
-    <main className="grid grid-cols-[300px_1fr_300px] h-full">
+    // <main className="grid grid-cols-[300px_1fr_300px] h-full">
+    <main className="grid grid-cols-[300px_1fr] h-full">
       <main className='grid grid-rows-[auto_1fr]'>
         <main>
           <div className="module flex justify-between p-1">
@@ -279,9 +280,9 @@ function LightingMode() {
           <DMXView range={[...Array(512).keys()]} />
         </main>
       </main>
-      <main>
+      {/* <main>
         ...
-      </main>
+      </main> */}
     </main>
   );
 }

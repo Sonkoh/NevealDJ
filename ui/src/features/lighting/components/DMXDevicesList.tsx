@@ -4,7 +4,7 @@ import { useLightingContext } from "../context/LightingContext";
 import type { RefObject } from "react";
 import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
-import { DEFAULT_TRUSS_WIDTH_PCT } from "../workspace/constants";
+import { DEFAULT_TRUSS_WIDTH_PX } from "../workspace/constants";
 
 type Props = {
     refreshToken?: number;
@@ -66,7 +66,7 @@ const normalizeTrusses = (input: any[]): any[] => {
                 : "Truss";
         const x = Number.isFinite(raw?.x) ? raw.x : 50;
         const y = Number.isFinite(raw?.y) ? raw.y : 50;
-        const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PCT;
+        const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PX;
         const rotation = Number.isFinite(raw?.rotation) ? raw.rotation : 0;
         const color = typeof raw?.color === "string" && raw.color.trim() ? raw.color : undefined;
         return {
@@ -176,6 +176,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
         selectedDeviceIds,
         setSelectedDeviceIds,
         setActiveDeviceId,
+        setSceneLayoutUnit,
     } = useLightingContext();
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerHeight, setContainerHeight] = useState<number>(300);
@@ -263,6 +264,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
         if (!activeScene) {
             setDevices([]);
             setError(null);
+            setSceneLayoutUnit(null);
             return;
         }
 
@@ -279,12 +281,20 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
                     ? scene.name.trim()
                     : activeScene.split(/[\\/]/).pop() || "Scene";
                 setDevices([...trusses, ...list]);
+                const layoutUnit =
+                    typeof scene?.layout_unit === "string"
+                        ? scene.layout_unit
+                        : typeof scene?.layoutUnit === "string"
+                            ? scene.layoutUnit
+                            : null;
+                setSceneLayoutUnit(layoutUnit);
                 setSceneTitle(title);
             } catch (err: any) {
                 console.warn("Failed to load devices from scene", err);
                 if (!mounted) return;
                 setError("Failed to load devices.");
                 setDevices([]);
+                setSceneLayoutUnit(null);
             } finally {
                 if (mounted) setLoading(false);
             }

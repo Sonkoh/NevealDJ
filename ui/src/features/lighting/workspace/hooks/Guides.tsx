@@ -25,14 +25,14 @@ export default function Guides() {
                 <div
                     key={`guide-x-${x}`}
                     className="absolute top-[-200%] bottom-[-200%] border-l border-amber-400/60 pointer-events-none"
-                    style={{ left: `${x}%` }}
+                    style={{ left: x }}
                 />
             ))}
             {alignmentGuides.y.map((y) => (
                 <div
                     key={`guide-y-${y}`}
                     className="absolute left-[-200%] right-[-200%] border-t border-amber-400/60 pointer-events-none"
-                    style={{ top: `${y}%` }}
+                    style={{ top: y }}
                 />
             ))}
             {alignmentGuides.diagonals.map((line, index) => (
@@ -40,8 +40,8 @@ export default function Guides() {
                     key={`guide-d-${index}`}
                     className="absolute border-t border-amber-400/60 pointer-events-none"
                     style={{
-                        left: `${line.x}%`,
-                        top: `${line.y}%`,
+                        left: line.x,
+                        top: line.y,
                         width: "300%",
                         transform: `translate(-50%, -50%) rotate(${line.angle}deg)`,
                     }}
