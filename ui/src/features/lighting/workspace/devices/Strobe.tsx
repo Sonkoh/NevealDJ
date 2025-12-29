@@ -61,14 +61,13 @@ c298 -77 388 -444 161 -652 -76 -69 -146 -95 -256 -96 -75 -1 -93 3 -152 31
         </g>
     </svg>
     )
-    render(dmxValues: Record<number, number>) {
+    render(_dmxValues: Record<number, number>) {
+        void _dmxValues;
         const ch = (name: string) =>
-            dmxValues[
-            (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel
-            ] ?? 0;
+            (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel;
 
         const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map(c => String(ch(c)));
-        const color = `rgba(${r},${g},${b},${a})`;
+        const color = `rgba(var(--dmx-ch-${r}), var(--dmx-ch-${g}), var(--dmx-ch-${b}), var(--dmx-ch-${a ?? "default-255"}))`;
         return <div
             key={this.id}
             data-device-id={this.id}
@@ -98,7 +97,7 @@ c298 -77 388 -444 161 -652 -76 -69 -146 -95 -256 -96 -75 -1 -93 3 -152 31
                     <div
                         className="relative w-[150px] h-[300px] rounded border border-gray-800 flex items-center justify-center shadow-lg"
                         style={{
-                            backgroundImage: "url('https://media.discordapp.net/attachments/1451684966596476998/1455038205341728830/image.png?ex=6953456d&is=6951f3ed&hm=dfd39faf831f757faf99b07e8b24df7d43fca61def1a7a2379a5a93956bb27a8&=&format=webp&quality=lossless&width=1124&height=1956')",
+                            // backgroundImage: "url('https://media.discordapp.net/attachments/1451684966596476998/1455038205341728830/image.png?ex=6953456d&is=6951f3ed&hm=dfd39faf831f757faf99b07e8b24df7d43fca61def1a7a2379a5a93956bb27a8&=&format=webp&quality=lossless&width=1124&height=1956')",
                             backgroundSize: "cover",
                             backgroundColor: color
                             

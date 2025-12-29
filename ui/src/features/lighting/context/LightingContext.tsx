@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useZoom } from '../workspace/hooks/Zoom';
 import usePaletteDeviceCreated from '../hooks/usePaletteDeviceCreated';
 import { PALETTE } from '../workspace/constants';
+import { setDmxUniverseInStore, setDmxValueInStore } from './dmxStore';
 
 type DevicesScenesContextType = {
   devices: any[];
@@ -36,7 +37,6 @@ type ZoomContextType = {
 };
 
 type DmxContextType = {
-  dmxValues: Record<number, number>;
   setDmxValue: (channel: number, value: number) => void;
   refreshDmxUniverse: () => Promise<void>;
 };
@@ -64,13 +64,15 @@ type LightingContextType = DevicesScenesContextType &
 
 const STORAGE_KEY = 'nevealdj:selectedScene';
 
-const clampByte = (value: number) => {
-  const n = Math.round(Number(value));
-  if (!Number.isFinite(n)) return 0;
-  return Math.min(255, Math.max(0, n));
-};
-
 const LightingContext = createContext<LightingContextType | null>(null);
+
+const normalizeSelectedScene = (value: string | null) => {
+  if (!value) return 'none';
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === 'none' || trimmed === 'add') return 'none';
+  if (trimmed.includes('=>') || trimmed.includes('function')) return 'none';
+  return trimmed;
+};
 
 export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const stageRef = useRef<HTMLElement>(null);
@@ -83,36 +85,37 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const [scenesDir, setScenesDir] = useState<string | null>(null);
   const [configScenePath, setConfigScenePath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<boolean>(false);
-  const [dmxValues, setDmxValues] = useState<Record<number, number>>({});
   const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuides>({
     x: [],
     y: [],
     diagonals: [],
   });
+  const pendingDmxRef = useRef<Map<number, number>>(new Map());
+  const dmxFlushRef = useRef<number | null>(null);
 
   const [selectedScene, setSelectedSceneState] = useState<string>(() => {
     try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-      return raw ?? 'none';
+      return normalizeSelectedScene(sessionStorage.getItem(STORAGE_KEY));
     } catch (e) {
       return 'none';
     }
   });
 
   const setSelectedScene = (value: string) => {
+    const next = normalizeSelectedScene(value);
     try {
-      sessionStorage.setItem(STORAGE_KEY, value);
+      sessionStorage.setItem(STORAGE_KEY, next);
     } catch (e) {
       // ignore sessionStorage errors
     }
-    setSelectedSceneState(value);
+    setSelectedSceneState(next);
   };
 
   useEffect(() => {
     const sync = () => {
       try {
-        const raw = sessionStorage.getItem(STORAGE_KEY);
-        if (raw !== null && raw !== selectedScene) setSelectedSceneState(raw);
+        const raw = normalizeSelectedScene(sessionStorage.getItem(STORAGE_KEY));
+        if (raw !== selectedScene) setSelectedSceneState(raw);
       } catch (e) {
         // ignore
       }
@@ -125,36 +128,46 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     try {
       const universe = await (window as any).nevealdj?.getDmxUniverse?.();
       if (!Array.isArray(universe)) return;
-      setDmxValues(() => {
-        const next: Record<number, number> = {};
-        universe.forEach((raw: number, idx: number) => {
-          next[idx] = clampByte(raw);
-        });
-        return next;
-      });
+      setDmxUniverseInStore(universe);
     } catch (err) {
       console.warn("[LightingContext] failed to load DMX universe", err);
     }
   }, []);
 
   const setDmxValue = useCallback((channel: number, raw: number) => {
-    const idx = Math.floor(Number(channel));
-    if (!Number.isFinite(idx) || idx < 0) return;
-    const value = clampByte(raw);
-    setDmxValues((prev) => {
-      if (prev[idx] === value) return prev;
-      return { ...prev, [idx]: value };
-    });
-    try {
-      (window as any).nevealdj?.setDmxValue?.(idx, value);
-    } catch (err) {
-      console.warn("[LightingContext] failed to persist DMX value", err);
+    const result = setDmxValueInStore(channel, raw);
+    if (!result) return;
+    pendingDmxRef.current.set(result.channel, result.value);
+    if (typeof window !== "undefined" && dmxFlushRef.current === null) {
+      dmxFlushRef.current = window.requestAnimationFrame(() => {
+        dmxFlushRef.current = null;
+        const entries = Array.from(pendingDmxRef.current.entries());
+        pendingDmxRef.current.clear();
+        if (!entries.length) return;
+        const api = (window as any).nevealdj;
+        for (const [ch, value] of entries) {
+          try {
+            api?.setDmxValue?.(ch, value);
+          } catch (err) {
+            console.warn("[LightingContext] failed to persist DMX value", err);
+            break;
+          }
+        }
+      });
     }
   }, []);
 
   useEffect(() => {
     void refreshDmxUniverse();
   }, [refreshDmxUniverse]);
+
+  useEffect(() => {
+    return () => {
+      if (dmxFlushRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(dmxFlushRef.current);
+      }
+    };
+  }, []);
 
   const reviveDeviceIfNeeded = useCallback((item: any): any => {
     if (!item) return item;
@@ -362,7 +375,6 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       zoomIn,
       zoomOut,
       zoomReset,
-      dmxValues,
       setDmxValue,
       refreshDmxUniverse,
       alignmentGuides,
@@ -387,7 +399,6 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       zoomIn,
       zoomOut,
       zoomReset,
-      dmxValues,
       setDmxValue,
       refreshDmxUniverse,
       alignmentGuides,

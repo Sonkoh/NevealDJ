@@ -28,6 +28,7 @@ type DeviceDragState = {
     startX: number;
     startY: number;
     pointerId: number;
+    lastPositions?: Record<string, { x: number; y: number }>;
 };
 
 type ResizeState = {
@@ -204,6 +205,19 @@ const computeGuides = (
     }
 
     return { x: xGuides, y: yGuides, diagonals };
+};
+
+const applyDevicePositionStyles = (
+    stage: HTMLElement,
+    positions: Record<string, { x: number; y: number }>,
+) => {
+    for (const [id, pos] of Object.entries(positions)) {
+        if (!id) continue;
+        const el = stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null;
+        if (!el) continue;
+        el.style.left = `${pos.x}%`;
+        el.style.top = `${pos.y}%`;
+    }
 };
 const toTrussLayout = (device: any) => {
     const pos =
@@ -768,32 +782,24 @@ function Drag() {
                 const dyPct = ((mapped.y - deviceDrag.startY) / mapped.height) * 100;
                 const stepX = mapped.width > 0 ? (MOVE_STEP_PX / mapped.width) * 100 : 0;
                 const stepY = mapped.height > 0 ? (MOVE_STEP_PX / mapped.height) * 100 : 0;
-                const idSet = new Set(deviceDrag.ids);
                 const nextPositions: Record<string, { x: number; y: number }> = {};
-                setDevices((prev) =>
-                    prev.map((device: any) => {
-                        const id = String(device.id);
-                        if (!idSet.has(id)) return device;
-                        const origin = deviceDrag.origins[id];
-                        if (!origin) return device;
-                        const rawX = origin.x + dxPct;
-                        const rawY = origin.y + dyPct;
-                        const snappedX = stepX > 0 ? Math.round(rawX / stepX) * stepX : rawX;
-                        const snappedY = stepY > 0 ? Math.round(rawY / stepY) * stepY : rawY;
-                        const nextPos = {
-                            x: clamp(snappedX, MIN_POS, MAX_POS),
-                            y: clamp(snappedY, MIN_POS, MAX_POS),
-                        };
-                        nextPositions[id] = nextPos;
-                        if (device && typeof device.render === "function") {
-                            device.position = nextPos;
-                            return device;
-                        }
-                        return { ...device, position: nextPos };
-                    }),
-                );
+                for (const id of deviceDrag.ids) {
+                    const origin = deviceDrag.origins[id];
+                    if (!origin) continue;
+                    const rawX = origin.x + dxPct;
+                    const rawY = origin.y + dyPct;
+                    const snappedX = stepX > 0 ? Math.round(rawX / stepX) * stepX : rawX;
+                    const snappedY = stepY > 0 ? Math.round(rawY / stepY) * stepY : rawY;
+                    nextPositions[id] = {
+                        x: clamp(snappedX, MIN_POS, MAX_POS),
+                        y: clamp(snappedY, MIN_POS, MAX_POS),
+                    };
+                }
+                deviceDrag.lastPositions = nextPositions;
+                applyDevicePositionStyles(stage, nextPositions);
                 if (Object.keys(nextPositions).length) {
                     const stageRect = stage.getBoundingClientRect();
+                    const idSet = new Set(Object.keys(nextPositions));
                     const guides = computeGuides(
                         stage,
                         stageRect,
@@ -958,6 +964,27 @@ function Drag() {
                         // ignore release errors
                     }
                 }
+                const finalPositions = deviceDrag.lastPositions ?? {};
+                if (Object.keys(finalPositions).length) {
+                    devicesRef.current.forEach((device: any) => {
+                        const id = String(device?.id ?? "");
+                        const nextPos = finalPositions[id];
+                        if (!nextPos) return;
+                        device.position = nextPos;
+                    });
+                    setDevices((prev) =>
+                        prev.map((device: any) => {
+                            const id = String(device?.id ?? "");
+                            const nextPos = finalPositions[id];
+                            if (!nextPos) return device;
+                            if (device && typeof device.render === "function") {
+                                device.position = nextPos;
+                                return device;
+                            }
+                            return { ...device, position: nextPos };
+                        }),
+                    );
+                }
                 const path = scenePathRef.current ?? undefined;
                 if (path) {
                     const trussIds = new Set<string>();
@@ -970,9 +997,10 @@ function Drag() {
                         }
                         try {
                             const pos =
-                                device.position && typeof device.position === "object"
+                                finalPositions[id] ??
+                                (device.position && typeof device.position === "object"
                                     ? device.position
-                                    : { x: device.x ?? 0, y: device.y ?? 0 };
+                                    : { x: device.x ?? 0, y: device.y ?? 0 });
                             const result = (window as any).nevealdj?.setLightingDeviceMeta?.({
                                 path,
                                 deviceId: String(device.id),

@@ -1,6 +1,7 @@
 import type { JSX } from "react"
 import { DEFAULT_TRUSS_WIDTH_PCT } from "../constants";
 import { nextId } from "../helpers";
+import { getDmxValue } from "../../context/dmxStore";
 
 interface Channel {
     key: number;
@@ -167,10 +168,9 @@ export default class Device {
     }
 
     ch(channel: string) {
-
         const key = this.channels.find((ch) => ch.name == channel)?.key;
         if (key !== undefined)
-            return this.dmxValues[key + this.assigned_channel] ?? 0;
+            return getDmxValue(key + this.assigned_channel);
         return 0;
     }
 }

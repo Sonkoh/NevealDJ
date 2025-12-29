@@ -63,14 +63,12 @@ class ParLed extends Device {
         </g>
     </svg>)
 
-    render(dmxValues: Record<number, number>) {
-        const ch = (name: string) =>
-            dmxValues[
-            (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel
-            ] ?? 0;
+    render(_dmxValues: Record<number, number>) {
+        void _dmxValues;
+        const ch = (name: string) => (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel
 
         const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map(c => String(ch(c)));
-        const color = `rgba(${r},${g},${b},${a})`;
+        const color = `rgba(var(--dmx-ch-${r}), var(--dmx-ch-${g}), var(--dmx-ch-${b}), var(--dmx-ch-${a ?? "default-255"}))`
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
                 ? this.rotation

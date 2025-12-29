@@ -18,23 +18,16 @@ const getDevicePosition = (device: any) => {
     return { x: normalizeNumber(device?.x), y: normalizeNumber(device?.y) };
 };
 
-const buildDmxSignature = (device: any, dmxValues: Record<number, number>) => {
+const buildChannelSignature = (device: any) => {
     const channels = Array.isArray(device?.channels) ? device.channels : [];
-    if (!channels.length) return { dmxSig: "", channelSig: "" };
-    const offset = normalizeNumber(
-        device?.assigned_channel ?? device?.assignedChannel ?? 0,
-        0,
-    );
-    const dmxParts: string[] = [];
+    if (!channels.length) return "";
     const channelParts: string[] = [];
     channels.forEach((ch: any, idx: number) => {
         const key = normalizeNumber(ch?.key, idx);
-        const value = dmxValues[key + offset] ?? 0;
         const name = typeof ch?.name === "string" ? ch.name : "";
-        dmxParts.push(String(value));
         channelParts.push(name ? `${key}:${name}` : String(key));
     });
-    return { dmxSig: dmxParts.join(","), channelSig: channelParts.join(",") };
+    return channelParts.join(",");
 };
 
 const buildRenderSignature = (device: any, selected: boolean, channelSig: string) => {
@@ -78,28 +71,25 @@ const isTruss = (device: any) => {
 
 type DeviceRendererProps = {
     device: Device;
-    dmxValues: Record<number, number>;
     selected: boolean;
     renderSig: string;
-    dmxSig: string;
 };
 
+const EMPTY_DMX: Record<number, number> = {};
+
 const DeviceRenderer = memo(
-    function DeviceRenderer({ device, dmxValues, selected }: DeviceRendererProps) {
+    function DeviceRenderer({ device, selected }: DeviceRendererProps) {
         if (device.selected !== selected) {
             device.selected = selected;
         }
-        if (device.dmxValues !== dmxValues) {
-            device.dmxValues = dmxValues;
-        }
         if (!device.enabled) return null;
-        return device.render(dmxValues);
+        return device.render(EMPTY_DMX);
     },
-    (prev, next) => prev.renderSig === next.renderSig && prev.dmxSig === next.dmxSig,
+    (prev, next) => prev.renderSig === next.renderSig,
 );
 
 function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan: { x: number; y: number } }) {
-    const { selectedDeviceIds, dmxValues } = useLightingContext();
+    const { selectedDeviceIds } = useLightingContext();
     if (devices.length === 0)
         return (
             <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
@@ -134,17 +124,15 @@ function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan:
     const renderDevice = (device: Device, index: number) => {
         const id = String((device as any)?.id ?? "");
         const selected = selectedIdSet.has(id);
-        const { dmxSig, channelSig } = buildDmxSignature(device, dmxValues);
+        const channelSig = buildChannelSignature(device);
         const renderSig = buildRenderSignature(device, selected, channelSig);
         const key = id || `device-${index}`;
         return (
             <DeviceRenderer
                 key={key}
                 device={device}
-                dmxValues={dmxValues}
                 selected={selected}
                 renderSig={renderSig}
-                dmxSig={dmxSig}
             />
         );
     };

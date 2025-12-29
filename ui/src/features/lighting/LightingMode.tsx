@@ -202,7 +202,6 @@ function LightingMode() {
                   onChange={(e) => {
                     const value = e.target.value;
                     if (value === "add") {
-                      setSelectedScene((prev) => prev);
                       openCreator();
                       return;
                     }

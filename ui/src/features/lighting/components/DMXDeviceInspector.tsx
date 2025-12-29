@@ -5,6 +5,7 @@ import { useLightingContext } from "../context/LightingContext";
 import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
 import Fader from "../../../shared/components/Fader";
+import { useDmxValue } from "../context/dmxStore";
 
 type Props = {
   device: Device | null;
@@ -70,8 +71,30 @@ const channelDescriptionKey = (name: unknown) => {
   return `lighting.channel.${trimmed.toLowerCase()}`;
 };
 
+function ChannelFader({
+  channel,
+  onChange,
+}: {
+  channel: number;
+  onChange: (channel: number, value: number) => void;
+}) {
+  const value = useDmxValue(channel);
+  return (
+    <Fader
+      value={value}
+      ticks={10}
+      min={0}
+      max={255}
+      onChange={(next) => onChange(channel, next)}
+      progressive={true}
+      orientation="horizontal"
+      style={{ maxWidth: "100%" }}
+    />
+  );
+}
+
 function DMXDeviceInspector({ device }: Props) {
-  const { configScenePath, configError, setDevices, dmxValues, setDmxValue } = useLightingContext();
+  const { configScenePath, configError, setDevices, setDmxValue } = useLightingContext();
   if (!configScenePath || configError || !device || (device as any).device === false) {
     return null;
   }
@@ -395,9 +418,10 @@ function DMXDeviceInspector({ device }: Props) {
                               maxLength={48}
                             />
                           </div>
-                          <Fader value={dmxValues[channelKey + device.assigned_channel] ?? 0} ticks={10} min={0} max={255} onChange={(next) =>
-                            setDmxValue(channelKey + device.assigned_channel, next)
-                          } progressive={true} orientation="horizontal" style={{maxWidth: "100%"}} />
+                          <ChannelFader
+                            channel={channelKey + device.assigned_channel}
+                            onChange={setDmxValue}
+                          />
                         </div>
                         <p className="text-gray-500 relative -top-2">{desc}</p>
                       </div>
