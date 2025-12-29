@@ -123,3 +123,5 @@ export interface TrussLayout {
   rotation: number
   color?: string
 }
+
+export declare function undoScene(path?: string | undefined | null): Scene

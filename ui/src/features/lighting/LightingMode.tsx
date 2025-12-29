@@ -7,6 +7,7 @@ import useLightingSceneModal from './hooks/useLightingSceneModal';
 import { useLightingContext } from './context/LightingContext';
 import DMXView from './components/DMXView';
 import PaletteBar from './workspace/PaletteBar';
+import { WorkspaceViewProvider } from './context/WorkspaceViewContext';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -245,23 +246,25 @@ function LightingMode() {
             </div>
             <div className="h-full min-w-0 overflow-y-auto">
               {configScenePath && !configError ? (
-                <Workspace
-                  onCreateDevice={(node: any) => {
-                    setDevicesRefresh((n) => n + 1);
-                    if (node?.id) {
-                      const id = String(node.id);
-                      setSelectedDeviceIds([id]);
-                      setActiveDeviceId(id);
-                    }
-                  }}
-                  onFocusDevice={(deviceId) => {
-                    if (deviceId) {
-                      const id = String(deviceId);
-                      setSelectedDeviceIds([id]);
-                      setActiveDeviceId(id);
-                    }
-                  }}
-                />
+                <WorkspaceViewProvider>
+                  <Workspace
+                    onCreateDevice={(node: any) => {
+                      setDevicesRefresh((n) => n + 1);
+                      if (node?.id) {
+                        const id = String(node.id);
+                        setSelectedDeviceIds([id]);
+                        setActiveDeviceId(id);
+                      }
+                    }}
+                    onFocusDevice={(deviceId) => {
+                      if (deviceId) {
+                        const id = String(deviceId);
+                        setSelectedDeviceIds([id]);
+                        setActiveDeviceId(id);
+                      }
+                    }}
+                  />
+                </WorkspaceViewProvider>
               ) : (
                 <div className="flex h-full justify-center items-center">
                   <p className="text-center text-gray-500">

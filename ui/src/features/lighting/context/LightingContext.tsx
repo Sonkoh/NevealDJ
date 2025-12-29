@@ -1,5 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useZoom } from '../workspace/hooks/Zoom';
 import usePaletteDeviceCreated from '../hooks/usePaletteDeviceCreated';
 import { PALETTE } from '../workspace/constants';
 import { setDmxUniverseInStore, setDmxValueInStore } from './dmxStore';
@@ -23,19 +22,6 @@ type SelectedSceneContextType = {
   setSelectedScene: (value: string) => void;
 };
 
-type ZoomContextType = {
-  stageRef: React.RefObject<HTMLElement>;
-  Controls: React.FC;
-  zoom: number;
-  pan: { x: number; y: number };
-  setZoom: (v: number) => void;
-  setPan: (p: { x: number; y: number }) => void;
-  zoomAtPoint: (x: number, y: number, deltaY: number, ctrl: boolean) => void;
-  zoomIn: () => void;
-  zoomOut: () => void;
-  zoomReset: () => void;
-};
-
 type DmxContextType = {
   setDmxValue: (channel: number, value: number) => void;
   refreshDmxUniverse: () => Promise<void>;
@@ -54,7 +40,7 @@ type AlignmentGuidesContextType = {
 
 type LightingContextType = DevicesScenesContextType &
   SelectedSceneContextType &
-  ZoomContextType & {
+  {
     configScenePath: string | null;
     setConfigScenePath: (value: string | null) => void;
     configError: boolean;
@@ -75,9 +61,6 @@ const normalizeSelectedScene = (value: string | null) => {
 };
 
 export const LightingProvider = ({ children }: { children: ReactNode }) => {
-  const stageRef = useRef<HTMLElement>(null);
-  const { Controls, zoom, pan, setZoom, setPan, zoomAtPoint, zoomIn, zoomOut, zoomReset } = useZoom(stageRef);
-
   const [devices, _setDevices] = useState<any[]>([]);
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
@@ -365,16 +348,6 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       setConfigError,
       selectedScene,
       setSelectedScene,
-      stageRef,
-      Controls,
-      zoom,
-      pan,
-      setZoom,
-      setPan,
-      zoomAtPoint,
-      zoomIn,
-      zoomOut,
-      zoomReset,
       setDmxValue,
       refreshDmxUniverse,
       alignmentGuides,
@@ -389,16 +362,6 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       configScenePath,
       configError,
       selectedScene,
-      stageRef,
-      Controls,
-      zoom,
-      pan,
-      setZoom,
-      setPan,
-      zoomAtPoint,
-      zoomIn,
-      zoomOut,
-      zoomReset,
       setDmxValue,
       refreshDmxUniverse,
       alignmentGuides,

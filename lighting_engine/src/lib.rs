@@ -146,6 +146,11 @@ pub fn set_scene_trusses(
 }
 
 #[napi]
+pub fn undo_scene(path: Option<String>) -> Result<Scene> {
+    scenes::undo_scene(path).map_err(to_napi)
+}
+
+#[napi]
 pub fn flush_scene_writes() -> Result<()> {
     scenes::flush_scene_writes().map_err(to_napi)?;
     Ok(())

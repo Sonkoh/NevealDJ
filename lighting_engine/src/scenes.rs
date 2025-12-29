@@ -5,14 +5,14 @@ use anyhow::Context;
 use chrono::Utc;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 struct SceneFile {
     name: String,
     #[serde(default = "now_iso", alias = "createdAt")]
@@ -33,11 +33,13 @@ struct StateFile {
 }
 
 const WRITE_THROTTLE: Duration = Duration::from_secs(30);
+const MAX_HISTORY: usize = 50;
 
 struct CachedScene {
     scene: SceneFile,
     dirty: bool,
     last_write: Option<Instant>,
+    history: Vec<SceneFile>,
 }
 
 struct SceneCache {
@@ -65,21 +67,42 @@ pub fn list_scenes() -> anyhow::Result<Vec<SceneMeta>> {
     let entries = fs::read_dir(&dir)
         .with_context(|| format!("Reading scenes dir {}", dir.display()))?;
     let mut items = Vec::new();
+    let mut seen = HashSet::new();
     for entry in entries {
         if let Ok(entry) = entry {
             let path = entry.path();
             if !path.is_file() {
                 continue;
             }
-            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            let normalized = match ensure_scene_extension(&path) {
+                Ok(next) => next,
+                Err(err) => {
+                    eprintln!(
+                        "[lighting_engine] Failed to normalize scene {}: {}",
+                        path.display(),
+                        err
+                    );
+                    continue;
+                }
+            };
+            if normalized
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| !s.eq_ignore_ascii_case("nveal"))
+                .unwrap_or(true)
+            {
                 continue;
             }
-            let file_name = path
+            let cache_key = normalized.to_string_lossy().to_string();
+            if !seen.insert(cache_key) {
+                continue;
+            }
+            let file_name = normalized
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_string();
-            let name = path
+            let name = normalized
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("scene")
@@ -87,7 +110,7 @@ pub fn list_scenes() -> anyhow::Result<Vec<SceneMeta>> {
             items.push(SceneMeta {
                 name,
                 file_name,
-                path: path.to_string_lossy().to_string(),
+                path: normalized.to_string_lossy().to_string(),
             });
         }
     }
@@ -119,6 +142,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
                 scene,
                 dirty: false,
                 last_write: Some(Instant::now()),
+                history: Vec::new(),
             },
         );
     }
@@ -162,23 +186,29 @@ pub fn set_active_scene(path: String) -> anyhow::Result<SceneMeta> {
 pub fn get_active_scene() -> anyhow::Result<Option<SceneMeta>> {
     let state = read_state()?;
     if let Some(path) = state.active_scene {
+        let active_path = path.clone();
         let resolved = PathBuf::from(path);
-        if resolved.exists() {
-            let file_name = resolved
+        let normalized = ensure_scene_extension(&resolved).unwrap_or(resolved);
+        if normalized.exists() {
+            let file_name = normalized
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_string();
-            let name = resolved
+            let name = normalized
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("scene")
                 .to_string();
-            return Ok(Some(SceneMeta {
+            let meta = SceneMeta {
                 name,
                 file_name,
-                path: resolved.to_string_lossy().to_string(),
-            }));
+                path: normalized.to_string_lossy().to_string(),
+            };
+            if meta.path != active_path {
+                let _ = persist_active_scene(Some(meta.path.clone()));
+            }
+            return Ok(Some(meta));
         }
     }
     Ok(None)
@@ -346,6 +376,24 @@ pub fn set_trusses(
     })
 }
 
+pub fn undo_scene(path: Option<String>) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    let mut cache = SCENE_CACHE.lock().unwrap();
+    let scene = {
+        let entry = ensure_cached_scene(&mut cache, &resolved)?;
+        if let Some(previous) = entry.history.pop() {
+            entry.scene = previous;
+            entry.dirty = true;
+            entry.last_write = None;
+        } else {
+            return Ok(build_scene(&resolved, &entry.scene));
+        }
+        build_scene(&resolved, &entry.scene)
+    };
+    maybe_flush_scene(&mut cache, &resolved)?;
+    Ok(scene)
+}
+
 pub fn flush_scene_writes() -> anyhow::Result<()> {
     let mut cache = SCENE_CACHE.lock().unwrap();
     let now = Instant::now();
@@ -423,6 +471,7 @@ fn ensure_cached_scene<'a>(
                 scene: parsed,
                 dirty: false,
                 last_write: None,
+                history: Vec::new(),
             },
         );
     }
@@ -439,7 +488,12 @@ where
     let mut cache = SCENE_CACHE.lock().unwrap();
     {
         let entry = ensure_cached_scene(&mut cache, resolved)?;
+        let previous = entry.scene.clone();
         mutator(&mut entry.scene)?;
+        entry.history.push(previous);
+        if entry.history.len() > MAX_HISTORY {
+            entry.history.remove(0);
+        }
     }
     let scene = {
         let entry = ensure_cached_scene(&mut cache, resolved)?;
@@ -568,14 +622,21 @@ fn flush_due_scenes() {
 fn resolve_scene_path(path: Option<String>) -> anyhow::Result<PathBuf> {
     if let Some(p) = path {
         let candidate = PathBuf::from(p.clone());
-        if candidate.is_absolute() {
-            return Ok(candidate);
-        }
-        return Ok(scenes_dir()?.join(candidate));
+        let resolved = if candidate.is_absolute() {
+            candidate
+        } else {
+            scenes_dir()?.join(candidate)
+        };
+        return ensure_scene_extension(&resolved);
     }
     let state = read_state()?;
     if let Some(active) = state.active_scene {
-        return Ok(PathBuf::from(active));
+        let resolved = PathBuf::from(active);
+        let normalized = ensure_scene_extension(&resolved)?;
+        if normalized.to_string_lossy() != resolved.to_string_lossy() {
+            let _ = persist_active_scene(Some(normalized.to_string_lossy().to_string()));
+        }
+        return Ok(normalized);
     }
     Err(anyhow::anyhow!("No scene path provided or active scene set"))
 }
@@ -592,6 +653,54 @@ fn sanitize_name(name: &str) -> String {
     } else {
         cleaned.to_lowercase()
     }
+}
+
+fn ensure_scene_extension(path: &Path) -> anyhow::Result<PathBuf> {
+    let normalized = normalize_scene_path(path);
+    if normalized == path {
+        return Ok(path.to_path_buf());
+    }
+    if normalized.exists() {
+        return Ok(normalized);
+    }
+    if path.exists() {
+        fs::rename(path, &normalized).with_context(|| {
+            format!(
+                "Renaming scene {} to {}",
+                path.display(),
+                normalized.display()
+            )
+        })?;
+    }
+    Ok(normalized)
+}
+
+fn normalize_scene_path(path: &Path) -> PathBuf {
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let lower = file_name.to_ascii_lowercase();
+    if lower.ends_with(".nveal") {
+        return path.to_path_buf();
+    }
+    if lower.ends_with(".nveal.json") {
+        let base = &file_name[..file_name.len().saturating_sub(5)];
+        return path.with_file_name(base);
+    }
+    if lower.ends_with(".nval.json") {
+        let base = &file_name[..file_name.len().saturating_sub(10)];
+        return path.with_file_name(format!("{}.nveal", base));
+    }
+    if lower.ends_with(".nval") {
+        let base = &file_name[..file_name.len().saturating_sub(5)];
+        return path.with_file_name(format!("{}.nveal", base));
+    }
+    if lower.ends_with(".json") {
+        let base = &file_name[..file_name.len().saturating_sub(5)];
+        return path.with_file_name(format!("{}.nveal", base));
+    }
+    path.to_path_buf()
 }
 
 fn persist_active_scene(path: Option<String>) -> anyhow::Result<()> {

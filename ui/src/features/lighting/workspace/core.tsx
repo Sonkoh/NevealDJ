@@ -3,6 +3,7 @@ import Background from "./hooks/Background";
 import Content from "./hooks/Content";
 import Drag from "./hooks/Drag";
 import { useLightingContext } from "../context/LightingContext";
+import { useWorkspaceViewContext } from "../context/WorkspaceViewContext";
 import { PALETTE } from "./constants";
 import * as Cursor from "./hooks/Cursor";
 import SelectionSquare from "./hooks/SelectionSquare";
@@ -12,12 +13,9 @@ import ContextMenu from "./hooks/ContextMenu";
 function Workspace() {
     const {
         devices,
-        Controls,
-        stageRef,
-        zoom,
-        pan,
         selectedScene,
     } = useLightingContext();
+    const { Controls, stageRef, zoom, pan } = useWorkspaceViewContext();
 
     const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
         event.preventDefault();
@@ -51,7 +49,7 @@ function Workspace() {
             onDrop={handleDrop}
         >
             <Background />
-            <Content devices={devices} zoom={zoom} pan={pan} />
+            <Content devices={devices} />
             <Controls />
             <Drag />
             <SelectionSquare />

@@ -1,8 +1,10 @@
 import { useLightingContext } from "../../context/LightingContext";
+import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 import type { CSSProperties } from "react";
 
 export default function Guides() {
-    const { alignmentGuides, pan, zoom } = useLightingContext();
+    const { alignmentGuides } = useLightingContext();
+    const { pan, zoom } = useWorkspaceViewContext();
     const hasGuides =
         alignmentGuides.x.length > 0 ||
         alignmentGuides.y.length > 0 ||

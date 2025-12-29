@@ -62,7 +62,7 @@ class Truss extends Device {
                             }}
                         />
                     </div>
-                    {this.selected && this.resizable ? (
+                    {this.selected && !this.multiSelected && this.resizable ? (
                         <>
                             <div
                                 data-resize-edge="left"
@@ -74,7 +74,7 @@ class Truss extends Device {
                             />
                         </>
                     ) : null}
-                    {this.selected && this.rotable ? (
+                    {this.selected && !this.multiSelected && this.rotable ? (
                         <div
                             data-rotate-handle
                             className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"

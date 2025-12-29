@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { notifyError } from "../../../../shared/utils/notifications";
 import { useLightingContext } from "../../context/LightingContext";
+import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 import { mapClientToContent } from "./Cursor";
 import { clamp, nextId } from "../helpers";
 import {
@@ -83,6 +84,34 @@ const getDevicePosition = (device: any) => {
     return { x, y };
 };
 
+const normalizeSceneTrusses = (input: any[]): any[] => {
+    if (!Array.isArray(input)) return [];
+    return input.map((item, index) => {
+        const raw = item ?? {};
+        const id = String(raw?.id ?? `truss-${index}`);
+        const label =
+            typeof raw?.label === "string" && raw.label.trim()
+                ? raw.label.trim()
+                : "Truss";
+        const x = Number.isFinite(raw?.x) ? raw.x : 50;
+        const y = Number.isFinite(raw?.y) ? raw.y : 50;
+        const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PCT;
+        const rotation = Number.isFinite(raw?.rotation) ? raw.rotation : 0;
+        const color = typeof raw?.color === "string" && raw.color.trim() ? raw.color : undefined;
+        return {
+            ...raw,
+            id,
+            name: label,
+            label,
+            device_type: "TRUSS",
+            position: { x, y },
+            width,
+            rotation,
+            color,
+        };
+    });
+};
+
 export default function ContextMenu() {
     const {
         devices,
@@ -91,12 +120,10 @@ export default function ContextMenu() {
         selectedDeviceIds,
         setSelectedDeviceIds,
         setActiveDeviceId,
-        stageRef,
-        pan,
-        zoom,
         configScenePath,
         selectedScene,
     } = useLightingContext();
+    const { stageRef, pan, zoom } = useWorkspaceViewContext();
     const [menu, setMenu] = useState<MenuState | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
     const clipboardRef = useRef<ClipboardState | null>(null);
@@ -527,6 +554,32 @@ export default function ContextMenu() {
         await deleteSelection(selection);
     }, [closeMenu, deleteSelection, hasSelection, selection]);
 
+    const handleUndo = useCallback(async () => {
+        if (!scenePath) {
+            notifyError("No hay escena activa.", "lighting");
+            return;
+        }
+        const api = (window as any).nevealdj;
+        if (!api?.undoLightingScene) {
+            notifyError("Lighting API unavailable.", "lighting");
+            return;
+        }
+        try {
+            const scene = await api.undoLightingScene(scenePath);
+            const trusses = normalizeSceneTrusses(Array.isArray(scene?.trusses) ? scene.trusses : []);
+            const devices = Array.isArray(scene?.devices) ? scene.devices : [];
+            const nextDevices = [...trusses, ...devices];
+            setDevices(nextDevices);
+            const idSet = new Set(nextDevices.map((device) => String(device?.id ?? "")));
+            setSelectedDeviceIds((prev) => prev.filter((id) => idSet.has(String(id))));
+            setActiveDeviceId((prev) => (prev && idSet.has(String(prev)) ? prev : null));
+            closeMenu();
+        } catch (err) {
+            console.warn("[ContextMenu] failed to undo scene", err);
+            notifyError("No se pudo deshacer.", "lighting");
+        }
+    }, [closeMenu, scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds]);
+
     const handleSelectAll = useCallback(() => {
         const ids = devices.map((device) => String(device?.id ?? "")).filter(Boolean);
         setSelectedDeviceIds(ids);
@@ -649,6 +702,9 @@ export default function ContextMenu() {
                     if (!hasSelection) return;
                     event.preventDefault();
                     void handleDuplicate();
+                } else if (lower === "z") {
+                    event.preventDefault();
+                    void handleUndo();
                 } else if (lower === "a") {
                     event.preventDefault();
                     handleSelectAll();
@@ -672,6 +728,7 @@ export default function ContextMenu() {
         handleDuplicate,
         handlePaste,
         handleSelectAll,
+        handleUndo,
         hasClipboard,
         hasSelection,
         menu,

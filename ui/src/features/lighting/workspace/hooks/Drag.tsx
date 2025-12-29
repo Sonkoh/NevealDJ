@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLightingContext } from "../../context/LightingContext";
+import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 import { mapClientToContent } from "./Cursor";
 import {
     DEFAULT_TRUSS_WIDTH_PCT,
@@ -24,11 +25,15 @@ type DragState = {
 
 type DeviceDragState = {
     ids: string[];
+    idSet: Set<string>;
     origins: Record<string, { x: number; y: number }>;
     startX: number;
     startY: number;
     pointerId: number;
     lastPositions?: Record<string, { x: number; y: number }>;
+    elements?: Map<string, HTMLElement>;
+    sizeById?: Map<string, { widthPx: number; heightPx: number }>;
+    stageRect?: DOMRect;
 };
 
 type ResizeState = {
@@ -63,8 +68,65 @@ type BeamState = {
     pointerId: number;
 };
 
+type GuidePending = {
+    stage: HTMLElement;
+    stageRect: DOMRect;
+    positions: Record<string, { x: number; y: number }>;
+    movingIds: Set<string>;
+    sizeById?: Map<string, { widthPx: number; heightPx: number }>;
+};
+
 const IGNORE_DRAG_SELECTOR = "button, input, textarea, select, [data-drag-ignore]";
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const mapClientToContentWithRect = (
+    rect: DOMRect,
+    clientX: number,
+    clientY: number,
+    pan = { x: 0, y: 0 },
+    zoom = 1,
+) => {
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const x = (px - pan.x) / zoom;
+    const y = (py - pan.y) / zoom;
+    return { x, y, width: rect.width, height: rect.height };
+};
+const collectDeviceElements = (stage: HTMLElement) => {
+    const map = new Map<string, HTMLElement>();
+    stage.querySelectorAll("[data-device-id]").forEach((el) => {
+        const node = el as HTMLElement;
+        const id = node.getAttribute("data-device-id");
+        if (id) map.set(id, node);
+    });
+    return map;
+};
+const buildSizeCache = (
+    stageRect: DOMRect,
+    devices: any[],
+    elementMap: Map<string, HTMLElement>,
+) => {
+    const sizeById = new Map<string, { widthPx: number; heightPx: number }>();
+    devices.forEach((device: any) => {
+        const id = String(device?.id ?? "");
+        if (!id) return;
+        let widthPx = 0;
+        let heightPx = 0;
+        const el = elementMap.get(id);
+        if (el) {
+            const rect = el.getBoundingClientRect();
+            widthPx = rect.width;
+            heightPx = rect.height;
+        }
+        if (!widthPx && Number.isFinite(Number(device?.width))) {
+            widthPx = (Number(device.width) / 100) * stageRect.width;
+        }
+        if (!heightPx && isTrussDevice(device)) {
+            heightPx = TRUSS_HEIGHT;
+        }
+        sizeById.set(id, { widthPx, heightPx });
+    });
+    return sizeById;
+};
 const isTrussDevice = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
@@ -80,6 +142,7 @@ const getDeviceBounds = (
     stageRect: DOMRect,
     device: any,
     overridePosition?: { x: number; y: number },
+    sizeById?: Map<string, { widthPx: number; heightPx: number }>,
 ) => {
     const pos =
         overridePosition ??
@@ -91,7 +154,13 @@ const getDeviceBounds = (
     let widthPx = 0;
     let heightPx = 0;
     const id = String(device?.id ?? "");
-    if (id) {
+    if (sizeById && id) {
+        const cached = sizeById.get(id);
+        if (cached) {
+            widthPx = cached.widthPx;
+            heightPx = cached.heightPx;
+        }
+    } else if (id) {
         const el = stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null;
         if (el) {
             const rect = el.getBoundingClientRect();
@@ -131,6 +200,7 @@ const computeGuides = (
     devices: any[],
     movingPositions: Record<string, { x: number; y: number }>,
     movingIds: Set<string>,
+    sizeById?: Map<string, { widthPx: number; heightPx: number }>,
 ) => {
     const tolX = stageRect.width > 0 ? (GUIDE_TOLERANCE_PX / stageRect.width) * 100 : 0;
     const tolY = stageRect.height > 0 ? (GUIDE_TOLERANCE_PX / stageRect.height) * 100 : 0;
@@ -169,13 +239,19 @@ const computeGuides = (
     const movingBounds = devices
         .filter((device: any) => movingIds.has(String(device.id)))
         .map((device: any) => {
-            const bounds = getDeviceBounds(stage, stageRect, device, movingPositions[String(device.id)]);
+            const bounds = getDeviceBounds(
+                stage,
+                stageRect,
+                device,
+                movingPositions[String(device.id)],
+                sizeById,
+            );
             return { ...bounds, points: toPoints(bounds) };
         });
     const otherBounds = devices
         .filter((device: any) => !movingIds.has(String(device.id)))
         .map((device: any) => {
-            const bounds = getDeviceBounds(stage, stageRect, device);
+            const bounds = getDeviceBounds(stage, stageRect, device, undefined, sizeById);
             return { ...bounds, points: toPoints(bounds) };
         });
 
@@ -210,10 +286,13 @@ const computeGuides = (
 const applyDevicePositionStyles = (
     stage: HTMLElement,
     positions: Record<string, { x: number; y: number }>,
+    elementById?: Map<string, HTMLElement>,
 ) => {
     for (const [id, pos] of Object.entries(positions)) {
         if (!id) continue;
-        const el = stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null;
+        const el =
+            elementById?.get(id) ??
+            (stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null);
         if (!el) continue;
         el.style.left = `${pos.x}%`;
         el.style.top = `${pos.y}%`;
@@ -239,10 +318,6 @@ const toTrussLayout = (device: any) => {
 
 function Drag() {
     const {
-        stageRef,
-        pan,
-        zoom,
-        setPan,
         devices,
         setDevices,
         setSelectedDeviceIds,
@@ -252,6 +327,7 @@ function Drag() {
         configScenePath,
         selectedScene,
     } = useLightingContext();
+    const { stageRef, pan, zoom, setPan } = useWorkspaceViewContext();
     const panRef = useRef(pan);
     const zoomRef = useRef(zoom);
     const devicesRef = useRef(devices);
@@ -263,6 +339,10 @@ function Drag() {
     const rotationRef = useRef<RotationState | null>(null);
     const beamRef = useRef<BeamState | null>(null);
     const cursorRef = useRef<string | null>(null);
+    const guideRafRef = useRef<number | null>(null);
+    const guidePendingRef = useRef<GuidePending | null>(null);
+    const panRafRef = useRef<number | null>(null);
+    const panPendingRef = useRef<{ x: number; y: number } | null>(null);
 
     const setDraggingCursor = useCallback(() => {
         const body = document.body;
@@ -281,6 +361,40 @@ function Drag() {
             cursorRef.current = null;
         }
     }, []);
+
+    const scheduleGuides = useCallback(
+        (
+            stage: HTMLElement,
+            stageRect: DOMRect,
+            positions: Record<string, { x: number; y: number }>,
+            movingIds: Set<string>,
+            sizeById?: Map<string, { widthPx: number; heightPx: number }>,
+        ) => {
+            guidePendingRef.current = { stage, stageRect, positions, movingIds, sizeById };
+            if (guideRafRef.current !== null || typeof requestAnimationFrame === "undefined") {
+                return;
+            }
+            guideRafRef.current = requestAnimationFrame(() => {
+                guideRafRef.current = null;
+                const pending = guidePendingRef.current;
+                if (!pending) return;
+                const guides = computeGuides(
+                    pending.stage,
+                    pending.stageRect,
+                    devicesRef.current,
+                    pending.positions,
+                    pending.movingIds,
+                    pending.sizeById,
+                );
+                if (guides.x.length || guides.y.length || guides.diagonals.length) {
+                    setAlignmentGuides(guides);
+                } else {
+                    setAlignmentGuides(EMPTY_GUIDES);
+                }
+            });
+        },
+        [setAlignmentGuides],
+    );
 
     useEffect(() => {
         panRef.current = pan;
@@ -525,8 +639,9 @@ function Drag() {
                 } else if (!alreadySelected) {
                     nextSelected = [String(deviceId)];
                 }
-                const mapped = mapClientToContent(
-                    stage,
+                const stageRect = stage.getBoundingClientRect();
+                const mapped = mapClientToContentWithRect(
+                    stageRect,
                     event.clientX,
                     event.clientY,
                     panRef.current,
@@ -534,6 +649,7 @@ function Drag() {
                 );
                 if (!mapped) return;
                 const ids = nextSelected.length ? nextSelected : [String(deviceId)];
+                const idSet = new Set(ids);
                 const origins: Record<string, { x: number; y: number }> = {};
                 devicesRef.current.forEach((d: any) => {
                     const id = String(d.id);
@@ -544,12 +660,23 @@ function Drag() {
                             : { x: d.x ?? 0, y: d.y ?? 0 };
                     origins[id] = { x: origin.x ?? 0, y: origin.y ?? 0 };
                 });
+                const elementMap = collectDeviceElements(stage);
+                const elements = new Map<string, HTMLElement>();
+                ids.forEach((id) => {
+                    const el = elementMap.get(id);
+                    if (el) elements.set(id, el);
+                });
+                const sizeById = buildSizeCache(stageRect, devicesRef.current, elementMap);
                 deviceDragRef.current = {
                     ids,
+                    idSet,
                     origins,
                     startX: mapped.x,
                     startY: mapped.y,
                     pointerId: event.pointerId,
+                    elements,
+                    sizeById,
+                    stageRect,
                 };
                 setDraggingCursor();
                 if (nextSelected !== currentSelected) {
@@ -770,8 +897,10 @@ function Drag() {
             if (deviceDrag) {
                 const stage = stageRef.current;
                 if (!stage) return;
-                const mapped = mapClientToContent(
-                    stage,
+                const stageRect = deviceDrag.stageRect ?? stage.getBoundingClientRect();
+                deviceDrag.stageRect = stageRect;
+                const mapped = mapClientToContentWithRect(
+                    stageRect,
                     event.clientX,
                     event.clientY,
                     panRef.current,
@@ -796,22 +925,11 @@ function Drag() {
                     };
                 }
                 deviceDrag.lastPositions = nextPositions;
-                applyDevicePositionStyles(stage, nextPositions);
+                applyDevicePositionStyles(stage, nextPositions, deviceDrag.elements);
                 if (Object.keys(nextPositions).length) {
-                    const stageRect = stage.getBoundingClientRect();
-                    const idSet = new Set(Object.keys(nextPositions));
-                    const guides = computeGuides(
-                        stage,
-                        stageRect,
-                        devicesRef.current,
-                        nextPositions,
-                        idSet,
-                    );
-                    if (guides.x.length || guides.y.length || guides.diagonals.length) {
-                        setAlignmentGuides(guides);
-                    } else {
-                        setAlignmentGuides(EMPTY_GUIDES);
-                    }
+                    const idSet = deviceDrag.idSet ?? new Set(deviceDrag.ids);
+                    deviceDrag.idSet = idSet;
+                    scheduleGuides(stage, stageRect, nextPositions, idSet, deviceDrag.sizeById);
                 } else {
                     setAlignmentGuides(EMPTY_GUIDES);
                 }
@@ -821,7 +939,21 @@ function Drag() {
             if (!drag) return;
             const dx = event.clientX - drag.startX;
             const dy = event.clientY - drag.startY;
-            setPan({ x: drag.originX + dx, y: drag.originY + dy });
+            const nextPan = { x: drag.originX + dx, y: drag.originY + dy };
+            panPendingRef.current = nextPan;
+            if (typeof requestAnimationFrame === "undefined") {
+                setPan(nextPan);
+                return;
+            }
+            if (panRafRef.current === null) {
+                panRafRef.current = requestAnimationFrame(() => {
+                    panRafRef.current = null;
+                    const pending = panPendingRef.current;
+                    if (pending) {
+                        setPan(pending);
+                    }
+                });
+            }
         };
 
         const finishDrag = (event: PointerEvent) => {
@@ -955,6 +1087,11 @@ function Drag() {
                 if (event.pointerId !== deviceDrag.pointerId) return;
                 deviceDragRef.current = null;
                 resetDraggingCursor();
+                if (guideRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+                    cancelAnimationFrame(guideRafRef.current);
+                    guideRafRef.current = null;
+                }
+                guidePendingRef.current = null;
                 setAlignmentGuides(EMPTY_GUIDES);
                 const stage = stageRef.current;
                 if (stage) {
@@ -1036,6 +1173,14 @@ function Drag() {
             if (!drag) return;
             if (event.pointerId !== drag.pointerId) return;
             dragRef.current = null;
+            if (panRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(panRafRef.current);
+                panRafRef.current = null;
+            }
+            if (panPendingRef.current) {
+                setPan(panPendingRef.current);
+                panPendingRef.current = null;
+            }
             setAlignmentGuides(EMPTY_GUIDES);
             const stage = stageRef.current;
             if (stage) {
@@ -1055,7 +1200,18 @@ function Drag() {
             window.removeEventListener("pointerup", finishDrag);
             window.removeEventListener("pointercancel", finishDrag);
         };
-    }, [resetDraggingCursor, setAlignmentGuides, setDevices, setPan, stageRef]);
+    }, [resetDraggingCursor, scheduleGuides, setAlignmentGuides, setDevices, setPan, stageRef]);
+
+    useEffect(() => {
+        return () => {
+            if (guideRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(guideRafRef.current);
+            }
+            if (panRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(panRafRef.current);
+            }
+        };
+    }, []);
 
     useEffect(() => resetDraggingCursor, [resetDraggingCursor]);
 

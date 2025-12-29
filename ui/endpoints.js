@@ -38,6 +38,7 @@ const {
     setDeviceChannel,
     setDeviceMeta,
     setSceneTrusses,
+    undoScene,
     flushSceneWrites,
     getDmxValue,
     setDmxValue,
@@ -543,6 +544,16 @@ module.exports = () => {
             return setSceneTrusses(path, trusses);
         } catch (err) {
             console.warn("[lighting:set-trusses] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:undo-scene", async (_event, targetPath) => {
+        const path = typeof targetPath === "string" && targetPath.trim() ? targetPath : undefined;
+        try {
+            return undoScene(path);
+        } catch (err) {
+            console.warn("[lighting:undo-scene] failed", err);
             throw err;
         }
     });

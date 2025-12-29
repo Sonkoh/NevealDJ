@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLightingContext } from "../../context/LightingContext";
+import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 import { mapClientToContent } from "./Cursor";
 
 type SelectionBox = {
@@ -28,7 +29,8 @@ const getDevicePosition = (device: any) => {
 };
 
 export default function SelectionSquare() {
-    const { stageRef, pan, zoom, devices, setSelectedDeviceIds, setActiveDeviceId } = useLightingContext();
+    const { devices, setSelectedDeviceIds, setActiveDeviceId } = useLightingContext();
+    const { stageRef, pan, zoom } = useWorkspaceViewContext();
     const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
     const panRef = useRef(pan);
     const zoomRef = useRef(zoom);

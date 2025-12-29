@@ -1,5 +1,5 @@
 
-import { useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useState, type RefObject } from 'react';
 
 type Pan = { x: number; y: number };
 
@@ -15,9 +15,9 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
     const [zoom, setZoom] = useState<number>(1);
     const [pan, setPanState] = useState<Pan>({ x: 0, y: 0 });
 
-    const setPan = (next: Pan) => {
+    const setPan = useCallback((next: Pan) => {
         setPanState(next);
-    };
+    }, []);
 
     const setOriginCenter = () => {
         const rect = stageRef.current?.getBoundingClientRect();

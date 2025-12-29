@@ -27,6 +27,7 @@ export default class Device {
     public assigned_channel: number = 0
     public device_type?: string
     public selected: boolean = false
+    public multiSelected: boolean = false
     public device: boolean = true
     public draggable: boolean = true
     public dmxValues: Record<number, number> = {}

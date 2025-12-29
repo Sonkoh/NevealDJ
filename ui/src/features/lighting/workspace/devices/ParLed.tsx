@@ -63,12 +63,14 @@ class ParLed extends Device {
         </g>
     </svg>)
 
-    render(_dmxValues: Record<number, number>) {
-        void _dmxValues;
+    render() {
         const ch = (name: string) => (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel
 
-        const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map(c => String(ch(c)));
-        const color = `rgba(var(--dmx-ch-${r}), var(--dmx-ch-${g}), var(--dmx-ch-${b}), var(--dmx-ch-${a ?? "default-255"}))`
+        const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map((c) => String(ch(c)));
+        const dimmerVar = a == null ? "default-255" : a;
+        const maxRgb = `max(var(--dmx-ch-${r}), var(--dmx-ch-${g}), var(--dmx-ch-${b}))`;
+        const alpha = `calc((var(--dmx-ch-${dimmerVar}) / 255) * (${maxRgb} / 255))`;
+        const color = `rgba(var(--dmx-ch-${r}) var(--dmx-ch-${g}) var(--dmx-ch-${b}) / ${alpha})`;
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
                 ? this.rotation
@@ -92,7 +94,7 @@ class ParLed extends Device {
             }}
         >
             <div className="relative flex flex-col items-center gap-1 select-none">
-                {this.selected && this.rotable ? (
+                {this.selected && !this.multiSelected && this.rotable ? (
                     <div
                         data-rotate-handle
                         className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
@@ -109,14 +111,14 @@ class ParLed extends Device {
                             width: 48,
                             height: beamHeight,
                             background: `radial-gradient(ellipse at top, ${color} 0%, ${color} 40%, transparent 70%)`,
-                            filter: "blur(2px)",
-                            transform: "translate(-50%, -4%)",
+                            // filter: "blur(2px)",
+                            transform: "translate(-50%, 10px)",
                             left: "50%",
                             top: "32%",
                             opacity: ".4"
                         }}
                     />
-                    {this.selected ? (
+                    {this.selected && !this.multiSelected ? (
                         <div
                             data-beam-handle
                             className="absolute z-10 h-3 w-3 rounded-full bg-amber-300 border border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.6)] cursor-ns-resize"

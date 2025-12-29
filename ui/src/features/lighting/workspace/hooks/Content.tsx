@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import type Device from "../devices/Device";
 import { useLightingContext } from "../../context/LightingContext";
+import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 
 const normalizeNumber = (value: unknown, fallback = 0) => {
     const num = Number(value);
@@ -30,7 +31,12 @@ const buildChannelSignature = (device: any) => {
     return channelParts.join(",");
 };
 
-const buildRenderSignature = (device: any, selected: boolean, channelSig: string) => {
+const buildRenderSignature = (
+    device: any,
+    selected: boolean,
+    multiSelected: boolean,
+    channelSig: string,
+) => {
     const position = getDevicePosition(device);
     const rotation = normalizeNumber(device?.rotation);
     const width = normalizeNumber(device?.width);
@@ -49,6 +55,7 @@ const buildRenderSignature = (device: any, selected: boolean, channelSig: string
         type,
         enabled,
         selected ? 1 : 0,
+        multiSelected ? 1 : 0,
         position.x,
         position.y,
         width,
@@ -72,23 +79,78 @@ const isTruss = (device: any) => {
 type DeviceRendererProps = {
     device: Device;
     selected: boolean;
+    multiSelected: boolean;
     renderSig: string;
 };
 
-const EMPTY_DMX: Record<number, number> = {};
-
 const DeviceRenderer = memo(
-    function DeviceRenderer({ device, selected }: DeviceRendererProps) {
+    function DeviceRenderer({ device, selected, multiSelected }: DeviceRendererProps) {
         if (device.selected !== selected) {
             device.selected = selected;
         }
+        if (device.multiSelected !== multiSelected) {
+            device.multiSelected = multiSelected;
+        }
         if (!device.enabled) return null;
-        return device.render(EMPTY_DMX);
+        return device.render();
     },
     (prev, next) => prev.renderSig === next.renderSig,
 );
 
-function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan: { x: number; y: number } }) {
+type DevicesLayerProps = {
+    devices: Device[];
+    selectedIdSet: Set<string>;
+    multiSelected: boolean;
+};
+
+const DevicesLayer = memo(
+    function DevicesLayer({ devices, selectedIdSet, multiSelected }: DevicesLayerProps) {
+        const { trusses, normalDevices } = useMemo(() => {
+            const nextTrusses: Device[] = [];
+            const nextDevices: Device[] = [];
+            devices.forEach((device) => {
+                if (isTruss(device)) {
+                    nextTrusses.push(device);
+                } else {
+                    nextDevices.push(device);
+                }
+            });
+            return { trusses: nextTrusses, normalDevices: nextDevices };
+        }, [devices]);
+
+        const renderDevice = (device: Device, index: number) => {
+            const id = String((device as any)?.id ?? "");
+            const selected = selectedIdSet.has(id);
+            const deviceMultiSelected = selected && multiSelected;
+            const channelSig = buildChannelSignature(device);
+            const renderSig = buildRenderSignature(device, selected, deviceMultiSelected, channelSig);
+            const key = id || `device-${index}`;
+            return (
+                <DeviceRenderer
+                    key={key}
+                    device={device}
+                    selected={selected}
+                    multiSelected={deviceMultiSelected}
+                    renderSig={renderSig}
+                />
+            );
+        };
+
+        return (
+            <>
+                {trusses.map(renderDevice)}
+                {normalDevices.map(renderDevice)}
+            </>
+        );
+    },
+    (prev, next) =>
+        prev.devices === next.devices &&
+        prev.selectedIdSet === next.selectedIdSet &&
+        prev.multiSelected === next.multiSelected,
+);
+
+function Content({ devices }: { devices: Device[] }) {
+    const { pan, zoom } = useWorkspaceViewContext();
     const { selectedDeviceIds } = useLightingContext();
     if (devices.length === 0)
         return (
@@ -97,22 +159,11 @@ function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan:
             </div>
         );
 
-    const { trusses, normalDevices } = useMemo(() => {
-        const nextTrusses: Device[] = [];
-        const nextDevices: Device[] = [];
-        devices.forEach((device) => {
-            if (isTruss(device)) {
-                nextTrusses.push(device);
-            } else {
-                nextDevices.push(device);
-            }
-        });
-        return { trusses: nextTrusses, normalDevices: nextDevices };
-    }, [devices]);
     const selectedIdSet = useMemo(
         () => new Set(selectedDeviceIds.map((id) => String(id))),
         [selectedDeviceIds],
     );
+    const multiSelected = selectedDeviceIds.length > 1;
 
     const style: CSSProperties = {
         position: 'absolute',
@@ -121,26 +172,9 @@ function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan:
         transformOrigin: '0 0',
     };
 
-    const renderDevice = (device: Device, index: number) => {
-        const id = String((device as any)?.id ?? "");
-        const selected = selectedIdSet.has(id);
-        const channelSig = buildChannelSignature(device);
-        const renderSig = buildRenderSignature(device, selected, channelSig);
-        const key = id || `device-${index}`;
-        return (
-            <DeviceRenderer
-                key={key}
-                device={device}
-                selected={selected}
-                renderSig={renderSig}
-            />
-        );
-    };
-
     return (
         <div style={style}>
-            {trusses.map(renderDevice)}
-            {normalDevices.map(renderDevice)}
+            <DevicesLayer devices={devices} selectedIdSet={selectedIdSet} multiSelected={multiSelected} />
         </div>
     );
 }
