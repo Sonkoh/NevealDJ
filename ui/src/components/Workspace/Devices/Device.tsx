@@ -34,6 +34,7 @@ export default class Device {
     public rotation?: number
     public color?: string
     public label?: string
+    public step: number = 5
 
     constructor(id: string, name: string, channels: Array<Channel>, position: { x: number; y: number }) {
         this.ID = (this.constructor as any).ID;

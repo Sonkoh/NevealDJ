@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLightingContext } from "../../../contexts/LightingContext";
 import { mapClientToContent } from "./Cursor";
-import { DEFAULT_TRUSS_WIDTH_PCT, MAX_POS, MIN_POS, RESIZE_STEP_PX } from "../constants";
+import { DEFAULT_TRUSS_WIDTH_PCT, MAX_POS, MIN_POS, MOVE_STEP_PX, RESIZE_STEP_PX } from "../constants";
 
 type DragState = {
     startX: number;
@@ -411,6 +411,8 @@ function Drag() {
                 if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
                 const dxPct = ((mapped.x - deviceDrag.startX) / mapped.width) * 100;
                 const dyPct = ((mapped.y - deviceDrag.startY) / mapped.height) * 100;
+                const stepX = mapped.width > 0 ? (MOVE_STEP_PX / mapped.width) * 100 : 0;
+                const stepY = mapped.height > 0 ? (MOVE_STEP_PX / mapped.height) * 100 : 0;
                 const idSet = new Set(deviceDrag.ids);
                 setDevices((prev) =>
                     prev.map((device: any) => {
@@ -418,9 +420,13 @@ function Drag() {
                         if (!idSet.has(id)) return device;
                         const origin = deviceDrag.origins[id];
                         if (!origin) return device;
+                        const rawX = origin.x + dxPct;
+                        const rawY = origin.y + dyPct;
+                        const snappedX = stepX > 0 ? Math.round(rawX / stepX) * stepX : rawX;
+                        const snappedY = stepY > 0 ? Math.round(rawY / stepY) * stepY : rawY;
                         const nextPos = {
-                            x: clamp(origin.x + dxPct, MIN_POS, MAX_POS),
-                            y: clamp(origin.y + dyPct, MIN_POS, MAX_POS),
+                            x: clamp(snappedX, MIN_POS, MAX_POS),
+                            y: clamp(snappedY, MIN_POS, MAX_POS),
                         };
                         if (device && typeof device.render === "function") {
                             device.position = nextPos;
