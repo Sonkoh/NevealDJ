@@ -5,15 +5,15 @@ import '@fontsource/nunito/600.css';
 import '@fontsource/nunito/700.css';
 import '@fontsource/dseg7-classic/400.css';
 import './index.css';
-import TopBar, { type ModeKey } from './components/TopBar.tsx';
-import Deck from './components/DJ/Deck.tsx';
+import TopBar, { type ModeKey } from './shared/components/TopBar.tsx';
+import Deck from './features/dj/components/Deck.tsx';
 import { I18nProvider, useI18n } from './i18n';
 import 'primereact/resources/primereact.min.css'
 import 'primeicons/primeicons.css'
-import DJMode from './DJMode.tsx';
-import LightingMode from './LightingMode.tsx';
-import { LightingProvider } from './contexts/LightingContext';
-import BottomBar from './components/BottomBar.tsx';
+import DJMode from './features/dj/DJMode.tsx';
+import LightingMode from './features/lighting/LightingMode.tsx';
+import { LightingProvider } from './features/lighting/context/LightingContext';
+import BottomBar from './shared/components/BottomBar.tsx';
 
 const searchParams = new URLSearchParams(window.location.search);
 const view = searchParams.get('view');

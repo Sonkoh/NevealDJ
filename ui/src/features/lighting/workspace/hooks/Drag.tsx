@@ -1,0 +1,866 @@
+import { useCallback, useEffect, useRef } from "react";
+import { useLightingContext } from "../../context/LightingContext";
+import { mapClientToContent } from "./Cursor";
+import {
+    DEFAULT_TRUSS_WIDTH_PCT,
+    GUIDE_TOLERANCE_PX,
+    MAX_POS,
+    MIN_POS,
+    MOVE_STEP_PX,
+    RESIZE_STEP_PX,
+    TRUSS_HEIGHT,
+} from "../constants";
+
+type DragState = {
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    pointerId: number;
+};
+
+type DeviceDragState = {
+    ids: string[];
+    origins: Record<string, { x: number; y: number }>;
+    startX: number;
+    startY: number;
+    pointerId: number;
+};
+
+type ResizeState = {
+    id: string;
+    anchorPxX: number;
+    anchorPxY: number;
+    axisCos: number;
+    axisSin: number;
+    startWidthPx: number;
+    startProjPx: number;
+    edge: "left" | "right";
+    pointerId: number;
+};
+
+type RotationState = {
+    id: string;
+    centerX: number;
+    centerY: number;
+    startAngle: number;
+    initialRotation: number;
+    stepDeg: number;
+    pointerId: number;
+};
+
+const IGNORE_DRAG_SELECTOR = "button, input, textarea, select, [data-drag-ignore]";
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const isTrussDevice = (device: any) => {
+    if (!device) return false;
+    if (device.device === false) return true;
+    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+    return type === "TRUSS";
+};
+const isResizableDevice = (device: any) => Boolean(device?.resizable);
+const isRotatableDevice = (device: any) => Boolean(device?.rotable);
+const EMPTY_GUIDES = { x: [], y: [], diagonals: [] };
+
+const getDeviceBounds = (
+    stage: HTMLElement,
+    stageRect: DOMRect,
+    device: any,
+    overridePosition?: { x: number; y: number },
+) => {
+    const pos =
+        overridePosition ??
+        (device?.position && typeof device.position === "object"
+            ? device.position
+            : { x: device?.x ?? 0, y: device?.y ?? 0 });
+    const centerX = Number(pos?.x ?? 0);
+    const centerY = Number(pos?.y ?? 0);
+    let widthPx = 0;
+    let heightPx = 0;
+    const id = String(device?.id ?? "");
+    if (id) {
+        const el = stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null;
+        if (el) {
+            const rect = el.getBoundingClientRect();
+            widthPx = rect.width;
+            heightPx = rect.height;
+        }
+    }
+    if (!widthPx && Number.isFinite(Number(device?.width))) {
+        widthPx = (Number(device.width) / 100) * stageRect.width;
+    }
+    if (!heightPx && isTrussDevice(device)) {
+        heightPx = TRUSS_HEIGHT;
+    }
+    const widthPct = stageRect.width > 0 ? (widthPx / stageRect.width) * 100 : 0;
+    const heightPct = stageRect.height > 0 ? (heightPx / stageRect.height) * 100 : 0;
+    const left = centerX - widthPct / 2;
+    const right = centerX + widthPct / 2;
+    const top = centerY - heightPct / 2;
+    const bottom = centerY + heightPct / 2;
+    const centerPxX = (centerX / 100) * stageRect.width;
+    const centerPxY = (centerY / 100) * stageRect.height;
+    return {
+        centerX,
+        centerY,
+        left,
+        right,
+        top,
+        bottom,
+        centerPxX,
+        centerPxY,
+    };
+};
+
+const computeGuides = (
+    stage: HTMLElement,
+    stageRect: DOMRect,
+    devices: any[],
+    movingPositions: Record<string, { x: number; y: number }>,
+    movingIds: Set<string>,
+) => {
+    const tolX = stageRect.width > 0 ? (GUIDE_TOLERANCE_PX / stageRect.width) * 100 : 0;
+    const tolY = stageRect.height > 0 ? (GUIDE_TOLERANCE_PX / stageRect.height) * 100 : 0;
+    const xGuides: number[] = [];
+    const yGuides: number[] = [];
+    const diagonals: Array<{ x: number; y: number; angle: number }> = [];
+    const addIfClose = (list: number[], value: number, tol: number) => {
+        const exists = list.some((v) => Math.abs(v - value) <= tol / 2);
+        if (!exists) list.push(value);
+    };
+    const addDiagonal = (x: number, y: number, angle: number) => {
+        const xPx = (x / 100) * stageRect.width;
+        const yPx = (y / 100) * stageRect.height;
+        const exists = diagonals.some((line) => {
+            if (line.angle !== angle) return false;
+            const dx = xPx - (line.x / 100) * stageRect.width;
+            const dy = yPx - (line.y / 100) * stageRect.height;
+            return Math.hypot(dx, dy) <= GUIDE_TOLERANCE_PX;
+        });
+        if (!exists) diagonals.push({ x, y, angle });
+    };
+
+    const toPoints = (bounds: ReturnType<typeof getDeviceBounds>) => {
+        const leftPx = (bounds.left / 100) * stageRect.width;
+        const rightPx = (bounds.right / 100) * stageRect.width;
+        const topPx = (bounds.top / 100) * stageRect.height;
+        const bottomPx = (bounds.bottom / 100) * stageRect.height;
+        return [
+            { x: bounds.centerX, y: bounds.centerY, xPx: bounds.centerPxX, yPx: bounds.centerPxY },
+            { x: bounds.left, y: bounds.top, xPx: leftPx, yPx: topPx },
+            { x: bounds.right, y: bounds.top, xPx: rightPx, yPx: topPx },
+            { x: bounds.left, y: bounds.bottom, xPx: leftPx, yPx: bottomPx },
+            { x: bounds.right, y: bounds.bottom, xPx: rightPx, yPx: bottomPx },
+        ];
+    };
+    const movingBounds = devices
+        .filter((device: any) => movingIds.has(String(device.id)))
+        .map((device: any) => {
+            const bounds = getDeviceBounds(stage, stageRect, device, movingPositions[String(device.id)]);
+            return { ...bounds, points: toPoints(bounds) };
+        });
+    const otherBounds = devices
+        .filter((device: any) => !movingIds.has(String(device.id)))
+        .map((device: any) => {
+            const bounds = getDeviceBounds(stage, stageRect, device);
+            return { ...bounds, points: toPoints(bounds) };
+        });
+
+    for (const mv of movingBounds) {
+        for (const ob of otherBounds) {
+            if (Math.abs(mv.left - ob.left) <= tolX) addIfClose(xGuides, ob.left, tolX);
+            if (Math.abs(mv.left - ob.right) <= tolX) addIfClose(xGuides, ob.right, tolX);
+            if (Math.abs(mv.right - ob.left) <= tolX) addIfClose(xGuides, ob.left, tolX);
+            if (Math.abs(mv.right - ob.right) <= tolX) addIfClose(xGuides, ob.right, tolX);
+            if (Math.abs(mv.centerX - ob.centerX) <= tolX) addIfClose(xGuides, ob.centerX, tolX);
+
+            if (Math.abs(mv.top - ob.top) <= tolY) addIfClose(yGuides, ob.top, tolY);
+            if (Math.abs(mv.top - ob.bottom) <= tolY) addIfClose(yGuides, ob.bottom, tolY);
+            if (Math.abs(mv.bottom - ob.top) <= tolY) addIfClose(yGuides, ob.top, tolY);
+            if (Math.abs(mv.bottom - ob.bottom) <= tolY) addIfClose(yGuides, ob.bottom, tolY);
+            if (Math.abs(mv.centerY - ob.centerY) <= tolY) addIfClose(yGuides, ob.centerY, tolY);
+
+            for (const mp of mv.points) {
+                for (const op of ob.points) {
+                    const dx = mp.xPx - op.xPx;
+                    const dy = mp.yPx - op.yPx;
+                    if (Math.abs(dx - dy) <= GUIDE_TOLERANCE_PX) addDiagonal(op.x, op.y, 45);
+                    if (Math.abs(dx + dy) <= GUIDE_TOLERANCE_PX) addDiagonal(op.x, op.y, -45);
+                }
+            }
+        }
+    }
+
+    return { x: xGuides, y: yGuides, diagonals };
+};
+const toTrussLayout = (device: any) => {
+    const pos =
+        device?.position && typeof device.position === "object"
+            ? device.position
+            : { x: device?.x ?? 0, y: device?.y ?? 0 };
+    const width = Number(device?.width);
+    const rotation = Number(device?.rotation);
+    return {
+        id: String(device?.id ?? ""),
+        label: device?.label ?? device?.name ?? "Truss",
+        x: Number.isFinite(pos?.x) ? pos.x : 0,
+        y: Number.isFinite(pos?.y) ? pos.y : 0,
+        width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PCT,
+        rotation: Number.isFinite(rotation) ? rotation : 0,
+        color: device?.color ?? undefined,
+    };
+};
+
+function Drag() {
+    const {
+        stageRef,
+        pan,
+        zoom,
+        setPan,
+        devices,
+        setDevices,
+        setSelectedDeviceIds,
+        setAlignmentGuides,
+        setActiveDeviceId,
+        selectedDeviceIds,
+        configScenePath,
+        selectedScene,
+    } = useLightingContext();
+    const panRef = useRef(pan);
+    const zoomRef = useRef(zoom);
+    const devicesRef = useRef(devices);
+    const selectedIdsRef = useRef<string[]>(selectedDeviceIds);
+    const scenePathRef = useRef<string | null>(null);
+    const dragRef = useRef<DragState | null>(null);
+    const deviceDragRef = useRef<DeviceDragState | null>(null);
+    const resizeRef = useRef<ResizeState | null>(null);
+    const rotationRef = useRef<RotationState | null>(null);
+    const cursorRef = useRef<string | null>(null);
+
+    const setDraggingCursor = useCallback(() => {
+        const body = document.body;
+        if (!body) return;
+        if (cursorRef.current === null) {
+            cursorRef.current = body.style.cursor;
+        }
+        body.style.cursor = "grabbing";
+    }, []);
+
+    const resetDraggingCursor = useCallback(() => {
+        const body = document.body;
+        if (!body) return;
+        if (cursorRef.current !== null) {
+            body.style.cursor = cursorRef.current;
+            cursorRef.current = null;
+        }
+    }, []);
+
+    useEffect(() => {
+        panRef.current = pan;
+    }, [pan]);
+
+    useEffect(() => {
+        zoomRef.current = zoom;
+    }, [zoom]);
+
+    useEffect(() => {
+        devicesRef.current = devices;
+    }, [devices]);
+
+    useEffect(() => {
+        selectedIdsRef.current = selectedDeviceIds;
+    }, [selectedDeviceIds]);
+
+    useEffect(() => {
+        scenePathRef.current =
+            configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+    }, [configScenePath, selectedScene]);
+
+    useEffect(() => {
+        const stage = stageRef.current;
+        if (!stage) return;
+
+        const handlePointerDown = (event: PointerEvent) => {
+            if (event.button !== 0) return;
+            const target = event.target as HTMLElement | null;
+            const rotateHandle = target?.closest?.("[data-rotate-handle]") as HTMLElement | null;
+            if (rotateHandle) {
+                const deviceEl = rotateHandle.closest("[data-device-id]") as HTMLElement | null;
+                const deviceId = deviceEl?.getAttribute("data-device-id");
+                if (!deviceId) return;
+                const device = devicesRef.current.find((d: any) => String(d.id) === String(deviceId));
+                if (!device || !isRotatableDevice(device)) return;
+                const isShift = event.shiftKey;
+                const currentSelected = selectedIdsRef.current;
+                const alreadySelected = currentSelected.includes(String(deviceId));
+                let nextSelected = currentSelected;
+                if (isShift) {
+                    if (!alreadySelected) {
+                        nextSelected = [...currentSelected, String(deviceId)];
+                    }
+                } else if (!alreadySelected) {
+                    nextSelected = [String(deviceId)];
+                }
+                try {
+                    stage.focus();
+                } catch (err) {
+                    // ignore focus errors
+                }
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
+                const centerX = ((device.position?.x ?? 0) / 100) * mapped.width;
+                const centerY = ((device.position?.y ?? 0) / 100) * mapped.height;
+                const startAngle = Math.atan2(mapped.y - centerY, mapped.x - centerX);
+                const initialRotation = Number.isFinite(Number(device.rotation)) ? Number(device.rotation) : 0;
+                const stepRaw = Number(device.rotation_step);
+                const stepDeg = Number.isFinite(stepRaw) && stepRaw > 0 ? stepRaw : 5;
+                rotationRef.current = {
+                    id: String(deviceId),
+                    centerX,
+                    centerY,
+                    startAngle,
+                    initialRotation,
+                    stepDeg,
+                    pointerId: event.pointerId,
+                };
+                setDraggingCursor();
+                if (nextSelected !== currentSelected) {
+                    setSelectedDeviceIds(nextSelected);
+                }
+                setActiveDeviceId(String(deviceId));
+                event.preventDefault();
+                try {
+                    stage.setPointerCapture(event.pointerId);
+                } catch (err) {
+                    // ignore capture errors
+                }
+                return;
+            }
+            const resizeHandle = target?.closest?.("[data-resize-edge]") as HTMLElement | null;
+            if (resizeHandle) {
+                const edge = resizeHandle.getAttribute("data-resize-edge");
+                if (edge !== "left" && edge !== "right") return;
+                const deviceEl = resizeHandle.closest("[data-device-id]") as HTMLElement | null;
+                const deviceId = deviceEl?.getAttribute("data-device-id");
+                if (!deviceId) return;
+                const device = devicesRef.current.find((d: any) => String(d.id) === String(deviceId));
+                if (!device || !isResizableDevice(device)) return;
+                const isShift = event.shiftKey;
+                const currentSelected = selectedIdsRef.current;
+                const alreadySelected = currentSelected.includes(String(deviceId));
+                let nextSelected = currentSelected;
+                if (isShift) {
+                    if (!alreadySelected) {
+                        nextSelected = [...currentSelected, String(deviceId)];
+                    }
+                } else if (!alreadySelected) {
+                    nextSelected = [String(deviceId)];
+                }
+                try {
+                    stage.focus();
+                } catch (err) {
+                    // ignore focus errors
+                }
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
+                const widthPercent = Number.isFinite(Number(device.width))
+                    ? Number(device.width)
+                    : DEFAULT_TRUSS_WIDTH_PCT;
+                const widthPx = (widthPercent / 100) * mapped.width;
+                const halfPx = widthPx / 2;
+                const rotationRad = (Number(device.rotation) || 0) * (Math.PI / 180);
+                const axisCos = Math.cos(rotationRad);
+                const axisSin = Math.sin(rotationRad);
+                const centerPxX = ((device.position?.x ?? 0) / 100) * mapped.width;
+                const centerPxY = ((device.position?.y ?? 0) / 100) * mapped.height;
+                const anchorPxX =
+                    edge === "left" ? centerPxX + axisCos * halfPx : centerPxX - axisCos * halfPx;
+                const anchorPxY =
+                    edge === "left" ? centerPxY + axisSin * halfPx : centerPxY - axisSin * halfPx;
+                const vx0 = mapped.x - anchorPxX;
+                const vy0 = mapped.y - anchorPxY;
+                const startProjPx = vx0 * axisCos + vy0 * axisSin;
+                resizeRef.current = {
+                    id: String(deviceId),
+                    anchorPxX,
+                    anchorPxY,
+                    axisCos,
+                    axisSin,
+                    startWidthPx: widthPx,
+                    startProjPx,
+                    edge,
+                    pointerId: event.pointerId,
+                };
+                if (nextSelected !== currentSelected) {
+                    setSelectedDeviceIds(nextSelected);
+                }
+                setActiveDeviceId(String(deviceId));
+                event.preventDefault();
+                try {
+                    stage.setPointerCapture(event.pointerId);
+                } catch (err) {
+                    // ignore capture errors
+                }
+                return;
+            }
+            if (target?.closest?.(IGNORE_DRAG_SELECTOR)) return;
+            try {
+                stage.focus();
+            } catch (err) {
+                // ignore focus errors
+            }
+            const deviceEl = target?.closest?.("[data-device-id]") as HTMLElement | null;
+            if (deviceEl) {
+                const deviceId = deviceEl.getAttribute("data-device-id");
+                if (!deviceId) return;
+                const isShift = event.shiftKey;
+                const currentSelected = selectedIdsRef.current;
+                const alreadySelected = currentSelected.includes(String(deviceId));
+                let nextSelected = currentSelected;
+                if (isShift) {
+                    if (!alreadySelected) {
+                        nextSelected = [...currentSelected, String(deviceId)];
+                    }
+                } else if (!alreadySelected) {
+                    nextSelected = [String(deviceId)];
+                }
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped) return;
+                const ids = nextSelected.length ? nextSelected : [String(deviceId)];
+                const origins: Record<string, { x: number; y: number }> = {};
+                devicesRef.current.forEach((d: any) => {
+                    const id = String(d.id);
+                    if (!ids.includes(id)) return;
+                    const origin =
+                        d.position && typeof d.position === "object"
+                            ? d.position
+                            : { x: d.x ?? 0, y: d.y ?? 0 };
+                    origins[id] = { x: origin.x ?? 0, y: origin.y ?? 0 };
+                });
+                deviceDragRef.current = {
+                    ids,
+                    origins,
+                    startX: mapped.x,
+                    startY: mapped.y,
+                    pointerId: event.pointerId,
+                };
+                setDraggingCursor();
+                if (nextSelected !== currentSelected) {
+                    setSelectedDeviceIds(nextSelected);
+                }
+                setActiveDeviceId(String(deviceId));
+                event.preventDefault();
+                try {
+                    stage.setPointerCapture(event.pointerId);
+                } catch (err) {
+                    // ignore capture errors
+                }
+                return;
+            }
+            if (selectedIdsRef.current.length) {
+                setSelectedDeviceIds([]);
+                setActiveDeviceId(null);
+            }
+            event.preventDefault();
+            dragRef.current = {
+                startX: event.clientX,
+                startY: event.clientY,
+                originX: panRef.current.x,
+                originY: panRef.current.y,
+                pointerId: event.pointerId,
+            };
+            try {
+                stage.setPointerCapture(event.pointerId);
+            } catch (err) {
+                // ignore capture errors
+            }
+        };
+
+        stage.addEventListener("pointerdown", handlePointerDown);
+        return () => {
+            stage.removeEventListener("pointerdown", handlePointerDown);
+        };
+    }, [setActiveDeviceId, setDraggingCursor, setSelectedDeviceIds, stageRef]);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            const key = event.key;
+            if (key !== "Delete" && key !== "Backspace") return;
+            if (event.repeat) return;
+            const target = event.target as HTMLElement | null;
+            if (
+                target &&
+                (target.tagName === "INPUT" ||
+                    target.tagName === "TEXTAREA" ||
+                    target.tagName === "SELECT" ||
+                    target.isContentEditable)
+            ) {
+                return;
+            }
+            const stage = stageRef.current;
+            if (!stage || document.activeElement !== stage) return;
+            const ids = selectedIdsRef.current;
+            if (!ids.length) return;
+            const path = scenePathRef.current;
+            if (!path) return;
+            event.preventDefault();
+            const uniqueIds = Array.from(new Set(ids));
+            const list = devicesRef.current;
+            const targets = uniqueIds
+                .map((id) => list.find((device: any) => String(device.id) === String(id)))
+                .filter(Boolean) as any[];
+            if (!targets.length) return;
+            const trussTargets = targets.filter((device) => isTrussDevice(device));
+            const deviceTargets = targets.filter((device) => !isTrussDevice(device));
+            const tasks: Promise<unknown>[] = [];
+            if (trussTargets.length) {
+                const removeIds = new Set(trussTargets.map((t) => String(t.id)));
+                const api = (window as any).nevealdj;
+                if (api?.readLightingScene && api?.setLightingTrusses) {
+                    tasks.push(
+                        (async () => {
+                            const sceneData = await api.readLightingScene(path);
+                            const trusses = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
+                            const next = trusses.filter((truss: any) => !removeIds.has(String(truss?.id)));
+                            await api.setLightingTrusses({ path, trusses: next });
+                            trussTargets.forEach((truss) => {
+                                window.dispatchEvent(
+                                    new CustomEvent("dmx-device-removed", {
+                                        detail: { deviceId: String(truss.id) },
+                                    }),
+                                );
+                            });
+                        })(),
+                    );
+                }
+            }
+            deviceTargets.forEach((device) => {
+                if (typeof device?.delete === "function") {
+                    tasks.push(device.delete(path));
+                }
+            });
+            if (tasks.length) {
+                void Promise.allSettled(tasks);
+            }
+        };
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [stageRef]);
+
+    useEffect(() => {
+        const handlePointerMove = (event: PointerEvent) => {
+            const rotation = rotationRef.current;
+            if (rotation) {
+                if (event.pointerId !== rotation.pointerId) return;
+                const stage = stageRef.current;
+                if (!stage) return;
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped) return;
+                const angle = Math.atan2(mapped.y - rotation.centerY, mapped.x - rotation.centerX);
+                const deltaDeg = ((angle - rotation.startAngle) * 180) / Math.PI;
+                const rawRotation = ((rotation.initialRotation + deltaDeg) % 360 + 360) % 360;
+                const snapped =
+                    rotation.stepDeg > 0
+                        ? Math.round(rawRotation / rotation.stepDeg) * rotation.stepDeg
+                        : rawRotation;
+                const nextRotation = ((snapped % 360) + 360) % 360;
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        if (String(device.id) !== String(rotation.id)) return device;
+                        if (device && typeof device.render === "function") {
+                            device.rotation = nextRotation;
+                            return device;
+                        }
+                        return { ...device, rotation: nextRotation };
+                    }),
+                );
+                return;
+            }
+            const resize = resizeRef.current;
+            if (resize) {
+                if (event.pointerId !== resize.pointerId) return;
+                const stage = stageRef.current;
+                if (!stage) return;
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
+                const vx = mapped.x - resize.anchorPxX;
+                const vy = mapped.y - resize.anchorPxY;
+                const proj = vx * resize.axisCos + vy * resize.axisSin;
+                const delta = proj - resize.startProjPx;
+                const signedDelta = resize.edge === "right" ? delta : -delta;
+                const rawWidthPx = Math.max(2, resize.startWidthPx + signedDelta);
+                const snappedWidthPx = Math.max(
+                    RESIZE_STEP_PX,
+                    Math.round(rawWidthPx / RESIZE_STEP_PX) * RESIZE_STEP_PX,
+                );
+                const widthPercent = clamp((snappedWidthPx / mapped.width) * 100, 2, 400);
+                const direction = resize.edge === "left" ? -1 : 1;
+                const halfPx = snappedWidthPx / 2;
+                const newCenterPxX = resize.anchorPxX + resize.axisCos * halfPx * direction;
+                const newCenterPxY = resize.anchorPxY + resize.axisSin * halfPx * direction;
+                const newCenterX = clamp((newCenterPxX / mapped.width) * 100, MIN_POS, MAX_POS);
+                const newCenterY = clamp((newCenterPxY / mapped.height) * 100, MIN_POS, MAX_POS);
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        if (String(device.id) !== String(resize.id)) return device;
+                        const nextPos = { x: newCenterX, y: newCenterY };
+                        if (device && typeof device.render === "function") {
+                            device.position = nextPos;
+                            device.width = widthPercent;
+                            return device;
+                        }
+                        return { ...device, position: nextPos, width: widthPercent };
+                    }),
+                );
+                return;
+            }
+            const deviceDrag = deviceDragRef.current;
+            if (deviceDrag) {
+                const stage = stageRef.current;
+                if (!stage) return;
+                const mapped = mapClientToContent(
+                    stage,
+                    event.clientX,
+                    event.clientY,
+                    panRef.current,
+                    zoomRef.current,
+                );
+                if (!mapped || mapped.width <= 0 || mapped.height <= 0) return;
+                const dxPct = ((mapped.x - deviceDrag.startX) / mapped.width) * 100;
+                const dyPct = ((mapped.y - deviceDrag.startY) / mapped.height) * 100;
+                const stepX = mapped.width > 0 ? (MOVE_STEP_PX / mapped.width) * 100 : 0;
+                const stepY = mapped.height > 0 ? (MOVE_STEP_PX / mapped.height) * 100 : 0;
+                const idSet = new Set(deviceDrag.ids);
+                const nextPositions: Record<string, { x: number; y: number }> = {};
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        const id = String(device.id);
+                        if (!idSet.has(id)) return device;
+                        const origin = deviceDrag.origins[id];
+                        if (!origin) return device;
+                        const rawX = origin.x + dxPct;
+                        const rawY = origin.y + dyPct;
+                        const snappedX = stepX > 0 ? Math.round(rawX / stepX) * stepX : rawX;
+                        const snappedY = stepY > 0 ? Math.round(rawY / stepY) * stepY : rawY;
+                        const nextPos = {
+                            x: clamp(snappedX, MIN_POS, MAX_POS),
+                            y: clamp(snappedY, MIN_POS, MAX_POS),
+                        };
+                        nextPositions[id] = nextPos;
+                        if (device && typeof device.render === "function") {
+                            device.position = nextPos;
+                            return device;
+                        }
+                        return { ...device, position: nextPos };
+                    }),
+                );
+                if (Object.keys(nextPositions).length) {
+                    const stageRect = stage.getBoundingClientRect();
+                    const guides = computeGuides(
+                        stage,
+                        stageRect,
+                        devicesRef.current,
+                        nextPositions,
+                        idSet,
+                    );
+                    if (guides.x.length || guides.y.length || guides.diagonals.length) {
+                        setAlignmentGuides(guides);
+                    } else {
+                        setAlignmentGuides(EMPTY_GUIDES);
+                    }
+                } else {
+                    setAlignmentGuides(EMPTY_GUIDES);
+                }
+                return;
+            }
+            const drag = dragRef.current;
+            if (!drag) return;
+            const dx = event.clientX - drag.startX;
+            const dy = event.clientY - drag.startY;
+            setPan({ x: drag.originX + dx, y: drag.originY + dy });
+        };
+
+        const finishDrag = (event: PointerEvent) => {
+            const rotation = rotationRef.current;
+            if (rotation) {
+                if (event.pointerId !== rotation.pointerId) return;
+                rotationRef.current = null;
+                resetDraggingCursor();
+                setAlignmentGuides(EMPTY_GUIDES);
+                const stage = stageRef.current;
+                if (stage) {
+                    try {
+                        stage.releasePointerCapture(event.pointerId);
+                    } catch (err) {
+                        // ignore release errors
+                    }
+                }
+                const path = scenePathRef.current ?? undefined;
+                if (path) {
+                    const trusses = devicesRef.current
+                        .filter((device: any) => isTrussDevice(device))
+                        .map((device: any) => toTrussLayout(device))
+                        .filter((truss: any) => truss.id);
+                    try {
+                        const api = (window as any).nevealdj;
+                        const result = api?.setLightingTrusses?.({ path, trusses });
+                        result?.catch?.((err: any) =>
+                            console.warn("[Drag] failed to persist trusses", err),
+                        );
+                    } catch (err) {
+                        console.warn("[Drag] failed to persist trusses", err);
+                    }
+                }
+                return;
+            }
+            const resize = resizeRef.current;
+            if (resize) {
+                if (event.pointerId !== resize.pointerId) return;
+                resizeRef.current = null;
+                setAlignmentGuides(EMPTY_GUIDES);
+                const stage = stageRef.current;
+                if (stage) {
+                    try {
+                        stage.releasePointerCapture(event.pointerId);
+                    } catch (err) {
+                        // ignore release errors
+                    }
+                }
+                const path = scenePathRef.current ?? undefined;
+                if (path) {
+                    const trusses = devicesRef.current
+                        .filter((device: any) => isTrussDevice(device))
+                        .map((device: any) => toTrussLayout(device))
+                        .filter((truss: any) => truss.id);
+                    try {
+                        const api = (window as any).nevealdj;
+                        const result = api?.setLightingTrusses?.({ path, trusses });
+                        result?.catch?.((err: any) =>
+                            console.warn("[Drag] failed to persist trusses", err),
+                        );
+                    } catch (err) {
+                        console.warn("[Drag] failed to persist trusses", err);
+                    }
+                }
+                return;
+            }
+            const deviceDrag = deviceDragRef.current;
+            if (deviceDrag) {
+                if (event.pointerId !== deviceDrag.pointerId) return;
+                deviceDragRef.current = null;
+                resetDraggingCursor();
+                setAlignmentGuides(EMPTY_GUIDES);
+                const stage = stageRef.current;
+                if (stage) {
+                    try {
+                        stage.releasePointerCapture(event.pointerId);
+                    } catch (err) {
+                        // ignore release errors
+                    }
+                }
+                const path = scenePathRef.current ?? undefined;
+                if (path) {
+                    const trussIds = new Set<string>();
+                    deviceDrag.ids.forEach((id) => {
+                        const device = devicesRef.current.find((d: any) => String(d.id) === String(id));
+                        if (!device) return;
+                        if (isTrussDevice(device)) {
+                            trussIds.add(String(device.id));
+                            return;
+                        }
+                        try {
+                            const pos =
+                                device.position && typeof device.position === "object"
+                                    ? device.position
+                                    : { x: device.x ?? 0, y: device.y ?? 0 };
+                            const result = (window as any).nevealdj?.setLightingDeviceMeta?.({
+                                path,
+                                deviceId: String(device.id),
+                                x: pos.x ?? 0,
+                                y: pos.y ?? 0,
+                            });
+                            result?.catch?.((err: any) =>
+                                console.warn("[Drag] failed to persist device position", err),
+                            );
+                        } catch (err) {
+                            console.warn("[Drag] failed to persist device position", err);
+                        }
+                    });
+                    if (trussIds.size) {
+                        const trusses = devicesRef.current
+                            .filter((device: any) => isTrussDevice(device))
+                            .map((device: any) => toTrussLayout(device))
+                            .filter((truss: any) => truss.id);
+                        try {
+                            const api = (window as any).nevealdj;
+                            const result = api?.setLightingTrusses?.({ path, trusses });
+                            result?.catch?.((err: any) =>
+                                console.warn("[Drag] failed to persist trusses", err),
+                            );
+                        } catch (err) {
+                            console.warn("[Drag] failed to persist trusses", err);
+                        }
+                    }
+                }
+                return;
+            }
+            const drag = dragRef.current;
+            if (!drag) return;
+            if (event.pointerId !== drag.pointerId) return;
+            dragRef.current = null;
+            setAlignmentGuides(EMPTY_GUIDES);
+            const stage = stageRef.current;
+            if (stage) {
+                try {
+                    stage.releasePointerCapture(event.pointerId);
+                } catch (err) {
+                    // ignore release errors
+                }
+            }
+        };
+
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", finishDrag);
+        window.addEventListener("pointercancel", finishDrag);
+        return () => {
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", finishDrag);
+            window.removeEventListener("pointercancel", finishDrag);
+        };
+    }, [resetDraggingCursor, setAlignmentGuides, setDevices, setPan, stageRef]);
+
+    useEffect(() => resetDraggingCursor, [resetDraggingCursor]);
+
+    return null;
+}
+
+export default Drag;
