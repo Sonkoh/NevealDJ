@@ -394,10 +394,10 @@ function DMXDeviceInspector({ device }: Props) {
                               className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
                               maxLength={48}
                             />
-                            <Fader value={dmxValues[channelKey + device.assigned_channel] ?? 0} ticks={25} min={0} max={255} onChange={(next) =>
-                              setDmxValue(channelKey + device.assigned_channel, next)
-                            } progressive={true} orientation="horizontal" />
                           </div>
+                          <Fader value={dmxValues[channelKey + device.assigned_channel] ?? 0} ticks={25} min={0} max={255} onChange={(next) =>
+                            setDmxValue(channelKey + device.assigned_channel, next)
+                          } progressive={true} orientation="horizontal" style={{maxWidth: "100%"}} />
                         </div>
                         <p className="text-gray-500 relative -top-2">{desc}</p>
                       </div>

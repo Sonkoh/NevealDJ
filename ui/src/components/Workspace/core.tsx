@@ -5,6 +5,8 @@ import Drag from "./Hooks/Drag";
 import { useLightingContext } from "../../contexts/LightingContext";
 import { PALETTE } from "./constants";
 import * as Cursor from "./Hooks/Cursor";
+import SelectionSquare from "./Hooks/SelectionSquare";
+import Guides from "./Hooks/Guides";
 
 function Workspace() {
     const {
@@ -51,6 +53,8 @@ function Workspace() {
             <Content devices={devices} zoom={zoom} pan={pan} />
             <Controls />
             <Drag />
+            <SelectionSquare />
+            <Guides />
         </div>
     );
 }

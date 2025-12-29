@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLightingContext } from "../../../contexts/LightingContext";
 import { mapClientToContent } from "./Cursor";
-import { DEFAULT_TRUSS_WIDTH_PCT, MAX_POS, MIN_POS, MOVE_STEP_PX, RESIZE_STEP_PX } from "../constants";
+import {
+    DEFAULT_TRUSS_WIDTH_PCT,
+    GUIDE_TOLERANCE_PX,
+    MAX_POS,
+    MIN_POS,
+    MOVE_STEP_PX,
+    RESIZE_STEP_PX,
+    TRUSS_HEIGHT,
+} from "../constants";
 
 type DragState = {
     startX: number;
@@ -51,6 +59,139 @@ const isTrussDevice = (device: any) => {
 };
 const isResizableDevice = (device: any) => Boolean(device?.resizable);
 const isRotatableDevice = (device: any) => Boolean(device?.rotable);
+const EMPTY_GUIDES = { x: [], y: [], diagonals: [] };
+
+const getDeviceBounds = (
+    stage: HTMLElement,
+    stageRect: DOMRect,
+    device: any,
+    overridePosition?: { x: number; y: number },
+) => {
+    const pos =
+        overridePosition ??
+        (device?.position && typeof device.position === "object"
+            ? device.position
+            : { x: device?.x ?? 0, y: device?.y ?? 0 });
+    const centerX = Number(pos?.x ?? 0);
+    const centerY = Number(pos?.y ?? 0);
+    let widthPx = 0;
+    let heightPx = 0;
+    const id = String(device?.id ?? "");
+    if (id) {
+        const el = stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null;
+        if (el) {
+            const rect = el.getBoundingClientRect();
+            widthPx = rect.width;
+            heightPx = rect.height;
+        }
+    }
+    if (!widthPx && Number.isFinite(Number(device?.width))) {
+        widthPx = (Number(device.width) / 100) * stageRect.width;
+    }
+    if (!heightPx && isTrussDevice(device)) {
+        heightPx = TRUSS_HEIGHT;
+    }
+    const widthPct = stageRect.width > 0 ? (widthPx / stageRect.width) * 100 : 0;
+    const heightPct = stageRect.height > 0 ? (heightPx / stageRect.height) * 100 : 0;
+    const left = centerX - widthPct / 2;
+    const right = centerX + widthPct / 2;
+    const top = centerY - heightPct / 2;
+    const bottom = centerY + heightPct / 2;
+    const centerPxX = (centerX / 100) * stageRect.width;
+    const centerPxY = (centerY / 100) * stageRect.height;
+    return {
+        centerX,
+        centerY,
+        left,
+        right,
+        top,
+        bottom,
+        centerPxX,
+        centerPxY,
+    };
+};
+
+const computeGuides = (
+    stage: HTMLElement,
+    stageRect: DOMRect,
+    devices: any[],
+    movingPositions: Record<string, { x: number; y: number }>,
+    movingIds: Set<string>,
+) => {
+    const tolX = stageRect.width > 0 ? (GUIDE_TOLERANCE_PX / stageRect.width) * 100 : 0;
+    const tolY = stageRect.height > 0 ? (GUIDE_TOLERANCE_PX / stageRect.height) * 100 : 0;
+    const xGuides: number[] = [];
+    const yGuides: number[] = [];
+    const diagonals: Array<{ x: number; y: number; angle: number }> = [];
+    const addIfClose = (list: number[], value: number, tol: number) => {
+        const exists = list.some((v) => Math.abs(v - value) <= tol / 2);
+        if (!exists) list.push(value);
+    };
+    const addDiagonal = (x: number, y: number, angle: number) => {
+        const xPx = (x / 100) * stageRect.width;
+        const yPx = (y / 100) * stageRect.height;
+        const exists = diagonals.some((line) => {
+            if (line.angle !== angle) return false;
+            const dx = xPx - (line.x / 100) * stageRect.width;
+            const dy = yPx - (line.y / 100) * stageRect.height;
+            return Math.hypot(dx, dy) <= GUIDE_TOLERANCE_PX;
+        });
+        if (!exists) diagonals.push({ x, y, angle });
+    };
+
+    const toPoints = (bounds: ReturnType<typeof getDeviceBounds>) => {
+        const leftPx = (bounds.left / 100) * stageRect.width;
+        const rightPx = (bounds.right / 100) * stageRect.width;
+        const topPx = (bounds.top / 100) * stageRect.height;
+        const bottomPx = (bounds.bottom / 100) * stageRect.height;
+        return [
+            { x: bounds.centerX, y: bounds.centerY, xPx: bounds.centerPxX, yPx: bounds.centerPxY },
+            { x: bounds.left, y: bounds.top, xPx: leftPx, yPx: topPx },
+            { x: bounds.right, y: bounds.top, xPx: rightPx, yPx: topPx },
+            { x: bounds.left, y: bounds.bottom, xPx: leftPx, yPx: bottomPx },
+            { x: bounds.right, y: bounds.bottom, xPx: rightPx, yPx: bottomPx },
+        ];
+    };
+    const movingBounds = devices
+        .filter((device: any) => movingIds.has(String(device.id)))
+        .map((device: any) => {
+            const bounds = getDeviceBounds(stage, stageRect, device, movingPositions[String(device.id)]);
+            return { ...bounds, points: toPoints(bounds) };
+        });
+    const otherBounds = devices
+        .filter((device: any) => !movingIds.has(String(device.id)))
+        .map((device: any) => {
+            const bounds = getDeviceBounds(stage, stageRect, device);
+            return { ...bounds, points: toPoints(bounds) };
+        });
+
+    for (const mv of movingBounds) {
+        for (const ob of otherBounds) {
+            if (Math.abs(mv.left - ob.left) <= tolX) addIfClose(xGuides, ob.left, tolX);
+            if (Math.abs(mv.left - ob.right) <= tolX) addIfClose(xGuides, ob.right, tolX);
+            if (Math.abs(mv.right - ob.left) <= tolX) addIfClose(xGuides, ob.left, tolX);
+            if (Math.abs(mv.right - ob.right) <= tolX) addIfClose(xGuides, ob.right, tolX);
+            if (Math.abs(mv.centerX - ob.centerX) <= tolX) addIfClose(xGuides, ob.centerX, tolX);
+
+            if (Math.abs(mv.top - ob.top) <= tolY) addIfClose(yGuides, ob.top, tolY);
+            if (Math.abs(mv.top - ob.bottom) <= tolY) addIfClose(yGuides, ob.bottom, tolY);
+            if (Math.abs(mv.bottom - ob.top) <= tolY) addIfClose(yGuides, ob.top, tolY);
+            if (Math.abs(mv.bottom - ob.bottom) <= tolY) addIfClose(yGuides, ob.bottom, tolY);
+            if (Math.abs(mv.centerY - ob.centerY) <= tolY) addIfClose(yGuides, ob.centerY, tolY);
+
+            for (const mp of mv.points) {
+                for (const op of ob.points) {
+                    const dx = mp.xPx - op.xPx;
+                    const dy = mp.yPx - op.yPx;
+                    if (Math.abs(dx - dy) <= GUIDE_TOLERANCE_PX) addDiagonal(op.x, op.y, 45);
+                    if (Math.abs(dx + dy) <= GUIDE_TOLERANCE_PX) addDiagonal(op.x, op.y, -45);
+                }
+            }
+        }
+    }
+
+    return { x: xGuides, y: yGuides, diagonals };
+};
 const toTrussLayout = (device: any) => {
     const pos =
         device?.position && typeof device.position === "object"
@@ -78,6 +219,7 @@ function Drag() {
         devices,
         setDevices,
         setSelectedDeviceIds,
+        setAlignmentGuides,
         setActiveDeviceId,
         selectedDeviceIds,
         configScenePath,
@@ -518,6 +660,7 @@ function Drag() {
                 const stepX = mapped.width > 0 ? (MOVE_STEP_PX / mapped.width) * 100 : 0;
                 const stepY = mapped.height > 0 ? (MOVE_STEP_PX / mapped.height) * 100 : 0;
                 const idSet = new Set(deviceDrag.ids);
+                const nextPositions: Record<string, { x: number; y: number }> = {};
                 setDevices((prev) =>
                     prev.map((device: any) => {
                         const id = String(device.id);
@@ -532,6 +675,7 @@ function Drag() {
                             x: clamp(snappedX, MIN_POS, MAX_POS),
                             y: clamp(snappedY, MIN_POS, MAX_POS),
                         };
+                        nextPositions[id] = nextPos;
                         if (device && typeof device.render === "function") {
                             device.position = nextPos;
                             return device;
@@ -539,6 +683,23 @@ function Drag() {
                         return { ...device, position: nextPos };
                     }),
                 );
+                if (Object.keys(nextPositions).length) {
+                    const stageRect = stage.getBoundingClientRect();
+                    const guides = computeGuides(
+                        stage,
+                        stageRect,
+                        devicesRef.current,
+                        nextPositions,
+                        idSet,
+                    );
+                    if (guides.x.length || guides.y.length || guides.diagonals.length) {
+                        setAlignmentGuides(guides);
+                    } else {
+                        setAlignmentGuides(EMPTY_GUIDES);
+                    }
+                } else {
+                    setAlignmentGuides(EMPTY_GUIDES);
+                }
                 return;
             }
             const drag = dragRef.current;
@@ -554,6 +715,7 @@ function Drag() {
                 if (event.pointerId !== rotation.pointerId) return;
                 rotationRef.current = null;
                 resetDraggingCursor();
+                setAlignmentGuides(EMPTY_GUIDES);
                 const stage = stageRef.current;
                 if (stage) {
                     try {
@@ -584,6 +746,7 @@ function Drag() {
             if (resize) {
                 if (event.pointerId !== resize.pointerId) return;
                 resizeRef.current = null;
+                setAlignmentGuides(EMPTY_GUIDES);
                 const stage = stageRef.current;
                 if (stage) {
                     try {
@@ -615,6 +778,7 @@ function Drag() {
                 if (event.pointerId !== deviceDrag.pointerId) return;
                 deviceDragRef.current = null;
                 resetDraggingCursor();
+                setAlignmentGuides(EMPTY_GUIDES);
                 const stage = stageRef.current;
                 if (stage) {
                     try {
@@ -673,6 +837,7 @@ function Drag() {
             if (!drag) return;
             if (event.pointerId !== drag.pointerId) return;
             dragRef.current = null;
+            setAlignmentGuides(EMPTY_GUIDES);
             const stage = stageRef.current;
             if (stage) {
                 try {
@@ -691,7 +856,7 @@ function Drag() {
             window.removeEventListener("pointerup", finishDrag);
             window.removeEventListener("pointercancel", finishDrag);
         };
-    }, [resetDraggingCursor, setDevices, setPan, stageRef]);
+    }, [resetDraggingCursor, setAlignmentGuides, setDevices, setPan, stageRef]);
 
     useEffect(() => resetDraggingCursor, [resetDraggingCursor]);
 

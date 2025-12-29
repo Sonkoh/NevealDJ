@@ -41,6 +41,17 @@ type DmxContextType = {
   refreshDmxUniverse: () => Promise<void>;
 };
 
+type AlignmentGuides = {
+  x: number[];
+  y: number[];
+  diagonals: Array<{ x: number; y: number; angle: number }>;
+};
+
+type AlignmentGuidesContextType = {
+  alignmentGuides: AlignmentGuides;
+  setAlignmentGuides: (guides: AlignmentGuides) => void;
+};
+
 type LightingContextType = DevicesScenesContextType &
   SelectedSceneContextType &
   ZoomContextType & {
@@ -48,7 +59,8 @@ type LightingContextType = DevicesScenesContextType &
     setConfigScenePath: (value: string | null) => void;
     configError: boolean;
     setConfigError: (value: boolean) => void;
-  } & DmxContextType;
+  } & DmxContextType &
+  AlignmentGuidesContextType;
 
 const STORAGE_KEY = 'nevealdj:selectedScene';
 
@@ -72,6 +84,11 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const [configScenePath, setConfigScenePath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<boolean>(false);
   const [dmxValues, setDmxValues] = useState<Record<number, number>>({});
+  const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuides>({
+    x: [],
+    y: [],
+    diagonals: [],
+  });
 
   const [selectedScene, setSelectedSceneState] = useState<string>(() => {
     try {
@@ -342,6 +359,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       dmxValues,
       setDmxValue,
       refreshDmxUniverse,
+      alignmentGuides,
+      setAlignmentGuides,
     }),
     [
       devices,
@@ -365,6 +384,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       dmxValues,
       setDmxValue,
       refreshDmxUniverse,
+      alignmentGuides,
     ],
   );
 

@@ -10,6 +10,16 @@ function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan:
             </div>
         );
 
+    const isTruss = (device: any) => {
+        if (!device) return false;
+        if (device.device === false) return true;
+        const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+        return type === "TRUSS";
+    };
+
+    const trusses = devices.filter(isTruss);
+    const normalDevices = devices.filter((device) => !isTruss(device));
+
     const style: React.CSSProperties = {
         position: 'absolute',
         inset: 0,
@@ -19,14 +29,19 @@ function Content({ devices, zoom, pan }: { devices: Device[]; zoom: number; pan:
 
     return (
         <div style={style}>
-            {devices.map((device: Device) => {
+            {trusses.map((device: Device) => {
                 const isSelected = selectedDeviceIds.includes(String(device.id));
                 device.selected = isSelected;
                 device.dmxValues = dmxValues;
-                if (device.enabled)
-                    return device.render(dmxValues);
-                else
-                    return <></>
+                if (device.enabled) return device.render(dmxValues);
+                return null;
+            })}
+            {normalDevices.map((device: Device) => {
+                const isSelected = selectedDeviceIds.includes(String(device.id));
+                device.selected = isSelected;
+                device.dmxValues = dmxValues;
+                if (device.enabled) return device.render(dmxValues);
+                return null;
             })}
         </div>
     );

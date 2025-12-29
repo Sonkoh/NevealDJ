@@ -13,6 +13,7 @@ type FaderProps = {
   className?: string;
   orientation?: "vertical" | "horizontal";
   progressive?: boolean;
+  style?: any
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -29,6 +30,7 @@ function Fader({
   className = "",
   orientation = "vertical",
   progressive = false,
+  style={}
 }: FaderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const safeMin = Number.isFinite(min) ? min : 0;
@@ -74,8 +76,8 @@ function Fader({
       className={`relative flex-1 ${orientation === "horizontal" ? "h-6 my-3" : "w-6 my-3"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-grab active:cursor-grabbing"} ${className}`}
       style={
         orientation === "horizontal"
-          ? { maxWidth: `${height}px`, width: `${height}px` }
-          : { maxHeight: `${height}px`, height: `${height}px` }
+          ? {...{ maxWidth: `${height}px`, width: `${height}px` }, ...style}
+          : {...{ maxHeight: `${height}px`, height: `${height}px` }, ...style}
       }
       onPointerDown={handlePointerDown}
       aria-disabled={disabled}
