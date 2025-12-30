@@ -146,10 +146,10 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
         const entries = Array.from(pendingDmxRef.current.entries());
         pendingDmxRef.current.clear();
         if (!entries.length) return;
-        const api = (window as any).nevealdj;
+        // const api = (window as any).nevealdj;
         for (const [ch, value] of entries) {
           try {
-            api?.setDmxValue?.(ch, value);
+            // api?.setDmxValue?.(ch, value);
           } catch (err) {
             console.warn("[LightingContext] failed to persist DMX value", err);
             break;

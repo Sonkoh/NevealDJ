@@ -277,7 +277,8 @@ function LightingMode() {
           </main>
         </main>
         <main className='overflow-hidden'>
-          <DMXView range={[...Array(512).keys()]} />
+          <DMXView range={[...Array(32).keys()]} />
+          {/* <DMXView range={[...Array(512).keys()]} /> */}
         </main>
       </main>
       {/* <main>

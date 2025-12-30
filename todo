@@ -12,3 +12,8 @@ reducir consumo (lag)
 devices:
     piso
     parlantes
+
+
+optimizacion:
+- canvas
+- tauri
