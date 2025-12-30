@@ -1,0 +1,88 @@
+import Device from "./Device";
+import type DeviceType from "./DeviceType";
+import type { Channel } from "./Channel";
+import { Channels } from "./Channel";
+import { PALETTE } from "../constants";
+import { nextId } from "../helpers";
+
+export type DeviceTypeEntry = DeviceType & { id: string; deviceId: string };
+
+const DEFAULT_DEVICE_TYPE_ID =
+    String(PALETTE.find((entry) => (entry as any).device !== false)?.ID ?? "").trim() || "CUSTOM";
+const channelById = new Map<string, Channel>(
+    Object.values(Channels).map((channel) => [channel.id, channel]),
+);
+const paletteById = new Map<string, typeof Device>();
+PALETTE.forEach((entry) => {
+    const id = String((entry as any).ID ?? "").toUpperCase();
+    if (id) paletteById.set(id, entry);
+});
+
+const normalizeDeviceId = (value: unknown) => {
+    if (typeof value !== "string") return "";
+    return value.trim().toUpperCase();
+};
+
+const normalizeTypeEntryId = (value: unknown) => {
+    if (typeof value !== "string") return "";
+    return value.trim();
+};
+
+const normalizeChannel = (raw: any): Channel | null => {
+    if (!raw) return null;
+    const id =
+        typeof raw?.id === "string"
+            ? raw.id.trim()
+            : typeof raw === "string"
+                ? raw.trim()
+                : "";
+    if (!id) return null;
+    const known = channelById.get(id);
+    const name =
+        typeof raw?.name === "string" && raw.name.trim()
+            ? raw.name.trim()
+            : known?.name ?? id;
+    const description =
+        typeof raw?.description === "string" && raw.description.trim()
+            ? raw.description.trim()
+            : known?.description ?? "";
+    return { id, name, description };
+};
+
+export const normalizeSceneDeviceTypes = (input: any[]): DeviceTypeEntry[] => {
+    if (!Array.isArray(input)) return [];
+    const next: DeviceTypeEntry[] = [];
+    input.forEach((raw) => {
+        const id = normalizeTypeEntryId(raw?.id) || nextId();
+        const deviceIdRaw = normalizeDeviceId(
+            raw?.device ?? raw?.deviceId ?? raw?.device_id ?? raw?.type ?? raw?.id,
+        );
+        const deviceId = deviceIdRaw || DEFAULT_DEVICE_TYPE_ID;
+        const device = paletteById.get(deviceId) ?? Device;
+        const rawName = typeof raw?.name === "string" ? raw.name : "";
+        const name =
+            rawName.trim()
+                ? rawName
+                : (device as any).LABEL ?? (device as any).ID ?? deviceId;
+        const rawConfig = Array.isArray(raw?.config) ? raw.config : [];
+        const config = rawConfig
+            .map(normalizeChannel)
+            .filter((channel): channel is Channel => Boolean(channel));
+        next.push({ id, name, device, config, deviceId });
+    });
+    return next;
+};
+
+export const serializeSceneDeviceTypes = (input: DeviceTypeEntry[]) =>
+    input.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        device: entry.deviceId,
+        config: entry.config
+            .filter((channel) => channel.id !== Channels.None.id)
+            .map((channel) => ({
+                id: channel.id,
+                name: "",
+                description: "",
+            })),
+    }));

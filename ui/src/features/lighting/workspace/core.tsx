@@ -28,6 +28,7 @@ function Workspace() {
         sceneLayoutUnit,
         setSceneLayoutUnit,
         sceneLoadedPath,
+        deviceTypes,
     } = useLightingContext();
     const { Controls, stageRef, zoom, pan } = useWorkspaceViewContext();
     const migratedSceneRef = useRef<string | null>(null);
@@ -159,13 +160,18 @@ function Workspace() {
         const deviceId =
             event.dataTransfer.getData("application/x-stage-palette") ||
             event.dataTransfer.getData("text/plain");
-        const device = PALETTE.find((p) => p.ID === deviceId);
+        const deviceTypeId = event.dataTransfer.getData("application/x-stage-device-type-id");
+        const deviceTypeEntry =
+            deviceTypeId && deviceTypes.length
+                ? deviceTypes.find((entry) => entry.id === deviceTypeId)
+                : undefined;
+        const device = deviceTypeEntry?.device ?? PALETTE.find((p) => p.ID === deviceId);
         const target = stageRef.current ?? (event.currentTarget as HTMLElement);
         const point = target ? Cursor.getRelativePoint(target, event.clientX, event.clientY, pan, zoom) : null;
         const scene = selectedScene && selectedScene !== "none" ? selectedScene : null;
         if (!device || !point || !scene) return;
         try {
-            const created = await device.create(scene, point);
+            const created = await device.create(scene, point, deviceTypeEntry?.id);
             devices.forEach(dv => {
                 dv.selected = dv.id == created.device.id;
             })

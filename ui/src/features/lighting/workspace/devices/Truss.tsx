@@ -7,8 +7,8 @@ class Truss extends Device {
     public static readonly device = false as const;
     public static readonly icon = (<svg
         viewBox="0 0 32 32"
-        width="16"
-        height="16"
+        width="20"
+        height="20"
         fill="none"
         stroke="currentColor"
         strokeWidth="3"

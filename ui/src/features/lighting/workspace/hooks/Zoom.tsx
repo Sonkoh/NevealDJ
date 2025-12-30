@@ -81,7 +81,7 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
                         e.stopPropagation();
                         zoomIn();
                     }}
-                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
                     title="Zoom in"
                 >
                     +
@@ -91,7 +91,7 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
                         e.stopPropagation();
                         zoomOut();
                     }}
-                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
                     title="Zoom out"
                 >
                     –
@@ -101,7 +101,7 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
                         e.stopPropagation();
                         zoomReset();
                     }}
-                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
+                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
                     title="Reset zoom"
                 >
                     1x

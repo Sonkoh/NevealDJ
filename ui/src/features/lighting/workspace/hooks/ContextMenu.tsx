@@ -39,7 +39,7 @@ type ClipboardItem = {
     label?: string;
     enabled?: boolean;
     assigned_channel?: number | null;
-    channels?: Array<{ key: number; name?: string }>;
+    device_type_id?: string;
     typeId?: string;
     width?: number;
     rotation?: number;
@@ -122,6 +122,7 @@ export default function ContextMenu() {
         setActiveDeviceId,
         configScenePath,
         selectedScene,
+        deviceTypes,
     } = useLightingContext();
     const { stageRef, pan, zoom } = useWorkspaceViewContext();
     const [menu, setMenu] = useState<MenuState | null>(null);
@@ -130,6 +131,15 @@ export default function ContextMenu() {
     const [, setClipboardVersion] = useState(0);
     const pasteIndexRef = useRef(0);
     const lastContextPointRef = useRef<{ x: number; y: number } | null>(null);
+    const deviceTypeById = useMemo(() => {
+        const map = new Map<string, (typeof deviceTypes)[number]>();
+        deviceTypes.forEach((entry) => {
+            if (entry?.id) {
+                map.set(entry.id, entry);
+            }
+        });
+        return map;
+    }, [deviceTypes]);
 
     const scenePath =
         configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
@@ -171,12 +181,6 @@ export default function ContextMenu() {
                 }
                 const typeId = getDeviceTypeId(device);
                 if (!typeId || typeId === "TRUSS") return null;
-                const channels = Array.isArray(device?.channels)
-                    ? device.channels.map((ch: any, idx: number) => ({
-                        key: typeof ch?.key === "number" ? ch.key : idx,
-                        name: ch?.name ?? undefined,
-                    }))
-                    : [];
                 const assignedRaw =
                     device?.assigned_channel !== undefined
                         ? device.assigned_channel
@@ -197,8 +201,8 @@ export default function ContextMenu() {
                     name: device?.name ?? device?.label ?? "",
                     enabled: device?.enabled !== undefined ? Boolean(device.enabled) : true,
                     assigned_channel: assigned,
-                    channels,
                     typeId,
+                    device_type_id: device?.device_type_id ?? device?.deviceTypeId ?? undefined,
                     rotation: rotationValue,
                     beam_height: beamHeight,
                 } as ClipboardItem;
@@ -429,12 +433,19 @@ export default function ContextMenu() {
             }
 
             for (const entry of deviceEntries) {
-                const typeId = entry.item.typeId ? entry.item.typeId.toUpperCase() : "";
+                const entryTypeId = entry.item.device_type_id;
+                const typeEntry = entryTypeId ? deviceTypeById.get(entryTypeId) : undefined;
+                const typeId = typeEntry?.deviceId
+                    ? String(typeEntry.deviceId).toUpperCase()
+                    : entry.item.typeId
+                        ? entry.item.typeId.toUpperCase()
+                        : "";
                 if (!typeId) continue;
                 const DeviceClass = paletteById.get(typeId);
                 if (!DeviceClass) continue;
                 try {
-                    const result = await api.addLightingDevice(scenePath, typeId);
+                    const deviceTypeId = typeEntry?.id ?? entry.item.device_type_id;
+                    const result = await api.addLightingDevice(scenePath, typeId, deviceTypeId);
                     const node = result?.devices?.[result.devices.length - 1];
                     if (!node) continue;
                     const deviceId = String(node.id);
@@ -447,7 +458,6 @@ export default function ContextMenu() {
                     };
                     if (entry.item.name) payload.name = entry.item.name;
                     if (entry.item.enabled !== undefined) payload.enabled = entry.item.enabled;
-                    if (Array.isArray(entry.item.channels)) payload.channels = entry.item.channels;
                     if (entry.item.rotation !== undefined) payload.rotation = entry.item.rotation;
                     if (entry.item.beam_height !== undefined) payload.beamHeight = entry.item.beam_height;
                     if (api?.setLightingDeviceMeta) {
@@ -465,8 +475,11 @@ export default function ContextMenu() {
                             channel: assigned,
                         });
                     }
-                    const channels = Array.isArray(entry.item.channels)
-                        ? entry.item.channels
+                    const channels = typeEntry?.config?.length
+                        ? typeEntry.config.map((channel, idx) => ({
+                            key: idx,
+                            name: channel.id,
+                          }))
                         : Array.isArray(node?.channels)
                             ? node.channels
                             : [];
@@ -476,6 +489,7 @@ export default function ContextMenu() {
                     if (assigned !== null) instance.assigned_channel = assigned;
                     if (entry.item.rotation !== undefined) instance.rotation = entry.item.rotation;
                     if (entry.item.beam_height !== undefined) instance.beam_height = entry.item.beam_height;
+                    if (deviceTypeId) instance.device_type_id = deviceTypeId;
                     instance.device_type = typeId;
                     instance.channels = channels;
                     addDevice(instance);
@@ -498,6 +512,7 @@ export default function ContextMenu() {
         },
         [
             addDevice,
+            deviceTypeById,
             getAnchorPoint,
             getPasteOffset,
             scenePath,

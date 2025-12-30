@@ -1,5 +1,8 @@
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
+use serde::de::Deserializer;
+use serde::ser::Serializer;
+use serde_json::Value;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
@@ -16,6 +19,8 @@ pub struct Scene {
     pub created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout_unit: Option<String>,
+    #[serde(default)]
+    pub device_types: Vec<SceneDeviceType>,
     pub devices: Vec<LightingDevice>,
     pub cues: Vec<SceneCue>,
     #[serde(default)]
@@ -23,6 +28,77 @@ pub struct Scene {
     pub path: String,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct SceneDeviceType {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, alias = "device_id", alias = "deviceId")]
+    pub device: String,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_scene_device_type_channels",
+        serialize_with = "serialize_scene_device_type_channels"
+    )]
+    pub config: Vec<SceneDeviceTypeChannel>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct SceneDeviceTypeChannel {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+fn deserialize_scene_device_type_channels<'de, D>(
+    deserializer: D,
+) -> Result<Vec<SceneDeviceTypeChannel>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Vec::<Value>::deserialize(deserializer)?;
+    let mut next = Vec::with_capacity(raw.len());
+    for entry in raw {
+        match entry {
+            Value::String(id) => next.push(SceneDeviceTypeChannel {
+                id,
+                name: String::new(),
+                description: String::new(),
+            }),
+            Value::Object(_) => {
+                let channel =
+                    serde_json::from_value::<SceneDeviceTypeChannel>(entry).map_err(serde::de::Error::custom)?;
+                next.push(channel);
+            }
+            _ => {
+                // ignore invalid entries
+            }
+        }
+    }
+    Ok(next)
+}
+
+fn serialize_scene_device_type_channels<S>(
+    channels: &Vec<SceneDeviceTypeChannel>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    let ids: Vec<String> = channels
+        .iter()
+        .map(|channel| channel.id.trim())
+        .filter(|id| !id.is_empty() && *id != "CH_NONE")
+        .map(|id| id.to_string())
+        .collect();
+    ids.serialize(serializer)
+}
 #[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct SceneCue {
@@ -38,8 +114,10 @@ pub struct LightingDevice {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<LightingDevice>>,
     pub enabled: Option<bool>,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", skip_serializing)]
     pub device_type: Option<DeviceType>,
+    #[serde(skip_serializing_if = "Option::is_none", alias = "deviceTypeId")]
+    pub device_type_id: Option<String>,
     #[serde(default)]
     pub x: f64,
     #[serde(default)]
@@ -49,6 +127,7 @@ pub struct LightingDevice {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[napi(js_name = "beam_height")]
     pub beam_height: Option<f64>,
+    #[serde(skip_serializing)]
     pub channels: Option<Vec<DeviceChannel>>,
     #[napi(js_name = "assigned_channel")]
     pub assigned_channel: Option<u32>,

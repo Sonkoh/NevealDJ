@@ -19,9 +19,6 @@ const formatChannel = (digits: string) => {
   return base.padStart(3, "0").slice(-3);
 };
 
-const findDeviceById = (scene: any, id: string) =>
-  Array.isArray(scene?.devices) ? scene.devices.find((d: any) => String(d.id) === id) : undefined;
-
 const getAssignedChannel = (dev: Device | null) => {
   if (!dev) return "";
   const value =
@@ -94,20 +91,28 @@ function ChannelFader({
 }
 
 function DMXDeviceInspector({ device }: Props) {
-  const { configScenePath, configError, setDevices, setDmxValue } = useLightingContext();
+  const { configScenePath, configError, setDevices, setDmxValue, deviceTypes } = useLightingContext();
   if (!configScenePath || configError || !device || (device as any).device === false) {
     return null;
   }
 
   const { t } = useI18n();
+  const deviceTypeEntryId = (device as any)?.device_type_id ?? (device as any)?.deviceTypeId ?? null;
+  const deviceTypeEntry = useMemo(
+    () => deviceTypes.find((entry) => entry.id === deviceTypeEntryId) ?? null,
+    [deviceTypes, deviceTypeEntryId],
+  );
   const deviceTypeId = normalizeType(
-    (device as any)?.device_type || (device as any)?.deviceType || (device as any)?.type || "CUSTOM",
+    deviceTypeEntry?.deviceId ||
+      (device as any)?.device_type ||
+      (device as any)?.deviceType ||
+      (device as any)?.type ||
+      "CUSTOM",
   );
   const deviceTypeLabelKey = DEVICE_TYPE_LABEL_KEYS[deviceTypeId] ?? DEVICE_TYPE_LABEL_KEYS.CUSTOM;
   const [channelDigits, setChannelDigits] = useState<string>(() =>
     sanitizeChannelDigits(getAssignedChannel(device)),
   );
-  const [channelsState, setChannelsState] = useState<any[]>([]);
   const [name, setName] = useState<string>(device.name ?? "");
   const nameRequestRef = useRef(0);
   const enabled = Boolean(device.enabled ?? true);
@@ -122,18 +127,20 @@ function DMXDeviceInspector({ device }: Props) {
     device?.assignedChannel,
   ]);
 
-  const deviceChannels = useMemo(
-    () => {
-      const fromDevice = Array.isArray((device as any)?.channels) ? (device as any).channels : [];
-      return fromDevice;
-    },
-    [device],
-  );
+  const deviceChannels = useMemo(() => {
+    if (deviceTypeEntry?.config?.length) {
+      return deviceTypeEntry.config.map((channel, idx) => ({
+        key: idx,
+        name: channel.id,
+        description: channel.description,
+      }));
+    }
+    return Array.isArray((device as any)?.channels) ? (device as any).channels : [];
+  }, [device, deviceTypeEntry]);
 
   useEffect(() => {
     setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
     setName(device.name ?? "");
-    setChannelsState(Array.isArray((device as any)?.channels) ? (device as any).channels : []);
   }, [device]);
 
   const displayChannel = "d" + formatChannel(channelDigits);
@@ -190,22 +197,9 @@ function DMXDeviceInspector({ device }: Props) {
       }
       const scene = await api.setLightingDeviceMeta(payload);
       if (requestRef && requestId !== requestRef.current) return false;
-      let found = findDeviceById(scene, String(device.id));
-      let channels = Array.isArray(found?.channels) ? found.channels : undefined;
-      if (!channels && configScenePath) {
-        try {
-          const refreshed = await (window as any).nevealdj?.readLightingScene?.(configScenePath);
-          if (requestRef && requestId !== requestRef.current) return false;
-          found = findDeviceById(refreshed, String(device.id));
-          channels = Array.isArray(found?.channels) ? found.channels : undefined;
-        } catch (err) {
-          console.warn("[Inspector] failed to refresh scene after meta update", err);
-        }
-      }
       const detail: Record<string, any> = { deviceId: String(device.id) };
       if (nextName !== undefined) detail.name = nextName;
       if (nextEnabled !== undefined) detail.enabled = nextEnabled;
-      if (channels !== undefined) detail.channels = channels;
       window.dispatchEvent(
         new CustomEvent("dmx-device-updated", {
           detail,
@@ -217,42 +211,6 @@ function DMXDeviceInspector({ device }: Props) {
       console.warn("Inspector: failed to persist metadata", err);
       notifyError(options?.errorMessage ?? "No se pudo guardar los cambios del dispositivo.", "lighting");
       return false;
-    }
-  };
-
-  const persistChannels = async (channels: any[]) => {
-    try {
-      const clean = channels.map((ch, idx) => ({
-        key: typeof (ch as any).key === "number" ? (ch as any).key : idx,
-        name: (ch as any).name ?? undefined,
-      }));
-      const scene = await (window as any).nevealdj?.setLightingDeviceMeta?.({
-        path: configScenePath ?? undefined,
-        deviceId: String(device.id),
-        channels: clean,
-      });
-      let found = findDeviceById(scene, String(device.id));
-      let persisted = Array.isArray(found?.channels) ? found.channels : undefined;
-      if (!persisted && configScenePath) {
-        try {
-          const refreshed = await (window as any).nevealdj?.readLightingScene?.(configScenePath);
-          found = findDeviceById(refreshed, String(device.id));
-          persisted = Array.isArray(found?.channels) ? found.channels : undefined;
-        } catch (err) {
-          console.warn("[Inspector] failed to refresh scene after channels update", err);
-        }
-      }
-      if (!persisted) {
-        persisted = channels;
-      }
-      setChannelsState(persisted);
-      window.dispatchEvent(
-        new CustomEvent("dmx-device-updated", {
-          detail: { deviceId: String(device.id), channels: persisted },
-        }),
-      );
-    } catch (err) {
-      console.warn("[Inspector] failed to persist channels", err);
     }
   };
 
@@ -287,7 +245,7 @@ function DMXDeviceInspector({ device }: Props) {
         <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
         <div className="flex gap-1">
           <button
-            className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'
+            className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
             onClick={() => {
               device
                 .delete?.(configScenePath ?? undefined)
@@ -379,16 +337,16 @@ function DMXDeviceInspector({ device }: Props) {
         <div className="flex-1">
           <div className="module-1 p-1 h-full">
             {(() => {
-              const channels = channelsState.length
-                ? channelsState
-                : deviceChannels;
+              const channels = deviceChannels;
               if (!channels.length) return null;
               return (
                 <div className="text-gray-400 text-xs space-y-1 flex flex-col">
                   {channels.map((ch, idx) => {
-                    const descKey = channelDescriptionKey((ch as any).name);
+                    const rawDescription =
+                      typeof (ch as any).description === "string" ? (ch as any).description : "";
+                    const descKey = rawDescription ? null : channelDescriptionKey((ch as any).name);
                     const descRaw = descKey ? t(descKey) : "";
-                    const desc = descKey && descRaw !== descKey ? descRaw : "";
+                    const desc = rawDescription || (descKey && descRaw !== descKey ? descRaw : "");
                     const label = typeof (ch as any).name === "string" ? (ch as any).name : "";
                     const channelKey = typeof (ch as any).key === "number" ? (ch as any).key : idx;
                     const displayNumber = (channelKey + 1).toString().padStart(3, "0").slice(-3);
@@ -400,20 +358,7 @@ function DMXDeviceInspector({ device }: Props) {
                             <input
                               type="text"
                               value={label}
-                              onChange={(e) => {
-                                const nextLabel = e.target.value;
-                                setChannelsState((prev) => {
-                                  const base = prev.length ? prev : channels;
-                                  return base.map((c, cIdx) =>
-                                    cIdx === idx ? { ...c, name: nextLabel } : c,
-                                  );
-                                });
-                              }}
-                              onBlur={() => {
-                                const current = channelsState.length ? channelsState : channels;
-                                if (!current.length) return;
-                                persistChannels(current);
-                              }}
+                              readOnly
                               className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0"
                               maxLength={48}
                             />

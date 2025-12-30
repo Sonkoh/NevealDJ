@@ -5,7 +5,7 @@ class Strobe extends Device {
     public static readonly LABEL = "Strobe" as const;
     public static readonly DESCRIPTION = "lighting.deviceType.strobe" as const;
     public static readonly icon = (<svg version="1.0" xmlns="http://www.w3.org/2000/svg"
-        height={16} viewBox="0 0 712.000000 495.000000"
+        height={20} viewBox="0 0 712.000000 495.000000"
         preserveAspectRatio="xMidYMid meet">
 
         <g transform="translate(0.000000,495.000000) scale(0.100000,-0.100000)"
@@ -93,7 +93,7 @@ c298 -77 388 -444 161 -652 -76 -69 -146 -95 -256 -96 -75 -1 -93 3 -152 31
                             opacity: ".4"
                         }}
                     /> */}
-                <div className="bg-gray-800 rounded-full">
+                <div className="bg-gray-800 hover:bg-gray-700 rounded-full">
                     <div
                         className="relative w-[150px] h-[300px] rounded border border-gray-800 flex items-center justify-center shadow-lg"
                         style={{

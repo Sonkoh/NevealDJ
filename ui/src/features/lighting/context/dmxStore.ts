@@ -20,6 +20,10 @@ const notifyChannel = (channel: number) => {
 const setCssVar = (channel: number, value: number) => {
   if (typeof document === "undefined") return;
   document.documentElement.style.setProperty(`--dmx-ch-${channel}`, String(value));
+  document.documentElement.style.setProperty(
+    `--dmx-ch-${channel}-nz`,
+    value > 0 ? "1" : "0",
+  );
 };
 
 export const getDmxValue = (channel: number) => dmxValues[channel] ?? 0;

@@ -37,6 +37,7 @@ const {
     deleteDeviceFromScene,
     setDeviceChannel,
     setDeviceMeta,
+    setSceneDeviceTypes,
     setSceneTrusses,
     setSceneLayoutUnit,
     undoScene,
@@ -460,7 +461,13 @@ module.exports = () => {
     ipcMain.handle("lighting:add-device", async (_event, data) => {
         try {
             const input = typeof data?.path === "string" && data?.path.trim() ? data?.path : undefined;
-            return addDeviceToScene(input, data?.device_type);
+            const deviceTypeId =
+                typeof data?.device_type_id === "string"
+                    ? data.device_type_id
+                    : typeof data?.deviceTypeId === "string"
+                        ? data.deviceTypeId
+                        : undefined;
+            return addDeviceToScene(input, data?.device_type, deviceTypeId);
         } catch (err) {
             console.warn("[lighting:add-device] failed", err);
             throw err;
@@ -512,6 +519,12 @@ module.exports = () => {
                 ? undefined
                 : Boolean(payload.enabled);
         const deviceType = typeof payload?.deviceType === "string" ? payload.deviceType : undefined;
+        const deviceTypeId =
+            typeof payload?.deviceTypeId === "string"
+                ? payload.deviceTypeId
+                : typeof payload?.device_type_id === "string"
+                    ? payload.device_type_id
+                    : undefined;
         const channels = Array.isArray(payload?.channels) ? payload.channels : undefined;
         if (typeof deviceId !== "string" || !deviceId.trim()) {
             throw new Error("deviceId is required");
@@ -531,9 +544,42 @@ module.exports = () => {
                 : Number(payload.beamHeight);
         const beamHeight = rawBeam === undefined || Number.isFinite(rawBeam) ? rawBeam : undefined;
         try {
-            return setDeviceMeta(path, deviceId, name, enabled, deviceType, channels, x, y, rotation, beamHeight);
+            return setDeviceMeta(
+                path,
+                deviceId,
+                name,
+                enabled,
+                deviceType,
+                deviceTypeId,
+                channels,
+                x,
+                y,
+                rotation,
+                beamHeight,
+            );
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-device-types", async (_event, payload) => {
+        const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
+        const deviceTypes = Array.isArray(payload?.deviceTypes)
+            ? payload.deviceTypes
+            : Array.isArray(payload?.device_types)
+                ? payload.device_types
+                : [];
+        try {
+            const scene = setSceneDeviceTypes(path, deviceTypes);
+            try {
+                flushSceneWrites?.();
+            } catch (err) {
+                console.warn("[lighting:flush-scene-writes] failed", err);
+            }
+            return scene;
+        } catch (err) {
+            console.warn("[lighting:set-device-types] failed", err);
             throw err;
         }
     });

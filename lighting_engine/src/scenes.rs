@@ -21,6 +21,8 @@ struct SceneFile {
     layout_unit: Option<String>,
     #[serde(default = "default_device_index", alias = "nextDeviceIndex")]
     next_device_index: u32,
+    #[serde(default, rename = "device_types", alias = "deviceTypes")]
+    device_types: Vec<crate::SceneDeviceType>,
     #[serde(default, alias = "fixtures")]
     devices: Vec<LightingDevice>,
     #[serde(default)]
@@ -132,6 +134,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
         created_at: timestamp.clone(),
         layout_unit: Some("px".to_string()),
         next_device_index: default_device_index(),
+        device_types: Vec::new(),
         devices: Vec::new(),
         cues: Vec::new(),
         trusses: Vec::new(),
@@ -223,33 +226,42 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
         name: "Device".to_string(),
         children: None,
         enabled: Some(true),
-        device_type: Some(crate::DeviceType::Custom),
+        device_type: None,
+        device_type_id: None,
         x: 50.0,
         y: 50.0,
         rotation: None,
         beam_height: None,
-        channels: Some(Vec::new()),
+        channels: None,
         assigned_channel: Some(0),
         position: None,
     })
 }
 
-pub fn add_device_to_scene(path: Option<String>, device_type: Option<String>) -> anyhow::Result<Scene> {
+pub fn add_device_to_scene(
+    path: Option<String>,
+    device_type: Option<String>,
+    device_type_id: Option<String>,
+) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     update_scene_with(&resolved, |parsed| {
         let mut device = create_device_template()?;
         let next_index = parsed.next_device_index;
         device.name = format!("DMX_{}", next_index);
-        device.device_type = device_type
+        let trimmed_id = device_type_id
             .as_ref()
-            .and_then(|s| parse_device_type(s.as_str()))
-            .or(Some(crate::DeviceType::Custom));
-        if device.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
-            if let Some(dt) = device.device_type.as_ref() {
-                if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
-                    device.channels = Some(defaults);
-                } else {
-                    device.channels = Some(Vec::new());
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty());
+        if let Some(id) = trimmed_id {
+            device.device_type_id = Some(id.to_string());
+        } else if let Some(raw_type) = device_type.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            if let Some(entry) = parsed
+                .device_types
+                .iter()
+                .find(|entry| entry.device.eq_ignore_ascii_case(raw_type))
+            {
+                if !entry.id.trim().is_empty() {
+                    device.device_type_id = Some(entry.id.trim().to_string());
                 }
             }
         }
@@ -300,7 +312,8 @@ pub fn set_device_meta(
     name: Option<String>,
     enabled: Option<bool>,
     device_type: Option<String>,
-    channels: Option<Vec<crate::DeviceChannel>>,
+    device_type_id: Option<String>,
+    _channels: Option<Vec<crate::DeviceChannel>>,
     x: Option<f64>,
     y: Option<f64>,
     rotation: Option<f64>,
@@ -317,29 +330,26 @@ pub fn set_device_meta(
                 if let Some(flag) = enabled {
                     dev.enabled = Some(flag);
                 }
-                if let Some(dt) = device_type
+                if let Some(id) = device_type_id
                     .as_ref()
-                    .and_then(|s| parse_device_type(s.as_str()))
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
                 {
-                    let current_type = dev.device_type.clone();
-                    let changed_type = current_type.as_ref().map(|x| x.id()) != Some(dt.id());
-                    dev.device_type = Some(dt.clone());
-                    if changed_type {
-                        if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
-                            dev.channels = Some(defaults);
-                        } else {
-                            dev.channels = Some(Vec::new());
-                        }
-                    } else if dev.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true)
-                        && channels.is_none()
+                    dev.device_type_id = Some(id.to_string());
+                } else if let Some(raw_type) = device_type
+                    .as_ref()
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                {
+                    if let Some(entry) = parsed
+                        .device_types
+                        .iter()
+                        .find(|entry| entry.device.eq_ignore_ascii_case(raw_type))
                     {
-                        if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
-                            dev.channels = Some(defaults);
+                        if !entry.id.trim().is_empty() {
+                            dev.device_type_id = Some(entry.id.trim().to_string());
                         }
                     }
-                }
-                if let Some(ch) = channels.as_ref() {
-                    dev.channels = Some(ch.clone());
                 }
                 if let Some(nx) = x {
                     dev.x = nx;
@@ -364,6 +374,17 @@ pub fn set_device_meta(
         if !found {
             anyhow::bail!("Device {} not found in scene", device_id);
         }
+        Ok(())
+    })
+}
+
+pub fn set_device_types(
+    path: Option<String>,
+    device_types: Vec<crate::SceneDeviceType>,
+) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    update_scene_with(&resolved, |parsed| {
+        parsed.device_types = device_types;
         Ok(())
     })
 }
@@ -450,7 +471,7 @@ fn load_scene_file(path: &Path) -> anyhow::Result<SceneFile> {
 }
 
 fn build_scene(path: &Path, parsed: &SceneFile) -> Scene {
-    let devices = normalize_devices(parsed.devices.clone());
+    let devices = normalize_devices(parsed.devices.clone(), &parsed.device_types);
     let created_at = if parsed.created_at.trim().is_empty() {
         now_iso()
     } else {
@@ -460,6 +481,7 @@ fn build_scene(path: &Path, parsed: &SceneFile) -> Scene {
         name: parsed.name.clone(),
         created_at,
         layout_unit: parsed.layout_unit.clone(),
+        device_types: parsed.device_types.clone(),
         devices,
         cues: parsed.cues.clone(),
         trusses: parsed.trusses.clone(),
@@ -769,17 +791,28 @@ fn default_device_index() -> u32 {
     1
 }
 
-fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
+fn normalize_devices(
+    devs: Vec<LightingDevice>,
+    device_types: &[crate::SceneDeviceType],
+) -> Vec<LightingDevice> {
     let total = devs.len();
+    let type_by_id: HashMap<String, &crate::SceneDeviceType> = device_types
+        .iter()
+        .filter_map(|entry| {
+            let id = entry.id.trim();
+            if id.is_empty() {
+                None
+            } else {
+                Some((id.to_string(), entry))
+            }
+        })
+        .collect();
     devs.into_iter()
         .enumerate()
         .map(|(idx, mut d)| {
             d.children = None; // only root holds children
             if d.position.is_none() {
                 d.position = Some(idx as u32);
-            }
-            if d.device_type.is_none() {
-                d.device_type = Some(crate::DeviceType::Custom);
             }
             if d.assigned_channel.is_none() {
                 d.assigned_channel = Some(0);
@@ -800,7 +833,41 @@ fn normalize_devices(devs: Vec<LightingDevice>) -> Vec<LightingDevice> {
                 d.x = pct.min(90.0).max(10.0);
                 d.y = 50.0;
             }
-            if d.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
+            let mut resolved_type: Option<crate::DeviceType> = None;
+            let mut used_type_id = false;
+            if let Some(id) = d.device_type_id.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                if let Some(entry) = type_by_id.get(id) {
+                    used_type_id = true;
+                    if let Some(dt) = parse_device_type(entry.device.as_str()) {
+                        resolved_type = Some(dt);
+                    }
+                    let mapped: Vec<crate::DeviceChannel> = entry
+                        .config
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(idx, ch)| {
+                            let trimmed = ch.id.trim();
+                            if trimmed.is_empty() {
+                                None
+                            } else {
+                                Some(crate::DeviceChannel {
+                                    key: idx as u32,
+                                    name: Some(trimmed.to_string()),
+                                })
+                            }
+                        })
+                        .collect();
+                    d.channels = Some(mapped);
+                }
+            }
+            if resolved_type.is_none() {
+                resolved_type = d.device_type.clone();
+            }
+            if resolved_type.is_none() {
+                resolved_type = Some(crate::DeviceType::Custom);
+            }
+            d.device_type = resolved_type;
+            if !used_type_id && d.channels.as_ref().map(|c| c.is_empty()).unwrap_or(true) {
                 if let Some(dt) = d.device_type.as_ref() {
                     if let Some(defaults) = device_defs::default_channels_for_type(dt.id()) {
                         d.channels = Some(defaults);

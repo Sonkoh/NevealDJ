@@ -1,14 +1,36 @@
-import { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Workspace from './workspace/core';
 import DMXDevicesList from './components/DMXDevicesList';
 import DMXDeviceInspector from './components/DMXDeviceInspector';
 import { useI18n } from '../../i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
 import { useLightingContext } from './context/LightingContext';
+import { notifyError } from '../../shared/utils/notifications';
 import DMXView from './components/DMXView';
 import PaletteBar from './workspace/PaletteBar';
 import { WorkspaceViewProvider } from './context/WorkspaceViewContext';
 import Truss from './workspace/devices/Truss';
+import ConfigDevicesWindow from './components/ConfigDevicesWindow';
+
+class SceneErrorBoundary extends React.Component<
+  { onError: (error: Error) => void; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    this.props.onError(error);
+  }
+
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
 
 function LightingMode() {
   const { t } = useI18n();
@@ -20,6 +42,7 @@ function LightingMode() {
     selectedScene,
     setSelectedScene,
     devices,
+    deviceTypes,
     setSelectedDeviceIds,
     activeDeviceId,
     setActiveDeviceId,
@@ -29,6 +52,8 @@ function LightingMode() {
     setConfigError,
   } = useLightingContext();
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
+  const [showConfigDevicesWindow, setShowConfigDevicesWindow] = useState<boolean>(false);
+  const layoutRef = useRef<HTMLElement>(null);
   const {
     sceneName,
     setSceneName,
@@ -105,23 +130,57 @@ function LightingMode() {
     loadScenes();
   }, []);
 
+  const handleSceneError = (raw: unknown) => {
+    const message =
+      typeof raw === "string" && raw.trim()
+        ? raw.trim()
+        : raw && typeof (raw as any).message === "string"
+          ? (raw as any).message
+          : "No se pudo cargar el escenario.";
+    notifyError(message, "lighting");
+    setConfigError(true);
+    setConfigScenePath(null);
+    setSelectedScene("none");
+    setSelectedDeviceIds([]);
+    setActiveDeviceId(null);
+    setShowConfigDevicesWindow(false);
+    (window as any).nevealdj?.setConfig?.({ lighting: { path: null } }).catch?.((err: any) => {
+      console.warn("lighting config update failed", err);
+    });
+  };
 
   const activeDevice =
     activeDeviceId !== null
       ? devices.find((device) => String(device.id) === activeDeviceId) ?? null
       : null;
+  const canConfigureDevices = Boolean(configScenePath) && !configError;
 
   return (
     // <main className="grid grid-cols-[300px_1fr_300px] h-full">
-    <main className="grid grid-cols-[300px_1fr] h-full">
+    <main ref={layoutRef} className="grid grid-cols-[300px_1fr] h-full relative">
       <main className='grid grid-rows-[auto_1fr]'>
         <main>
           <div className="module flex justify-between p-1">
             <p className="text-sm text-gray-400 font-bold">Agregar Dispositivo</p>
-            <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'><i className="pi pi-ellipsis-h text-gray-500 text-[.8em]"></i></button>
+            {canConfigureDevices ? (
+              <button
+                className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                onClick={() => setShowConfigDevicesWindow(true)}
+              >
+                <i className="pi pi-ellipsis-h text-gray-500 text-[.8em]"></i>
+              </button>
+            ) : null}
           </div>
           <div className="module p-1">
-            <b className="text-gray-500 text-sm">Otros</b>
+            {deviceTypes ?
+              <>
+                <b className="text-gray-500 text-sm">Tus Dispositivos</b>
+                <PaletteBar palette={deviceTypes} />
+                <b className="text-gray-500 text-sm">Otros</b>
+                </>
+              : <></>
+            }
+
             <PaletteBar palette={[Truss]} />
           </div>
         </main>
@@ -133,6 +192,7 @@ function LightingMode() {
             <div className="module-1 h-full">
               <DMXDevicesList
                 refreshToken={devicesRefresh}
+                onSceneError={handleSceneError}
               />
             </div>
           </main>
@@ -240,34 +300,36 @@ function LightingMode() {
               <div className="flex gap-1">
                 <button
                   onClick={() => (window as any).nevealdj?.openLightingScenesDir?.()}
-                  className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'
+                  className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
                   title={scenesDir ? `${t('lighting.openDir')} (${scenesDir})` : t('lighting.openDir')}
                 >
                   <i className="pi pi-folder-open text-gray-500 text-[.8em]"></i>
                 </button>
-                <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
+                <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
               </div>
             </div>
             <div className="h-full min-w-0 overflow-y-auto">
               {configScenePath && !configError ? (
                 <WorkspaceViewProvider>
-                  <Workspace
-                    onCreateDevice={(node: any) => {
-                      setDevicesRefresh((n) => n + 1);
-                      if (node?.id) {
-                        const id = String(node.id);
-                        setSelectedDeviceIds([id]);
-                        setActiveDeviceId(id);
-                      }
-                    }}
-                    onFocusDevice={(deviceId) => {
-                      if (deviceId) {
-                        const id = String(deviceId);
-                        setSelectedDeviceIds([id]);
-                        setActiveDeviceId(id);
-                      }
-                    }}
-                  />
+                  <SceneErrorBoundary key={configScenePath} onError={handleSceneError}>
+                    <Workspace
+                      onCreateDevice={(node: any) => {
+                        setDevicesRefresh((n) => n + 1);
+                        if (node?.id) {
+                          const id = String(node.id);
+                          setSelectedDeviceIds([id]);
+                          setActiveDeviceId(id);
+                        }
+                      }}
+                      onFocusDevice={(deviceId) => {
+                        if (deviceId) {
+                          const id = String(deviceId);
+                          setSelectedDeviceIds([id]);
+                          setActiveDeviceId(id);
+                        }
+                      }}
+                    />
+                  </SceneErrorBoundary>
                 </WorkspaceViewProvider>
               ) : (
                 <div className="flex h-full justify-center items-center">
@@ -284,6 +346,12 @@ function LightingMode() {
           {/* <DMXView range={[...Array(512).keys()]} /> */}
         </main>
       </main>
+      {showConfigDevicesWindow && (
+        <ConfigDevicesWindow
+          containerRef={layoutRef}
+          onClose={() => setShowConfigDevicesWindow(false)}
+        />
+      )}
       {/* <main>
         ...
       </main> */}

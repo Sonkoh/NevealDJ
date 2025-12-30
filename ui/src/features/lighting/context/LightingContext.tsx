@@ -2,11 +2,14 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import usePaletteDeviceCreated from '../hooks/usePaletteDeviceCreated';
 import { PALETTE } from '../workspace/constants';
 import { setDmxUniverseInStore, setDmxValueInStore } from './dmxStore';
+import type { DeviceTypeEntry } from '../workspace/devices/deviceTypes';
 
 type DevicesScenesContextType = {
   devices: any[];
   setDevices: (d: any[] | ((prev: any[]) => any[])) => void;
   addDevice: (d: any) => void;
+  deviceTypes: DeviceTypeEntry[];
+  setDeviceTypes: (types: DeviceTypeEntry[]) => void;
   selectedDeviceIds: string[];
   setSelectedDeviceIds: (ids: string[]) => void;
   activeDeviceId: string | null;
@@ -81,6 +84,7 @@ const normalizeDeviceTypeId = (value: unknown) => {
 
 export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const [devices, _setDevices] = useState<any[]>([]);
+  const [deviceTypes, setDeviceTypes] = useState<DeviceTypeEntry[]>([]);
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const [scenes, setScenes] = useState<Array<{ path: string; name: string; fileName: string }>>([]);
@@ -174,14 +178,46 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
+  const deviceTypeById = useMemo(() => {
+    const map = new Map<string, DeviceTypeEntry>();
+    deviceTypes.forEach((entry) => {
+      if (entry?.id) {
+        map.set(entry.id, entry);
+      }
+    });
+    return map;
+  }, [deviceTypes]);
+
   const reviveDeviceIfNeeded = useCallback((item: any): any => {
     if (!item) return item;
-    if (typeof item.render === 'function') return item;
-
-    const typeId = item.device_type ?? item.deviceType ?? item.type ?? item.ID ?? item.kind;
+    const typeEntryId = item.device_type_id ?? item.deviceTypeId ?? null;
+    const typeEntry = typeEntryId ? deviceTypeById.get(String(typeEntryId)) : undefined;
+    const typeId =
+      typeEntry?.deviceId ??
+      item.device_type ??
+      item.deviceType ??
+      item.type ??
+      item.ID ??
+      item.kind;
     const normalized = normalizeDeviceTypeId(typeId);
     const positionIndex =
       typeof item.position === 'number' && Number.isFinite(item.position) ? item.position : item.positionIndex;
+
+    if (typeof item.render === 'function') {
+      if (typeEntry?.config?.length) {
+        item.channels = typeEntry.config.map((channel, idx) => ({
+          key: idx,
+          name: channel.id,
+        }));
+      }
+      if (normalized) {
+        item.device_type = normalized;
+      }
+      if (typeEntry?.id) {
+        item.device_type_id = typeEntry.id;
+      }
+      return item;
+    }
 
     if (normalized) {
       for (const C of PALETTE) {
@@ -189,7 +225,13 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
           if ((C as any).ID === normalized || String((C as any).ID) === String(typeId)) {
             const id = item.id ?? item.deviceId ?? item.uid ?? `${Date.now()}`;
             const name = item.name ?? item.label ?? "";
-            const channels = item.channels ?? item.channelMap ?? [];
+            const channels =
+              typeEntry?.config?.length
+                ? typeEntry.config.map((channel, idx) => ({
+                    key: idx,
+                    name: channel.id,
+                  }))
+                : item.channels ?? item.channelMap ?? [];
             const position = (item && typeof item.position === 'object' && item.position !== null)
               ? item.position
               : { x: item.x ?? 50, y: item.y ?? 50 };
@@ -207,7 +249,14 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
             } else if (item.deviceType !== undefined) {
               instance.device_type = item.deviceType;
             }
-            if (item.channels !== undefined) instance.channels = item.channels;
+            if (typeEntry?.id) {
+              instance.device_type_id = typeEntry.id;
+            } else if (item.device_type_id !== undefined) {
+              instance.device_type_id = item.device_type_id;
+            } else if (item.deviceTypeId !== undefined) {
+              instance.device_type_id = item.deviceTypeId;
+            }
+            if (channels !== undefined) instance.channels = channels;
             if (item.label !== undefined) instance.label = item.label;
             const width = Number(item.width);
             if (Number.isFinite(width)) instance.width = width;
@@ -273,6 +322,10 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  useEffect(() => {
+    _setDevices((prev) => prev.map((item) => reviveDeviceIfNeeded(item)));
+  }, [deviceTypeById, reviveDeviceIfNeeded]);
+
   usePaletteDeviceCreated(({ device }) => {
     if (!device) return;
     addDevice(device);
@@ -283,12 +336,9 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       const detail = (event as CustomEvent).detail || {};
       const deviceId = detail.deviceId ?? detail.id;
       if (!deviceId) return;
-      const nextType = detail.device_type ?? detail.deviceType;
       const updates: Record<string, any> = {};
       if (detail.name !== undefined) updates.name = detail.name;
       if (detail.enabled !== undefined) updates.enabled = detail.enabled;
-      if (nextType !== undefined) updates.device_type = nextType;
-      if (detail.channels !== undefined) updates.channels = detail.channels;
       if (detail.channel !== undefined) updates.assigned_channel = detail.channel;
       if (detail.beam_height !== undefined || detail.beamHeight !== undefined) {
         const nextBeam = Number(detail.beam_height ?? detail.beamHeight);
@@ -361,6 +411,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       devices,
       setDevices,
       addDevice,
+      deviceTypes,
+      setDeviceTypes,
       selectedDeviceIds,
       setSelectedDeviceIds,
       activeDeviceId,
@@ -386,6 +438,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     }),
     [
       devices,
+      deviceTypes,
       selectedDeviceIds,
       activeDeviceId,
       scenes,

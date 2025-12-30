@@ -1,0 +1,614 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from "react";
+import { useLightingContext } from "../context/LightingContext";
+import Device from "../workspace/devices/Device";
+import { PALETTE } from "../workspace/constants";
+import { nextId } from "../workspace/helpers";
+import {
+    normalizeSceneDeviceTypes,
+    serializeSceneDeviceTypes,
+    type DeviceTypeEntry,
+} from "../workspace/devices/deviceTypes";
+import { Channels, type Channel } from "../workspace/devices/Channel";
+import DMXChannel from "./DMXChannel";
+import { useI18n } from "../../../i18n";
+import { notifyError } from "../../../shared/utils/notifications";
+
+type Props = {
+    containerRef: RefObject<HTMLElement>;
+    onClose?: () => void;
+};
+
+type DragState = {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    target: HTMLElement | null;
+};
+
+const DEFAULT_POSITION = { x: 0, y: 0 };
+const DEFAULT_DEVICE_TYPE_ID =
+    String(PALETTE.find((entry) => (entry as any).device !== false)?.ID ?? "").trim() || "CUSTOM";
+const channelById = new Map<string, Channel>(
+    Object.values(Channels).map((channel) => [channel.id, channel]),
+);
+const paletteById = new Map<string, typeof Device>();
+PALETTE.forEach((entry) => {
+    const id = String((entry as any).ID ?? "").toUpperCase();
+    if (id) paletteById.set(id, entry);
+});
+
+export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
+    const windowRef = useRef<HTMLDivElement>(null);
+    const dragRef = useRef<DragState | null>(null);
+    const [position, setPosition] = useState(DEFAULT_POSITION);
+    const { deviceTypes, setDeviceTypes, configScenePath, selectedScene, devices, setDevices } = useLightingContext();
+    const [loadingTypes, setLoadingTypes] = useState(false);
+    const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
+    const [nameDraft, setNameDraft] = useState("");
+    const [draftDeviceId, setDraftDeviceId] = useState("");
+    const [draftConfig, setDraftConfig] = useState<Channel[]>([]);
+    const [draftType, setDraftType] = useState<DeviceTypeEntry | null>(null);
+    const { t } = useI18n();
+    const scenePath =
+        configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+
+    const clampPosition = useCallback(
+        (x: number, y: number) => {
+            const container = containerRef.current;
+            const windowEl = windowRef.current;
+            if (!container || !windowEl) return { x, y };
+            const containerRect = container.getBoundingClientRect();
+            const windowRect = windowEl.getBoundingClientRect();
+            const maxX = Math.max(0, containerRect.width - windowRect.width);
+            const maxY = Math.max(0, containerRect.height - windowRect.height);
+            return {
+                x: Math.min(Math.max(0, x), maxX),
+                y: Math.min(Math.max(0, y), maxY),
+            };
+        },
+        [containerRef],
+    );
+
+    const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        const target = event.currentTarget;
+        target.setPointerCapture(event.pointerId);
+        dragRef.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            originX: position.x,
+            originY: position.y,
+            target,
+        };
+    };
+
+    useEffect(() => {
+        const handleMove = (event: PointerEvent) => {
+            const drag = dragRef.current;
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            const nextX = drag.originX + (event.clientX - drag.startX);
+            const nextY = drag.originY + (event.clientY - drag.startY);
+            setPosition(clampPosition(nextX, nextY));
+        };
+
+        const handleUp = (event: PointerEvent) => {
+            const drag = dragRef.current;
+            if (!drag || event.pointerId !== drag.pointerId) return;
+            dragRef.current = null;
+            if (drag.target) {
+                try {
+                    drag.target.releasePointerCapture(event.pointerId);
+                } catch (err) {
+                    // ignore release errors
+                }
+            }
+        };
+
+        window.addEventListener("pointermove", handleMove);
+        window.addEventListener("pointerup", handleUp);
+        window.addEventListener("pointercancel", handleUp);
+        return () => {
+            window.removeEventListener("pointermove", handleMove);
+            window.removeEventListener("pointerup", handleUp);
+            window.removeEventListener("pointercancel", handleUp);
+        };
+    }, [clampPosition]);
+
+    useEffect(() => {
+        let raf = 0;
+        let attempts = 0;
+        const centerWindow = () => {
+            const container = containerRef.current;
+            const windowEl = windowRef.current;
+            if (!container || !windowEl) return;
+            const containerRect = container.getBoundingClientRect();
+            const windowRect = windowEl.getBoundingClientRect();
+            if (
+                containerRect.width <= 0 ||
+                containerRect.height <= 0 ||
+                windowRect.width <= 0 ||
+                windowRect.height <= 0
+            ) {
+                attempts += 1;
+                if (attempts < 5) {
+                    raf = window.requestAnimationFrame(centerWindow);
+                }
+                return;
+            }
+            const nextX = (containerRect.width - windowRect.width) / 2;
+            const nextY = (containerRect.height - windowRect.height) / 2;
+            setPosition(clampPosition(nextX, nextY));
+        };
+        raf = window.requestAnimationFrame(centerWindow);
+        return () => {
+            if (raf) {
+                window.cancelAnimationFrame(raf);
+            }
+        };
+    }, [clampPosition, containerRef]);
+
+    useEffect(() => {
+        const clampCurrent = () => {
+            setPosition((prev) => clampPosition(prev.x, prev.y));
+        };
+        clampCurrent();
+        window.addEventListener("resize", clampCurrent);
+        return () => window.removeEventListener("resize", clampCurrent);
+    }, [clampPosition]);
+
+    useEffect(() => {
+        setLoadingTypes(false);
+    }, [scenePath]);
+
+    const selectedType = useMemo(() => {
+        if (draftType && draftType.id === selectedTypeId) return draftType;
+        return deviceTypes.find((entry) => entry.id === selectedTypeId) ?? null;
+    }, [deviceTypes, draftType, selectedTypeId]);
+
+    const isDraftType = useMemo(() => {
+        if (!selectedType) return false;
+        return !deviceTypes.some((entry) => entry.id === selectedType.id);
+    }, [deviceTypes, selectedType]);
+
+    const buildConfigArray = useCallback((input: Channel[] | undefined) => {
+        const result: Channel[] = Array.from({ length: 18 }, () => Channels.None);
+        (input ?? []).forEach((channel, idx) => {
+            if (idx < 0 || idx >= result.length) return;
+            result[idx] = channel ?? Channels.None;
+        });
+        return result;
+    }, []);
+
+    const activeDevice = useMemo(() => {
+        const selected = draftDeviceId.trim();
+        if (selected) {
+            return paletteById.get(selected) ?? Device;
+        }
+        return selectedType?.device ?? Device;
+    }, [draftDeviceId, selectedType]);
+
+    const isDirty = useMemo(() => {
+        if (!selectedType) return false;
+        if (isDraftType) return true;
+        const trimmedName = nameDraft.trim();
+        if (trimmedName && trimmedName !== selectedType.name) return true;
+        if (draftDeviceId.trim() && draftDeviceId.trim() !== selectedType.deviceId) return true;
+        const baseConfig = buildConfigArray(selectedType.config);
+        for (let i = 0; i < baseConfig.length; i += 1) {
+            const baseId = baseConfig[i]?.id ?? Channels.None.id;
+            const draftId = (draftConfig[i]?.id ?? Channels.None.id) || Channels.None.id;
+            if (baseId !== draftId) return true;
+        }
+        return false;
+    }, [buildConfigArray, draftConfig, draftDeviceId, isDraftType, nameDraft, selectedType]);
+
+    const configByIndex = useMemo(() => {
+        return draftConfig.length ? draftConfig : buildConfigArray(selectedType?.config);
+    }, [buildConfigArray, draftConfig, selectedType]);
+
+    const buildDeviceChannels = useCallback((config: Channel[]) => (
+        config.map((channel, idx) => ({
+            key: idx,
+            name: channel?.id ?? Channels.None.id,
+        }))
+    ), []);
+
+    const usedChannelIds = useMemo(() => {
+        const used = new Map<string, number>();
+        configByIndex.forEach((channel, idx) => {
+            if (!channel || channel.id === Channels.None.id) return;
+            used.set(channel.id, idx);
+        });
+        return used;
+    }, [configByIndex]);
+
+    const deviceTypeCards = useMemo(
+        () => {
+            const entries =
+                draftType && !deviceTypes.some((entry) => entry.id === draftType.id)
+                    ? [...deviceTypes, draftType]
+                    : deviceTypes;
+            return entries.map((entry, _) => {
+                return (
+                    <div
+                        key={entry.id}
+                        className="p-1 module flex cursor-pointer"
+                        onClick={() => setSelectedTypeId(entry.id)}
+                    >
+                        <div
+                            className="size-10 border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center"
+                            title={entry.name}
+                        >
+                            {entry.device.icon}
+                        </div>
+                        <div className="flex flex-col justify-center px-2">
+                            <h3 className="text-sm">{entry.name}</h3>
+                            <p className="text-gray-400 text-[.6em]">{entry.device.LABEL}</p>
+                        </div>
+                    </div>
+                );
+            });
+        },
+        [deviceTypes, draftType],
+    );
+
+    useEffect(() => {
+        if (!selectedType) {
+            setNameDraft("");
+            setDraftDeviceId("");
+            setDraftConfig([]);
+            setDraftType(null);
+            return;
+        }
+        setNameDraft(selectedType.name);
+        setDraftDeviceId(selectedType.deviceId);
+        setDraftConfig(buildConfigArray(selectedType.config));
+    }, [buildConfigArray, selectedType]);
+
+    const persistDeviceTypes = async (nextList: DeviceTypeEntry[]) => {
+        if (!scenePath) return;
+        const api = (window as any).nevealdj;
+        if (!api?.setLightingDeviceTypes) {
+            console.warn("[ConfigDevicesWindow] setLightingDeviceTypes not available");
+            return;
+        }
+        try {
+            const scene = await api.setLightingDeviceTypes({
+                path: scenePath,
+                deviceTypes: serializeSceneDeviceTypes(nextList),
+            });
+            const rawTypes = Array.isArray(scene?.device_types)
+                ? scene.device_types
+                : Array.isArray(scene?.deviceTypes)
+                    ? scene.deviceTypes
+                    : [];
+            setDeviceTypes(normalizeSceneDeviceTypes(rawTypes));
+        } catch (err) {
+            console.warn("[ConfigDevicesWindow] failed to persist device types", err);
+        }
+    };
+
+    const handleCreateDeviceType = async () => {
+        if (!scenePath) return;
+        const deviceId = DEFAULT_DEVICE_TYPE_ID;
+        const device = paletteById.get(deviceId) ?? Device;
+        const usedNames = new Set(
+            deviceTypes.map((entry) => entry.name.trim().toLowerCase()).filter(Boolean),
+        );
+        const baseName = "Nuevo device";
+        let name = baseName;
+        let suffix = 1;
+        while (usedNames.has(name.toLowerCase())) {
+            suffix += 1;
+            name = `${baseName} ${suffix}`;
+        }
+        const nextEntry: DeviceTypeEntry = { id: nextId(), name, device, config: [], deviceId };
+        setDraftType(nextEntry);
+        setSelectedTypeId(nextEntry.id);
+        setNameDraft(nextEntry.name);
+        setDraftDeviceId(nextEntry.deviceId);
+        setDraftConfig(buildConfigArray(nextEntry.config));
+    };
+
+    const handleNameBlur = async () => {
+        if (!selectedType) return;
+        const trimmed = nameDraft.trim();
+        if (!trimmed) {
+            setNameDraft(selectedType.name);
+            return;
+        }
+        setNameDraft(trimmed);
+    };
+
+    const handleNameKeyDown = async (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        if (event.key === "Enter") {
+            event.currentTarget.blur();
+        }
+        if (event.key === "Escape") {
+            if (selectedType) {
+                setNameDraft(selectedType.name);
+            }
+            event.currentTarget.blur();
+        }
+    };
+
+    const handleChannelChange = async (index: number, value: string) => {
+        if (!selectedType) return;
+        const nextChannel =
+            value === Channels.None.id
+                ? Channels.None
+                : channelById.get(value) ?? { id: value, name: value, description: "" };
+        const nextConfig = [...configByIndex];
+        nextConfig[index] = nextChannel;
+        setDraftConfig(nextConfig);
+    };
+
+    const handleDeviceTypeSelect = async (value: string) => {
+        if (!selectedType) return;
+        if (!isDraftType) {
+            const hasAssignedDevices = devices.some(
+                (device) => String((device as any)?.device_type_id ?? "") === String(selectedType.id),
+            );
+            if (hasAssignedDevices) {
+                notifyError("No puedes cambiar el tipo porque hay dispositivos creados con este device type.", "lighting");
+                return;
+            }
+        }
+        const nextId = value.trim();
+        if (!nextId || nextId === draftDeviceId) return;
+        setDraftDeviceId(nextId);
+        setDraftConfig(buildConfigArray([]));
+    };
+
+    const handleDeleteDeviceType = async () => {
+        if (!selectedType) return;
+        if (isDraftType) {
+            setDraftType(null);
+            setSelectedTypeId(null);
+            return;
+        }
+        const hasAssignedDevices = devices.some(
+            (device) => String((device as any)?.device_type_id ?? "") === String(selectedType.id),
+        );
+        if (hasAssignedDevices) {
+            notifyError("No puedes eliminar este device type porque ya está en uso.", "lighting");
+            return;
+        }
+        const nextList = deviceTypes.filter((entry) => entry.id !== selectedType.id);
+        setDeviceTypes(nextList);
+        setSelectedTypeId(null);
+        await persistDeviceTypes(nextList);
+    };
+
+    const handleSave = async () => {
+        if (!selectedType) return;
+        if (!scenePath) return;
+        const trimmedName = nameDraft.trim();
+        if (!trimmedName) {
+            notifyError("El nombre no puede estar vacío.", "lighting");
+            return;
+        }
+        const nextDeviceId = draftDeviceId.trim();
+        if (!nextDeviceId) {
+            notifyError("Selecciona un tipo de device.", "lighting");
+            return;
+        }
+        const required = (activeDevice?.SUPPORT ?? []).filter(([, requiredFlag]) => requiredFlag);
+        const selectedIds = new Set(
+            configByIndex
+                .map((channel) => channel?.id)
+                .filter((id): id is string => Boolean(id && id !== Channels.None.id)),
+        );
+        const missing = required.filter(([channel]) => !selectedIds.has(channel.id));
+        if (missing.length) {
+            notifyError("Faltan canales requeridos.", "lighting");
+            return;
+        }
+        const nextDevice = paletteById.get(nextDeviceId) ?? Device;
+        const updatedEntry: DeviceTypeEntry = {
+            id: selectedType.id,
+            name: trimmedName,
+            device: nextDevice,
+            deviceId: nextDeviceId,
+            config: configByIndex,
+        };
+        const nextList = isDraftType
+            ? [...deviceTypes, updatedEntry]
+            : deviceTypes.map((entry) =>
+                entry.id === selectedType.id ? updatedEntry : entry,
+            );
+        setDeviceTypes(nextList);
+        setDraftType(null);
+        await persistDeviceTypes(nextList);
+        const nextChannels = buildDeviceChannels(configByIndex);
+        setDevices((prev) =>
+            prev.map((device) => {
+                if (String((device as any)?.device_type_id ?? "") !== String(updatedEntry.id)) {
+                    return device;
+                }
+                if (device && typeof (device as any).render === "function") {
+                    (device as any).channels = nextChannels;
+                    return device;
+                }
+                return { ...device, channels: nextChannels };
+            }),
+        );
+    };
+
+    return (
+        <main
+            ref={windowRef}
+            className="absolute z-50 rounded-sm overflow-hidden border border-gray-700 shadow-xl flex flex-col"
+            style={{ left: position.x, top: position.y, width: 500, height: 500 }}
+            onPointerDown={(event) => event.stopPropagation()}
+        >
+            <div
+                className="module flex justify-between p-1 cursor-grab active:cursor-grabbing"
+                onPointerDown={handlePointerDown}
+            >
+                <p className="text-sm text-gray-400 font-bold">Devices Config</p>
+                <div className="flex gap-1">
+                    <button
+                        onClick={handleCreateDeviceType}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                    >
+                        <i className="pi pi-plus text-gray-500 text-[.8em]"></i>
+                    </button>
+                    <button
+                        onClick={onClose}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                    >
+                        <i className="pi pi-times text-gray-500 text-[.8em]"></i>
+                    </button>
+                </div>
+            </div>
+            <main className="flex-row h-full">
+                <main className="module">
+                    <main className="w-[200px] border-b-2 border-[#31363c]">
+                        {!scenePath ? (
+                            <p className="text-gray-500">No hay una escena activa.</p>
+                        ) : loadingTypes ? (
+                            <p className="text-gray-500">Cargando device types...</p>
+                        ) : deviceTypeCards.length ? (
+                            deviceTypeCards
+                        ) : (
+                            <></>
+                        )}
+                    </main>
+                </main>
+                <main className="w-full">
+                    {selectedType ? (
+                        <>
+                            <div className="module-1 w-full p-2 text-xs text-gray-500">
+                                <div className="flex gap-2">
+                                    <strong className="text-[.9em] text-gray-400 text-end">Name</strong>
+                                    <input
+                                        className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0 w-full"
+                                        maxLength={18}
+                                        type="text"
+                                        value={nameDraft}
+                                        onChange={(event) => {
+                                            const nextValue = event.target.value;
+                                            setNameDraft(nextValue);
+                                        }}
+                                        onBlur={handleNameBlur}
+                                        onKeyDown={handleNameKeyDown}
+                                        disabled={!selectedType}
+                                    />
+                                    <div className="flex gap-1">
+                                        <button
+                                            className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                                            onClick={() => void handleDeleteDeviceType()}
+                                        >
+                                            <i className="pi pi-trash text-gray-500 text-[.8em]"></i>
+                                        </button>
+                                        <button
+                                            className={`border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center cursor-pointer ${isDirty ? "bg-gray-500 text-gray-800" : "bg-gray-800 hover:bg-gray-700 text-gray-500"}`}
+                                            onClick={() => void handleSave()}
+                                        >
+                                            <i className="pi pi-save text-[.8em]"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="module p-1">
+                                <label
+                                    htmlFor="device-type-name"
+                                    className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
+                                >
+                                    <i className="pi pi-angle-left"></i>
+                                    <select
+                                        id="device-type-name"
+                                        className="border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer text-center"
+                                        value={draftDeviceId}
+                                        onChange={(event) => {
+                                            void handleDeviceTypeSelect(event.target.value);
+                                        }}
+                                        disabled={!selectedType}
+                                    >
+                                        {PALETTE.map((dv, idx) => {
+                                            if (dv.device) {
+                                                return (
+                                                    <option key={`${dv.ID}-${idx}`} value={dv.ID}>
+                                                        {dv.LABEL}
+                                                    </option>
+                                                );
+                                            }
+                                            return null;
+                                        })}
+                                    </select>
+                                    <i className="pi pi-angle-right"></i>
+                                </label>
+                            </div>
+                            <div className="module-1 p-2 min-h-auto">
+                                <p className="text-gray-500 text-[.8em]">{t(activeDevice?.DESCRIPTION ?? "") ?? ""}</p>
+                            </div>
+                            <div
+                                className="module-1 h-full p-2 overflow-y-scroll"
+                                onWheel={(event) => event.stopPropagation()}
+                            >
+                                {[...Array(18)].map((_, idx) => {
+                                    const selectedId = configByIndex[idx]?.id ?? Channels.None.id;
+                                    return (
+                                        <div className="py-1 border-b border-[#31363c]">
+                                            <div className="flex justify-between items-center" key={idx}>
+                                                <DMXChannel value={(idx + 1).toString().padStart(3, "0").slice(-3)} />
+                                                <label
+                                                    htmlFor={`device-type-name-${idx}`}
+                                                    className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
+                                                >
+                                                    <i className="pi pi-angle-left"></i>
+                                                    <select
+                                                        id={`device-type-name-${idx}`}
+                                                        className="border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer text-center"
+                                                        value={selectedId}
+                                                        onChange={(event) => {
+                                                            void handleChannelChange(idx, event.target.value);
+                                                        }}
+                                                        disabled={!selectedType}
+                                                    >
+                                                        <option value={Channels.None.id}>None</option>
+                                                        {activeDevice?.SUPPORT.map((sp, optionIdx) => {
+                                                            const optionId = sp[0].id;
+                                                            const usedIndex = usedChannelIds.get(optionId);
+                                                            const disabled =
+                                                                optionId !== Channels.None.id &&
+                                                                usedIndex !== undefined &&
+                                                                usedIndex !== idx;
+                                                            const isRequired = Boolean(sp[1]);
+                                                            return (
+                                                                <option
+                                                                    key={`${optionId}-${optionIdx}`}
+                                                                    value={optionId}
+                                                                    disabled={disabled}
+                                                                >
+                                                                    {sp[0].name}{isRequired ? " (*)" : ""}
+                                                                </option>
+                                                            );
+                                                        })}
+                                                    </select>
+                                                    <i className="pi pi-angle-right"></i>
+                                                </label>
+                                            </div>
+                                            <p className="text-gray-500 text-[.8em]">
+                                                {configByIndex[idx]?.description ?? ""}
+                                            </p>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )
+                        : <div className="module-1 w-full h-full"></div>}
+                </main>
+            </main>
+        </main>
+    );
+}

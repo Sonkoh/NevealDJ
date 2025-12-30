@@ -18,6 +18,9 @@
   -moz-osx-font-smoothing: grayscale;
 
   --dmx-ch-default-255: 255;
+  --dmx-ch-default-0: 0;
+  --dmx-ch-default-255-nz: 1;
+  --dmx-ch-default-0-nz: 0;
 }
 
 * {
@@ -52,6 +55,21 @@ main {
   height: 24px;
   width: 100%;
   background-color: #0e1116;
+}
+
+@keyframes dmx-strobe {
+  0% {
+    opacity: 1;
+  }
+  49% {
+    opacity: 1;
+  }
+  50% {
+    opacity: calc(1 - var(--dmx-strobe-enabled, 1));
+  }
+  100% {
+    opacity: calc(1 - var(--dmx-strobe-enabled, 1));
+  }
 }
 
 .sevenseg {

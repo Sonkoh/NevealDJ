@@ -2,6 +2,7 @@ import type { JSX } from "react"
 import { DEFAULT_TRUSS_WIDTH_PX } from "../constants";
 import { nextId } from "../helpers";
 import { getDmxValue } from "../../context/dmxStore";
+import type { ChannelT } from "./Channel";
 
 interface Channel {
     key: number;
@@ -13,7 +14,9 @@ export default class Device {
     static ID: string
     static LABEL: string
     static DESCRIPTION: string
+    static SUPPORT: [ChannelT, boolean][] = []
     static icon: JSX.Element
+    static device: boolean = true
 
     public ID: string
     public LABEL: string
@@ -26,6 +29,7 @@ export default class Device {
     public enabled: boolean = true
     public assigned_channel: number = 0
     public device_type?: string
+    public device_type_id?: string
     public selected: boolean = false
     public multiSelected: boolean = false
     public device: boolean = true
@@ -55,7 +59,11 @@ export default class Device {
         };
     }
 
-    static create(scene: string, position: { x: number; y: number }): Promise<any> {
+    static create(
+        scene: string,
+        position: { x: number; y: number },
+        deviceTypeId?: string,
+    ): Promise<any> {
         return new Promise(async (resolve, reject) => {
             try {
                 if (!scene || scene === "none") return reject("Not scene loaded");
@@ -105,7 +113,11 @@ export default class Device {
                         resolve({ device: trussDevice, node: truss });
                         break;
                     default:
-                        const updated = await (window as any).nevealdj?.addLightingDevice?.(scene, this.ID);
+                        const updated = await (window as any).nevealdj?.addLightingDevice?.(
+                            scene,
+                            this.ID,
+                            deviceTypeId,
+                        );
                         const node = updated?.devices?.[updated.devices.length - 1];
                         if (!node) return reject("Failed to create device");
                         if (position) {
@@ -122,6 +134,9 @@ export default class Device {
                             }
                         }
                         const device: Device = new this(node.id, node.name, node.channels, position);
+                        if (deviceTypeId) {
+                            device.device_type_id = deviceTypeId;
+                        }
                         window.dispatchEvent(new CustomEvent('nevealdj:palette-device-created', { detail: { device, node } }));
                         resolve({ device, node });
                         break;

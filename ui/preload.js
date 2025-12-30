@@ -28,7 +28,8 @@ contextBridge.exposeInMainWorld('nevealdj', {
   getLightingScenesDir: () => ipcRenderer.invoke('lighting:get-scenes-dir'),
   readLightingScene: (path) => ipcRenderer.invoke('lighting:read-scene', path),
   createLightingDevice: () => ipcRenderer.invoke('lighting:new-device'),
-  addLightingDevice: (path, device_type) => ipcRenderer.invoke('lighting:add-device', { path, device_type }),
+  addLightingDevice: (path, device_type, device_type_id) =>
+    ipcRenderer.invoke('lighting:add-device', { path, device_type, device_type_id }),
   deleteLightingDevice: ({ path, deviceId }) => ipcRenderer.invoke('lighting:delete-device', { path, deviceId }),
   setActiveLightingScene: (path) => ipcRenderer.invoke('lighting:set-active', path),
   getActiveLightingScene: () => ipcRenderer.invoke('lighting:get-active'),
@@ -36,8 +37,10 @@ contextBridge.exposeInMainWorld('nevealdj', {
   listLightingDeviceTypes: () => ipcRenderer.invoke('lighting:list-device-types'),
   setLightingDeviceChannel: ({ path, deviceId, channel }) =>
     ipcRenderer.invoke('lighting:set-device-channel', { path, deviceId, channel }),
-  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType, channels, x, y, rotation, beamHeight }) =>
-    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, channels, x, y, rotation, beamHeight }),
+  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType, deviceTypeId, channels, x, y, rotation, beamHeight }) =>
+    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, deviceTypeId, channels, x, y, rotation, beamHeight }),
+  setLightingDeviceTypes: ({ path, deviceTypes }) =>
+    ipcRenderer.invoke('lighting:set-device-types', { path, deviceTypes }),
   setLightingTrusses: ({ path, trusses }) =>
     ipcRenderer.invoke('lighting:set-trusses', { path, trusses }),
   setLightingSceneLayoutUnit: ({ path, unit }) =>

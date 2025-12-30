@@ -5,7 +5,7 @@ export declare class LightingEngine {
   ping(): string
 }
 
-export declare function addDeviceToScene(path?: string | undefined | null, deviceType?: string | undefined | null): Scene
+export declare function addDeviceToScene(path?: string | undefined | null, deviceType?: string | undefined | null, deviceTypeId?: string | undefined | null): Scene
 
 export declare function createDeviceTemplate(): LightingDevice
 
@@ -67,6 +67,7 @@ export interface LightingDevice {
   children?: Array<LightingDevice>
   enabled?: boolean
   deviceType?: DeviceType
+  deviceTypeId?: string
   x: number
   y: number
   rotation?: number
@@ -88,6 +89,7 @@ export interface Scene {
   name: string
   createdAt: string
   layoutUnit?: string
+  deviceTypes: Array<SceneDeviceType>
   devices: Array<LightingDevice>
   cues: Array<SceneCue>
   trusses: Array<TrussLayout>
@@ -97,6 +99,19 @@ export interface Scene {
 export interface SceneCue {
   id: string
   name: string
+}
+
+export interface SceneDeviceType {
+  id: string
+  name: string
+  device: string
+  config: Array<SceneDeviceTypeChannel>
+}
+
+export interface SceneDeviceTypeChannel {
+  id: string
+  name: string
+  description: string
 }
 
 export interface SceneMeta {
@@ -109,9 +124,11 @@ export declare function setActiveScene(path: string): SceneMeta
 
 export declare function setDeviceChannel(path: string | undefined | null, deviceId: string, channel?: number | undefined | null): Scene
 
-export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null, beamHeight?: number | undefined | null): Scene
+export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, deviceTypeId?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null, beamHeight?: number | undefined | null): Scene
 
 export declare function setDmxValue(channel: number, value: number): void
+
+export declare function setSceneDeviceTypes(path: string | undefined | null, deviceTypes: Array<SceneDeviceType>): Scene
 
 export declare function setSceneLayoutUnit(path: string | undefined | null, unit: string): Scene
 

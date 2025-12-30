@@ -5,10 +5,12 @@ import type { RefObject } from "react";
 import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
 import { DEFAULT_TRUSS_WIDTH_PX } from "../workspace/constants";
+import { normalizeSceneDeviceTypes, type DeviceTypeEntry } from "../workspace/devices/deviceTypes";
 
 type Props = {
     refreshToken?: number;
     treeRef?: RefObject<TreeApi<Device>>;
+    onSceneError?: (message: string) => void;
 };
 
 const normalizeTypeId = (val: any): string | undefined => {
@@ -21,8 +23,18 @@ const normalizeTypeId = (val: any): string | undefined => {
         .toUpperCase();
 };
 
-const normalizeDevices = (input: any[], parentId = "device"): Device[] => {
+const normalizeDevices = (
+    input: any[],
+    deviceTypes: DeviceTypeEntry[],
+    parentId = "device",
+): Device[] => {
     if (!Array.isArray(input)) return [];
+    const typeById = new Map<string, DeviceTypeEntry>();
+    deviceTypes.forEach((entry) => {
+        if (entry?.id) {
+            typeById.set(entry.id, entry);
+        }
+    });
     return input.map((item, index) => {
         const raw = item ?? {};
         const id = String(item?.id ?? `${parentId}-${index}`);
@@ -30,7 +42,11 @@ const normalizeDevices = (input: any[], parentId = "device"): Device[] => {
             typeof item?.name === "string" && item.name.trim()
                 ? item.name.trim()
                 : `Device ${index + 1}`;
-        const device_type = normalizeTypeId(raw?.device_type ?? raw?.deviceType ?? raw?.type);
+        const typeEntryId = raw?.device_type_id ?? raw?.deviceTypeId ?? null;
+        const typeEntry = typeEntryId ? typeById.get(String(typeEntryId)) : undefined;
+        const device_type = normalizeTypeId(
+            typeEntry?.deviceId ?? raw?.device_type ?? raw?.deviceType ?? raw?.type,
+        );
         const position =
             raw && typeof raw.position === "object" && raw.position !== null
                 ? raw.position
@@ -38,6 +54,15 @@ const normalizeDevices = (input: any[], parentId = "device"): Device[] => {
         const positionIndex =
             typeof raw?.position === "number" && Number.isFinite(raw.position) ? raw.position : raw?.positionIndex;
         const { x: _x, y: _y, position: _position, ...rest } = raw;
+        const channels =
+            typeEntry?.config?.length
+                ? typeEntry.config.map((channel, idx) => ({
+                    key: idx,
+                    name: channel.id,
+                }))
+                : Array.isArray(item?.channels)
+                    ? item.channels
+                    : [];
         return {
             ...rest,
             id,
@@ -46,7 +71,8 @@ const normalizeDevices = (input: any[], parentId = "device"): Device[] => {
             deviceType: undefined,
             type: undefined,
             children: null,
-            channels: Array.isArray(item?.channels) ? item.channels : [],
+            device_type_id: typeEntry?.id ?? raw?.device_type_id ?? raw?.deviceTypeId,
+            channels,
             assigned_channel:
                 item?.assigned_channel !== undefined ? item.assigned_channel : item?.assignedChannel ?? null,
             position,
@@ -167,11 +193,12 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<Devi
 
 // devices and selectedDeviceIds are managed inside the component (hooks must not run at module scope)
 
-function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
+function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<Device>>(null);
     const {
         devices,
         setDevices,
+        setDeviceTypes,
         selectedScene,
         selectedDeviceIds,
         setSelectedDeviceIds,
@@ -264,6 +291,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     useEffect(() => {
         if (!activeScene) {
             setDevices([]);
+            setDeviceTypes([]);
             setError(null);
             setSceneLayoutUnit(null);
             setSceneLoadedPath(null);
@@ -278,12 +306,22 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             try {
                 const scene = await (window as any).nevealdj?.readLightingScene?.(activeScene);
                 if (!mounted) return;
-                const list = normalizeDevices(Array.isArray(scene?.devices) ? scene.devices : []);
+                const rawDeviceTypes = Array.isArray(scene?.device_types)
+                    ? scene.device_types
+                    : Array.isArray(scene?.deviceTypes)
+                        ? scene.deviceTypes
+                        : [];
+                const normalizedTypes = normalizeSceneDeviceTypes(rawDeviceTypes);
+                const list = normalizeDevices(
+                    Array.isArray(scene?.devices) ? scene.devices : [],
+                    normalizedTypes,
+                );
                 const trusses = normalizeTrusses(Array.isArray(scene?.trusses) ? scene.trusses : []);
                 const title = typeof scene?.name === "string" && scene.name.trim()
                     ? scene.name.trim()
                     : activeScene.split(/[\\/]/).pop() || "Scene";
                 setDevices([...trusses, ...list]);
+                setDeviceTypes(normalizedTypes);
                 const layoutUnit =
                     typeof scene?.layout_unit === "string"
                         ? scene.layout_unit
@@ -296,8 +334,14 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             } catch (err: any) {
                 console.warn("Failed to load devices from scene", err);
                 if (!mounted) return;
-                setError("Failed to load devices.");
+                const message =
+                    typeof err?.message === "string" && err.message.trim()
+                        ? err.message.trim()
+                        : "No se pudo cargar el escenario.";
+                setError(message);
+                onSceneError?.(message);
                 setDevices([]);
+                setDeviceTypes([]);
                 setSceneLayoutUnit(null);
                 setSceneLoadedPath(null);
             } finally {

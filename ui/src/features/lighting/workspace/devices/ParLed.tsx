@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Device from "./Device";
 import { clamp } from "../helpers";
 import {
@@ -5,12 +6,23 @@ import {
     PAR_LED_BEAM_HEIGHT_MAX,
     PAR_LED_BEAM_HEIGHT_MIN,
 } from "../constants";
+import { Channels } from "./Channel";
 
 class ParLed extends Device {
     public static readonly ID = "PAR_LED" as const;
     public static readonly LABEL = "Par Led" as const;
     public static readonly DESCRIPTION = "lighting.deviceType.parLed" as const;
-    public static readonly icon = (<svg className="size-4" version="1.0" xmlns="http://www.w3.org/2000/svg"
+    public static readonly SUPPORT = [
+        [Channels.Dimmer, false],
+        [Channels.Red, true],
+        [Channels.Green, true],
+        [Channels.Blue, true],
+        [Channels.White, false],
+        [Channels.Ambar, false],
+        [Channels.UV, false],
+        [Channels.Strobe, false]
+    ]
+    public static readonly icon = (<svg className="size-5" version="1.0" xmlns="http://www.w3.org/2000/svg"
         width="400.000000pt" height="400.000000pt" viewBox="0 0 400.000000 400.000000"
         preserveAspectRatio="xMidYMid meet">
 
@@ -64,13 +76,63 @@ class ParLed extends Device {
     </svg>)
 
     render() {
-        const ch = (name: string) => (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel
+        const chIndex = (name: string) => {
+            const key = this.channels.find((c) => c.name === name)?.key;
+            if (key === undefined) return null;
+            return key + this.assigned_channel;
+        };
 
-        const [r, g, b, a] = ["CH_RED", "CH_GREEN", "CH_BLUE", "CH_DIMMER"].map((c) => String(ch(c)));
-        const dimmerVar = a == null ? "default-255" : a;
-        const maxRgb = `max(var(--dmx-ch-${r}), var(--dmx-ch-${g}), var(--dmx-ch-${b}))`;
-        const alpha = `calc((var(--dmx-ch-${dimmerVar}) / 255) * (${maxRgb} / 255))`;
-        const color = `rgba(var(--dmx-ch-${r}) var(--dmx-ch-${g}) var(--dmx-ch-${b}) / ${alpha})`;
+        const dimmerIndex = chIndex("CH_DIMMER");
+        const redIndex = chIndex("CH_RED");
+        const greenIndex = chIndex("CH_GREEN");
+        const blueIndex = chIndex("CH_BLUE");
+        const whiteIndex = chIndex("CH_WHITE");
+        const ambarIndex = chIndex("CH_AMBAR");
+        const uvIndex = chIndex("CH_UV");
+        const strobeIndex = chIndex("CH_STROBE");
+
+        const dimmerVar = dimmerIndex === null ? "default-255" : String(dimmerIndex);
+        const redVar = redIndex === null ? "default-0" : String(redIndex);
+        const greenVar = greenIndex === null ? "default-0" : String(greenIndex);
+        const blueVar = blueIndex === null ? "default-0" : String(blueIndex);
+        const whiteVar = whiteIndex === null ? "default-0" : String(whiteIndex);
+        const ambarVar = ambarIndex === null ? "default-0" : String(ambarIndex);
+        const uvVar = uvIndex === null ? "default-0" : String(uvIndex);
+        const strobeVar = strobeIndex === null ? "default-0" : String(strobeIndex);
+
+        const redRaw = `var(--dmx-ch-${redVar})`;
+        const greenRaw = `var(--dmx-ch-${greenVar})`;
+        const blueRaw = `var(--dmx-ch-${blueVar})`;
+        const whiteRaw = `var(--dmx-ch-${whiteVar})`;
+        const ambarRaw = `var(--dmx-ch-${ambarVar})`;
+        const uvRaw = `var(--dmx-ch-${uvVar})`;
+        const dimmerScale = `calc(var(--dmx-ch-${dimmerVar}) / 255)`;
+        const masterScale = dimmerScale;
+
+        const rgbMax = `max(${redRaw}, ${greenRaw}, ${blueRaw})`;
+        const rgbAlpha = `calc(${masterScale} * (${rgbMax} / 255))`;
+        const rgbColor = `rgba(${redRaw} ${greenRaw} ${blueRaw} / ${rgbAlpha})`;
+
+        const redMix = `min(255, calc(${redRaw} + ${whiteRaw} + ${ambarRaw}))`;
+        const greenMix = `min(255, calc(${greenRaw} + ${whiteRaw} + ${ambarRaw}))`;
+        const blueMix = `min(255, calc(${blueRaw} + ${whiteRaw} + ${uvRaw}))`;
+        const mixMax = `max(${redMix}, ${greenMix}, ${blueMix})`;
+        const lensAlpha = `calc(${masterScale} * (${mixMax} / 255))`;
+        const lensColor = `rgba(${redMix} ${greenMix} ${blueMix} / ${lensAlpha})`;
+
+        const whiteAlpha = `calc(${masterScale} * (${whiteRaw} / 255))`;
+        const ambarAlpha = `calc(${masterScale} * (${ambarRaw} / 255))`;
+        const uvAlpha = `calc(${masterScale} * (${uvRaw} / 255))`;
+        const strobeStyle: CSSProperties | undefined =
+            strobeIndex === null
+                ? undefined
+                : {
+                    animationName: "dmx-strobe",
+                    animationTimingFunction: "steps(1, end)",
+                    animationIterationCount: "infinite",
+                    animationDuration: `calc(0.05s + (1 - (var(--dmx-ch-${strobeVar}) / 255)) * 1.2s)`,
+                    ["--dmx-strobe-enabled" as any]: `var(--dmx-ch-${strobeVar}-nz)`,
+                };
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
                 ? this.rotation
@@ -105,19 +167,42 @@ class ParLed extends Device {
                     className="relative flex flex-col items-center gap-1"
                     style={{ transform: `rotate(${rotation}deg)` }}
                 >
-                    <div
-                        className="absolute -z-10 pointer-events-none"
-                        style={{
-                            width: 48,
-                            height: beamHeight,
-                            background: `radial-gradient(ellipse at top, ${color} 0%, ${color} 40%, transparent 70%)`,
-                            // filter: "blur(2px)",
-                            transform: "translate(-50%, 10px)",
-                            left: "50%",
-                            top: "32%",
-                            opacity: ".4"
-                        }}
-                    />
+                    <div className="relative flex flex-col items-center gap-1">
+                        <div className="absolute inset-0 pointer-events-none" style={strobeStyle}>
+                            {[
+                                { key: "rgb", color: rgbColor },
+                                { key: "white", color: `rgba(255 255 255 / ${whiteAlpha})` },
+                                { key: "ambar", color: `rgba(255 180 80 / ${ambarAlpha})` },
+                                { key: "uv", color: `rgba(170 80 255 / ${uvAlpha})` },
+                            ].map((layer) => (
+                                <div
+                                    key={layer.key}
+                                    className="absolute -z-10 pointer-events-none"
+                                    style={{
+                                        width: 48,
+                                        height: beamHeight,
+                                        background: `radial-gradient(ellipse at top, ${layer.color} 0%, ${layer.color} 40%, transparent 70%)`,
+                                        transform: "translate(-50%, 10px)",
+                                        left: "50%",
+                                        top: "32%",
+                                        opacity: ".4",
+                                        mixBlendMode: "screen",
+                                    }}
+                                />
+                            ))}
+                        </div>
+                        <div className={`bg-gray-800 hover:bg-gray-700 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
+                            <div
+                                className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
+                                style={{
+                                    backgroundImage: "url('./icons/par_led.svg')",
+                                    backgroundSize: "cover",
+                                    backgroundColor: lensColor,
+                                }}
+                            >
+                            </div>
+                        </div>
+                    </div>
                     {this.selected && !this.multiSelected ? (
                         <div
                             data-beam-handle
@@ -130,17 +215,6 @@ class ParLed extends Device {
                             title="Alcance"
                         />
                     ) : null}
-                    <div className={`bg-gray-800 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
-                        <div
-                            className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
-                            style={{
-                                backgroundImage: "url('./icons/par_led.svg')",
-                                backgroundSize: "cover",
-                                backgroundColor: color
-                            }}
-                        >
-                        </div>
-                    </div>
                 </div>
                 <div
                     className={`${this.selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}

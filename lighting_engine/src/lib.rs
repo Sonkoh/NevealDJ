@@ -91,8 +91,12 @@ pub fn create_device_template() -> Result<LightingDevice> {
 }
 
 #[napi]
-pub fn add_device_to_scene(path: Option<String>, device_type: Option<String>) -> Result<Scene> {
-    scenes::add_device_to_scene(path, device_type).map_err(to_napi)
+pub fn add_device_to_scene(
+    path: Option<String>,
+    device_type: Option<String>,
+    device_type_id: Option<String>,
+) -> Result<Scene> {
+    scenes::add_device_to_scene(path, device_type, device_type_id).map_err(to_napi)
 }
 
 #[napi]
@@ -116,6 +120,7 @@ pub fn set_device_meta(
     name: Option<String>,
     enabled: Option<bool>,
     device_type: Option<String>,
+    device_type_id: Option<String>,
     channels: Option<Vec<DeviceChannel>>,
     x: Option<f64>,
     y: Option<f64>,
@@ -128,6 +133,7 @@ pub fn set_device_meta(
         name,
         enabled,
         device_type,
+        device_type_id,
         channels,
         x,
         y,
@@ -143,6 +149,14 @@ pub fn set_scene_trusses(
     trusses: Vec<TrussLayout>,
 ) -> Result<Scene> {
     scenes::set_trusses(path, trusses).map_err(to_napi)
+}
+
+#[napi]
+pub fn set_scene_device_types(
+    path: Option<String>,
+    device_types: Vec<SceneDeviceType>,
+) -> Result<Scene> {
+    scenes::set_device_types(path, device_types).map_err(to_napi)
 }
 
 #[napi]
