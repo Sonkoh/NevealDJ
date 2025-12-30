@@ -6,6 +6,7 @@ import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
 import { DEFAULT_TRUSS_WIDTH_PX } from "../workspace/constants";
 import { normalizeSceneDeviceTypes, type DeviceTypeEntry } from "../workspace/devices/deviceTypes";
+import { useI18n } from "../../../i18n";
 
 type Props = {
     refreshToken?: number;
@@ -26,6 +27,7 @@ const normalizeTypeId = (val: any): string | undefined => {
 const normalizeDevices = (
     input: any[],
     deviceTypes: DeviceTypeEntry[],
+    getDefaultName: (index: number) => string,
     parentId = "device",
 ): Device[] => {
     if (!Array.isArray(input)) return [];
@@ -41,7 +43,7 @@ const normalizeDevices = (
         const name =
             typeof item?.name === "string" && item.name.trim()
                 ? item.name.trim()
-                : `Device ${index + 1}`;
+                : getDefaultName(index);
         const typeEntryId = raw?.device_type_id ?? raw?.deviceTypeId ?? null;
         const typeEntry = typeEntryId ? typeById.get(String(typeEntryId)) : undefined;
         const device_type = normalizeTypeId(
@@ -81,7 +83,7 @@ const normalizeDevices = (
     });
 };
 
-const normalizeTrusses = (input: any[]): any[] => {
+const normalizeTrusses = (input: any[], fallbackLabel: string): any[] => {
     if (!Array.isArray(input)) return [];
     return input.map((item, index) => {
         const raw = item ?? {};
@@ -89,7 +91,7 @@ const normalizeTrusses = (input: any[]): any[] => {
         const label =
             typeof raw?.label === "string" && raw.label.trim()
                 ? raw.label.trim()
-                : "Truss";
+                : fallbackLabel;
         const x = Number.isFinite(raw?.x) ? raw.x : 50;
         const y = Number.isFinite(raw?.y) ? raw.y : 50;
         const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PX;
@@ -141,9 +143,10 @@ const initialChannelDigits = (value: unknown) => {
 
 type NodeExtras = {
     channelDigits: string;
+    placeholder: string;
 };
 
-function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<Device> & NodeExtras) {
+function Node({ node, style, dragHandle, channelDigits, placeholder }: NodeRendererProps<Device> & NodeExtras) {
     const isSelected = node.isSelected;
     const inputRef = useRef<HTMLInputElement>(null);
 
@@ -176,7 +179,7 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<Devi
                             type="text"
                             inputMode="numeric"
                             pattern="[0-9]{0,3}"
-                            placeholder="---"
+                            placeholder={placeholder}
                             value={displayChannel}
                             readOnly
                             tabIndex={-1}
@@ -195,6 +198,7 @@ function Node({ node, style, dragHandle, channelDigits }: NodeRendererProps<Devi
 
 function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<Device>>(null);
+    const { t } = useI18n();
     const {
         devices,
         setDevices,
@@ -208,11 +212,12 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
     } = useLightingContext();
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerHeight, setContainerHeight] = useState<number>(300);
-    const [sceneTitle, setSceneTitle] = useState<string>("Scene");
+    const [sceneTitle, setSceneTitle] = useState<string>(() => t("lighting.scene.defaultName"));
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
     const [channelInput, setChannelInput] = useState<string>("");
+    const channelPlaceholder = t("lighting.placeholder.channel");
     const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
     const treeDevices = useMemo(() => devices.filter(isTreeDevice), [devices]);
     const treeDeviceIds = useMemo(
@@ -312,14 +317,21 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                         ? scene.deviceTypes
                         : [];
                 const normalizedTypes = normalizeSceneDeviceTypes(rawDeviceTypes);
+                const deviceNameTemplate = t("lighting.device.defaultName", "Device {index}");
+                const getDefaultDeviceName = (index: number) =>
+                    deviceNameTemplate.replace("{index}", String(index + 1));
                 const list = normalizeDevices(
                     Array.isArray(scene?.devices) ? scene.devices : [],
                     normalizedTypes,
+                    getDefaultDeviceName,
                 );
-                const trusses = normalizeTrusses(Array.isArray(scene?.trusses) ? scene.trusses : []);
+                const trusses = normalizeTrusses(
+                    Array.isArray(scene?.trusses) ? scene.trusses : [],
+                    t("lighting.deviceLabel.truss"),
+                );
                 const title = typeof scene?.name === "string" && scene.name.trim()
                     ? scene.name.trim()
-                    : activeScene.split(/[\\/]/).pop() || "Scene";
+                    : activeScene.split(/[\\/]/).pop() || t("lighting.scene.defaultName");
                 setDevices([...trusses, ...list]);
                 setDeviceTypes(normalizedTypes);
                 const layoutUnit =
@@ -337,7 +349,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 const message =
                     typeof err?.message === "string" && err.message.trim()
                         ? err.message.trim()
-                        : "No se pudo cargar el escenario.";
+                        : t("lighting.error.sceneLoadFailed");
                 setError(message);
                 onSceneError?.(message);
                 setDevices([]);
@@ -352,7 +364,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
         return () => {
             mounted = false;
         };
-    }, [activeScene, refreshToken]);
+    }, [activeScene, refreshToken, t]);
 
     useEffect(() => {
         setChannelsById((prev) => {
@@ -415,7 +427,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
             if (!payloads.length) return;
             const api = (window as any).nevealdj;
             if (!api?.setLightingDeviceChannel) {
-                notifyError("Lighting API unavailable.", "lighting");
+                notifyError(t("lighting.error.apiUnavailable"), "lighting");
                 return;
             }
             const results = await Promise.allSettled(
@@ -437,7 +449,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 }
             });
             if (failedIds.length) {
-                notifyError("No se pudo guardar el canal en algunos dispositivos.", "lighting");
+                notifyError(t("lighting.error.channelSaveSomeFailed"), "lighting");
                 setChannelsById((prev) => {
                     const next = { ...prev };
                     failedIds.forEach((id) => {
@@ -453,7 +465,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 });
             }
         },
-        [activeScene, devices, selectedTreeIds, treeDeviceIds],
+        [activeScene, devices, selectedTreeIds, t, treeDeviceIds],
     );
 
     const handleContextMenu = useCallback(
@@ -536,7 +548,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
     }
 
     if (loading) {
-        return <p className="text-xs text-gray-500">Loading devices...</p>;
+        return <p className="text-xs text-gray-500">{t("lighting.devices.loading")}</p>;
     }
 
     if (error) {
@@ -569,6 +581,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
             <Node
                 {...nodeProps}
                 channelDigits={channelDigits}
+                placeholder={channelPlaceholder}
             />
         );
     };

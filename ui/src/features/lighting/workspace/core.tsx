@@ -9,6 +9,7 @@ import * as Cursor from "./hooks/Cursor";
 import SelectionSquare from "./hooks/SelectionSquare";
 import Guides from "./hooks/Guides";
 import ContextMenu from "./hooks/ContextMenu";
+import { useI18n } from "../../../i18n";
 
 const LEGACY_TRUSS_WIDTH_PCT = 40;
 
@@ -20,6 +21,7 @@ const isTrussDevice = (device: any) => {
 };
 
 function Workspace() {
+    const { t } = useI18n();
     const {
         devices,
         setDevices,
@@ -120,11 +122,12 @@ function Workspace() {
         }
 
         if (api?.setLightingTrusses) {
+            const trussLabel = t("lighting.deviceLabel.truss");
             const trusses = nextDevices
                 .filter((device) => isTrussDevice(device))
                 .map((device) => ({
                     id: String(device?.id ?? ""),
-                    label: device?.label ?? device?.name ?? "Truss",
+                    label: device?.label ?? device?.name ?? trussLabel,
                     x: device?.position?.x ?? device?.x ?? 0,
                     y: device?.position?.y ?? device?.y ?? 0,
                     width: Number.isFinite(Number(device?.width))
@@ -153,6 +156,7 @@ function Workspace() {
         setDevices,
         setSceneLayoutUnit,
         stageRef,
+        t,
     ]);
 
     const handleDrop = async (event: DragEvent<HTMLDivElement>) => {

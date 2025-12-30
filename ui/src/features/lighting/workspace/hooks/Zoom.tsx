@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useI18n } from '../../../../i18n';
 
 type Pan = { x: number; y: number };
 
@@ -12,6 +13,7 @@ const MAX_ZOOM = 2.0;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export function useZoom(stageRef: RefObject<HTMLElement>) {
+    const { t } = useI18n();
     const [zoom, setZoom] = useState<number>(1);
     const [pan, setPanState] = useState<Pan>({ x: 0, y: 0 });
 
@@ -82,7 +84,7 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
                         zoomIn();
                     }}
                     className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
-                    title="Zoom in"
+                    title={t("lighting.zoom.in")}
                 >
                     +
                 </button>
@@ -92,7 +94,7 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
                         zoomOut();
                     }}
                     className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
-                    title="Zoom out"
+                    title={t("lighting.zoom.out")}
                 >
                     –
                 </button>
@@ -102,7 +104,7 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
                         zoomReset();
                     }}
                     className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
-                    title="Reset zoom"
+                    title={t("lighting.zoom.reset")}
                 >
                     1x
                 </button>

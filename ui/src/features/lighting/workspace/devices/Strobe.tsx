@@ -61,8 +61,7 @@ c298 -77 388 -444 161 -652 -76 -69 -146 -95 -256 -96 -75 -1 -93 3 -152 31
         </g>
     </svg>
     )
-    render(_dmxValues: Record<number, number>) {
-        void _dmxValues;
+    render(_t?: (key: string, fallback?: string) => string) {
         const ch = (name: string) =>
             (this.channels.find(c => c.name === name)?.key ?? 0) + this.assigned_channel;
 

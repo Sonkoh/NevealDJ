@@ -1,6 +1,8 @@
 import type React from "react";
 import { useState } from "react";
 import type Device from "./devices/Device";
+import { useI18n } from "../../../i18n";
+import { getDeviceLabelKey } from "./devices/deviceTypes";
 
 type PaletteEntry =
     | typeof Device
@@ -12,11 +14,6 @@ type PaletteEntry =
 
 const getPaletteDevice = (entry: PaletteEntry) =>
     (entry as any).device ? (entry as any).device : (entry as typeof Device);
-
-const getPaletteLabel = (entry: PaletteEntry) =>
-    typeof (entry as any).name === "string" && (entry as any).name.trim()
-        ? (entry as any).name
-        : getPaletteDevice(entry).LABEL;
 
 const getPaletteKey = (entry: PaletteEntry) =>
     typeof (entry as any).id === "string" && (entry as any).id.trim()
@@ -40,12 +37,18 @@ export const handlePaletteDragStart = (entry: PaletteEntry) => (event: React.Dra
 
 export default function PaletteBar({palette}:{palette:PaletteEntry[]}) {
     const [hovered, setHovered] = useState<string | null>(null);
+    const { t } = useI18n();
     return (
         <div>
             <div className="flex gap-1 overflow-visible">
                 {palette.map((entry: PaletteEntry) => {
                     const device = getPaletteDevice(entry);
-                    const label = getPaletteLabel(entry);
+                    const deviceLabelKey = getDeviceLabelKey(device);
+                    const deviceLabel = deviceLabelKey ? t(deviceLabelKey) : device.LABEL;
+                    const label =
+                        typeof (entry as any).name === "string" && (entry as any).name.trim()
+                            ? (entry as any).name
+                            : deviceLabel;
                     const key = getPaletteKey(entry);
                     return (
                     <div key={key} className="relative">
@@ -60,7 +63,7 @@ export default function PaletteBar({palette}:{palette:PaletteEntry[]}) {
                         </button>
                         {hovered === key ? (
                             <span className="pointer-events-none absolute left-1/2 top-0 z-50 -translate-y-1/2 -translate-x-1/2 rounded bg-black/80 px-2 py-0.5 text-[10px] text-gray-200 border border-white/10 whitespace-nowrap">
-                                {label == "Qh" ? device.LABEL : label}
+                                {label == "Qh" ? deviceLabel : label}
                             </span>
                         ) : null}
                     </div>

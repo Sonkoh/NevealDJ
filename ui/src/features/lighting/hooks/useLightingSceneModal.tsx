@@ -29,7 +29,7 @@ const useLightingSceneModal = ({ onCreated, t }: CreateOptions) => {
       close();
       notifySuccess(path ? `${t("lighting.sceneSaved")}\n${path}` : t("lighting.sceneCreated"));
     } catch (error) {
-      console.error("No se pudo crear el escenario", error);
+      console.error(t("lighting.sceneError"), error);
       notifyError(t("lighting.sceneError"));
     } finally {
       setCreating(false);

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { notifyError } from "../../../../shared/utils/notifications";
 import { useLightingContext } from "../../context/LightingContext";
 import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
+import { useI18n } from "../../../../i18n";
 import { mapClientToContent } from "./Cursor";
 import { clamp, nextId } from "../helpers";
 import {
@@ -84,7 +85,7 @@ const getDevicePosition = (device: any) => {
     return { x, y };
 };
 
-const normalizeSceneTrusses = (input: any[]): any[] => {
+const normalizeSceneTrusses = (input: any[], fallbackLabel: string): any[] => {
     if (!Array.isArray(input)) return [];
     return input.map((item, index) => {
         const raw = item ?? {};
@@ -92,7 +93,7 @@ const normalizeSceneTrusses = (input: any[]): any[] => {
         const label =
             typeof raw?.label === "string" && raw.label.trim()
                 ? raw.label.trim()
-                : "Truss";
+                : fallbackLabel;
         const x = Number.isFinite(raw?.x) ? raw.x : 50;
         const y = Number.isFinite(raw?.y) ? raw.y : 50;
         const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PX;
@@ -113,6 +114,7 @@ const normalizeSceneTrusses = (input: any[]): any[] => {
 };
 
 export default function ContextMenu() {
+    const { t } = useI18n();
     const {
         devices,
         addDevice,
@@ -143,6 +145,8 @@ export default function ContextMenu() {
 
     const scenePath =
         configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+    const trussLabel = t("lighting.deviceLabel.truss");
+    const genericDeviceLabel = t("lighting.device.generic", "Device");
 
     const selection = useMemo(() => {
         const selectionIds = menu?.selectionIds ?? selectedDeviceIds;
@@ -172,7 +176,7 @@ export default function ContextMenu() {
                     return {
                         kind: "truss",
                         position,
-                        label: device?.label ?? device?.name ?? "Truss",
+                        label: device?.label ?? device?.name ?? trussLabel,
                         name: device?.name ?? device?.label,
                         width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX,
                         rotation: Number.isFinite(rotation) ? rotation : 0,
@@ -212,7 +216,7 @@ export default function ContextMenu() {
         const minX = Math.min(...mapped.map((item) => item.position.x));
         const minY = Math.min(...mapped.map((item) => item.position.y));
         return { items: mapped, origin: { x: minX, y: minY } } as ClipboardState;
-    }, []);
+    }, [trussLabel]);
 
     const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -225,7 +229,7 @@ export default function ContextMenu() {
         async (items: any[]) => {
             if (!items.length) return;
             if (!scenePath) {
-                notifyError("No hay escena activa.", "lighting");
+                notifyError(t("lighting.error.noSceneActive"), "lighting");
                 return;
             }
             const api = (window as any).nevealdj;
@@ -245,7 +249,7 @@ export default function ContextMenu() {
 
             if (deviceFallback.length) {
                 if (!api?.deleteLightingDevice) {
-                    notifyError("Lighting API unavailable.", "lighting");
+                    notifyError(t("lighting.error.apiUnavailable"), "lighting");
                     return;
                 }
                 tasks.push(
@@ -275,7 +279,7 @@ export default function ContextMenu() {
 
             if (trussFallback.length) {
                 if (!api?.readLightingScene || !api?.setLightingTrusses) {
-                    notifyError("Lighting API unavailable.", "lighting");
+                    notifyError(t("lighting.error.apiUnavailable"), "lighting");
                     return;
                 }
                 tasks.push(
@@ -307,7 +311,7 @@ export default function ContextMenu() {
             setSelectedDeviceIds([]);
             setActiveDeviceId(null);
         },
-        [scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds],
+        [scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds, t],
     );
 
     const getAnchorPoint = useCallback(
@@ -347,12 +351,12 @@ export default function ContextMenu() {
             const clipboard = options?.clipboard ?? clipboardRef.current;
             if (!clipboard?.items?.length) return;
             if (!scenePath) {
-                notifyError("No hay escena activa.", "lighting");
+                notifyError(t("lighting.error.noSceneActive"), "lighting");
                 return;
             }
             const api = (window as any).nevealdj;
             if (!api) {
-                notifyError("Lighting API unavailable.", "lighting");
+                notifyError(t("lighting.error.apiUnavailable"), "lighting");
                 return;
             }
 
@@ -386,7 +390,7 @@ export default function ContextMenu() {
 
             if (trussEntries.length) {
                 if (!api?.readLightingScene || !api?.setLightingTrusses) {
-                    notifyError("Lighting API unavailable.", "lighting");
+                    notifyError(t("lighting.error.apiUnavailable"), "lighting");
                     return;
                 }
                 try {
@@ -394,7 +398,7 @@ export default function ContextMenu() {
                     const existing = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
                     const newTrusses = trussEntries.map(({ item, id, position }) => ({
                         id,
-                        label: item.label ?? item.name ?? "Truss",
+                        label: item.label ?? item.name ?? trussLabel,
                         x: position.x,
                         y: position.y,
                         width:
@@ -408,7 +412,7 @@ export default function ContextMenu() {
                         newTrusses.forEach((truss) => {
                             const trussDevice: any = new TrussClass(
                                 truss.id,
-                                truss.label ?? "Truss",
+                                truss.label ?? trussLabel,
                                 [],
                                 { x: truss.x, y: truss.y },
                             );
@@ -422,13 +426,13 @@ export default function ContextMenu() {
                     }
                 } catch (err) {
                     console.warn("[ContextMenu] failed to paste trusses", err);
-                    notifyError("No se pudieron pegar algunos trusses.", "lighting");
+                    notifyError(t("lighting.error.pasteTrussesFailed"), "lighting");
                 }
             }
 
             const deviceEntries = positioned.filter((entry) => entry.item.kind === "device");
             if (deviceEntries.length && !api?.addLightingDevice) {
-                notifyError("Lighting API unavailable.", "lighting");
+                notifyError(t("lighting.error.apiUnavailable"), "lighting");
                 return;
             }
 
@@ -483,7 +487,7 @@ export default function ContextMenu() {
                         : Array.isArray(node?.channels)
                             ? node.channels
                             : [];
-                    const name = entry.item.name ?? node?.name ?? DeviceClass.LABEL ?? "Device";
+                    const name = entry.item.name ?? node?.name ?? DeviceClass.LABEL ?? genericDeviceLabel;
                     const instance: any = new DeviceClass(deviceId, name, channels, entry.position);
                     if (entry.item.enabled !== undefined) instance.enabled = entry.item.enabled;
                     if (assigned !== null) instance.assigned_channel = assigned;
@@ -515,9 +519,12 @@ export default function ContextMenu() {
             deviceTypeById,
             getAnchorPoint,
             getPasteOffset,
+            genericDeviceLabel,
             scenePath,
             setActiveDeviceId,
             setSelectedDeviceIds,
+            t,
+            trussLabel,
         ],
     );
 
@@ -564,17 +571,20 @@ export default function ContextMenu() {
 
     const handleUndo = useCallback(async () => {
         if (!scenePath) {
-            notifyError("No hay escena activa.", "lighting");
+            notifyError(t("lighting.error.noSceneActive"), "lighting");
             return;
         }
         const api = (window as any).nevealdj;
         if (!api?.undoLightingScene) {
-            notifyError("Lighting API unavailable.", "lighting");
+            notifyError(t("lighting.error.apiUnavailable"), "lighting");
             return;
         }
         try {
             const scene = await api.undoLightingScene(scenePath);
-            const trusses = normalizeSceneTrusses(Array.isArray(scene?.trusses) ? scene.trusses : []);
+            const trusses = normalizeSceneTrusses(
+                Array.isArray(scene?.trusses) ? scene.trusses : [],
+                trussLabel,
+            );
             const devices = Array.isArray(scene?.devices) ? scene.devices : [];
             const nextDevices = [...trusses, ...devices];
             setDevices(nextDevices);
@@ -584,9 +594,9 @@ export default function ContextMenu() {
             closeMenu();
         } catch (err) {
             console.warn("[ContextMenu] failed to undo scene", err);
-            notifyError("No se pudo deshacer.", "lighting");
+            notifyError(t("lighting.error.undoFailed"), "lighting");
         }
-    }, [closeMenu, scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds]);
+    }, [closeMenu, scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds, t, trussLabel]);
 
     const handleSelectAll = useCallback(() => {
         const ids = devices.map((device) => String(device?.id ?? "")).filter(Boolean);
@@ -762,28 +772,28 @@ export default function ContextMenu() {
     }> = [
             {
                 id: "copy",
-                label: "Copiar",
+                label: t("lighting.context.copy"),
                 shortcut: `${modLabel}+C`,
                 disabled: !hasSelection,
                 onClick: handleCopy,
             },
             {
                 id: "cut",
-                label: "Cortar",
+                label: t("lighting.context.cut"),
                 shortcut: `${modLabel}+X`,
                 disabled: !hasSelection || !scenePath,
                 onClick: () => void handleCut(),
             },
             {
                 id: "paste",
-                label: "Pegar",
+                label: t("lighting.context.paste"),
                 shortcut: `${modLabel}+V`,
                 disabled: !hasClipboard || !scenePath,
                 onClick: () => void handlePaste(),
             },
             {
                 id: "duplicate",
-                label: "Duplicar",
+                label: t("lighting.context.duplicate"),
                 shortcut: `${modLabel}+D`,
                 disabled: !hasSelection || !scenePath,
                 onClick: () => void handleDuplicate(),
@@ -791,7 +801,7 @@ export default function ContextMenu() {
             { id: "sep-1", label: "", separator: true, onClick: () => undefined },
             {
                 id: "delete",
-                label: "Eliminar",
+                label: t("lighting.context.delete"),
                 shortcut: "Del",
                 disabled: !hasSelection || !scenePath,
                 onClick: () => void handleDelete(),
@@ -799,7 +809,7 @@ export default function ContextMenu() {
             { id: "sep-2", label: "", separator: true, onClick: () => undefined },
             {
                 id: "select-all",
-                label: "Seleccionar todo",
+                label: t("lighting.context.selectAll"),
                 shortcut: `${modLabel}+A`,
                 disabled: devices.length === 0,
                 onClick: handleSelectAll,

@@ -23,8 +23,8 @@ class Truss extends Device {
 
     public resizable: boolean = true
 
-    render(_dmxValues: Record<number, number>) {
-        void _dmxValues;
+    render(t?: (key: string, fallback?: string) => string) {
+        const translate = t ?? ((key: string, fallback?: string) => fallback ?? key);
         const width =
             typeof this.width === "number" && Number.isFinite(this.width)
                 ? this.width
@@ -78,7 +78,7 @@ class Truss extends Device {
                         <div
                             data-rotate-handle
                             className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
-                            title="Rotar"
+                            title={translate("lighting.handle.rotate", "Rotate")}
                         />
                     ) : null}
                 </div>

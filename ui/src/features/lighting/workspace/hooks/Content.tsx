@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import type Device from "../devices/Device";
 import { useLightingContext } from "../../context/LightingContext";
 import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
+import { useI18n } from "../../../../i18n";
 
 const normalizeNumber = (value: unknown, fallback = 0) => {
     const num = Number(value);
@@ -36,6 +37,7 @@ const buildRenderSignature = (
     selected: boolean,
     multiSelected: boolean,
     channelSig: string,
+    locale?: string,
 ) => {
     const position = getDevicePosition(device);
     const rotation = normalizeNumber(device?.rotation);
@@ -66,6 +68,7 @@ const buildRenderSignature = (
         channelSig,
         color,
         assigned,
+        locale ?? "",
     ].join("|");
 };
 
@@ -81,10 +84,11 @@ type DeviceRendererProps = {
     selected: boolean;
     multiSelected: boolean;
     renderSig: string;
+    t: (key: string, fallback?: string) => string;
 };
 
 const DeviceRenderer = memo(
-    function DeviceRenderer({ device, selected, multiSelected }: DeviceRendererProps) {
+    function DeviceRenderer({ device, selected, multiSelected, t }: DeviceRendererProps) {
         if (device.selected !== selected) {
             device.selected = selected;
         }
@@ -92,7 +96,7 @@ const DeviceRenderer = memo(
             device.multiSelected = multiSelected;
         }
         if (!device.enabled) return null;
-        return device.render();
+        return device.render(t);
     },
     (prev, next) => prev.renderSig === next.renderSig,
 );
@@ -101,10 +105,12 @@ type DevicesLayerProps = {
     devices: Device[];
     selectedIdSet: Set<string>;
     multiSelected: boolean;
+    t: (key: string, fallback?: string) => string;
+    locale: string;
 };
 
 const DevicesLayer = memo(
-    function DevicesLayer({ devices, selectedIdSet, multiSelected }: DevicesLayerProps) {
+    function DevicesLayer({ devices, selectedIdSet, multiSelected, t, locale }: DevicesLayerProps) {
         const { trusses, normalDevices } = useMemo(() => {
             const nextTrusses: Device[] = [];
             const nextDevices: Device[] = [];
@@ -123,7 +129,13 @@ const DevicesLayer = memo(
             const selected = selectedIdSet.has(id);
             const deviceMultiSelected = selected && multiSelected;
             const channelSig = buildChannelSignature(device);
-            const renderSig = buildRenderSignature(device, selected, deviceMultiSelected, channelSig);
+            const renderSig = buildRenderSignature(
+                device,
+                selected,
+                deviceMultiSelected,
+                channelSig,
+                locale,
+            );
             const key = id || `device-${index}`;
             return (
                 <DeviceRenderer
@@ -132,6 +144,7 @@ const DevicesLayer = memo(
                     selected={selected}
                     multiSelected={deviceMultiSelected}
                     renderSig={renderSig}
+                    t={t}
                 />
             );
         };
@@ -150,12 +163,13 @@ const DevicesLayer = memo(
 );
 
 function Content({ devices }: { devices: Device[] }) {
+    const { t, language } = useI18n();
     const { pan, zoom } = useWorkspaceViewContext();
     const { selectedDeviceIds } = useLightingContext();
     if (devices.length === 0)
         return (
             <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
-                Arrastra luces o trusses desde la paleta para armar tu escenario.
+                {t("lighting.workspace.empty")}
             </div>
         );
 
@@ -174,7 +188,14 @@ function Content({ devices }: { devices: Device[] }) {
 
     return (
         <div style={style}>
-            <DevicesLayer devices={devices} selectedIdSet={selectedIdSet} multiSelected={multiSelected} />        </div>
+            <DevicesLayer
+                devices={devices}
+                selectedIdSet={selectedIdSet}
+                multiSelected={multiSelected}
+                t={t}
+                locale={language}
+            />
+        </div>
     );
 }
 

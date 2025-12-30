@@ -7,48 +7,48 @@ export interface ChannelT {
 export const Channels = {
     None: {
         id: "CH_NONE",
-        name: "None",
-        description: "Unsupported channel"
+        name: "lighting.channelName.ch_none",
+        description: "lighting.channel.ch_none"
     },
     Dimmer: {
         id: "CH_DIMMER",
-        name: "Dimmer",
-        description: "Intensidad global del fixture."
+        name: "lighting.channelName.ch_dimmer",
+        description: "lighting.channel.ch_dimmer"
     },
     Red: {
         id: "CH_RED",
-        name: "Red",
-        description: "Control del canal rojo LED."
+        name: "lighting.channelName.ch_red",
+        description: "lighting.channel.ch_red"
     },
     Green: {
         id: "CH_GREEN",
-        name: "Green",
-        description: "Control del canal verde LED."
+        name: "lighting.channelName.ch_green",
+        description: "lighting.channel.ch_green"
     },
     Blue: {
         id: "CH_BLUE",
-        name: "Blue",
-        description: "Control del canal azul LED."
+        name: "lighting.channelName.ch_blue",
+        description: "lighting.channel.ch_blue"
     },
     White: {
         id: "CH_WHITE",
-        name: "White",
-        description: "Control del canal blanco LED."
+        name: "lighting.channelName.ch_white",
+        description: "lighting.channel.ch_white"
     },
     Ambar: {
         id: "CH_AMBAR",
-        name: "Ambar",
-        description: "Control del canal ambar LED."
+        name: "lighting.channelName.ch_ambar",
+        description: "lighting.channel.ch_ambar"
     },
     UV: {
         id: "CH_UV",
-        name: "UV",
-        description: "Control del canal UV LED."
+        name: "lighting.channelName.ch_uv",
+        description: "lighting.channel.ch_uv"
     },
     Strobe: {
         id: "CH_STROBE",
-        name: "Strobe",
-        description: "Flash electrónico de lento a rápido."
+        name: "lighting.channelName.ch_strobe",
+        description: "lighting.channel.ch_strobe"
     }
 } as const
 

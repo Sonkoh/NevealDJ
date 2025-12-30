@@ -7,6 +7,7 @@ import { nextId } from "../workspace/helpers";
 import {
     normalizeSceneDeviceTypes,
     serializeSceneDeviceTypes,
+    getDeviceLabelKey,
     type DeviceTypeEntry,
 } from "../workspace/devices/deviceTypes";
 import { Channels, type Channel } from "../workspace/devices/Channel";
@@ -234,6 +235,8 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                     ? [...deviceTypes, draftType]
                     : deviceTypes;
             return entries.map((entry, _) => {
+                const deviceLabelKey = getDeviceLabelKey(entry.device);
+                const deviceLabel = deviceLabelKey ? t(deviceLabelKey, entry.device.LABEL) : entry.device.LABEL;
                 return (
                     <div
                         key={entry.id}
@@ -248,13 +251,13 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                         </div>
                         <div className="flex flex-col justify-center px-2">
                             <h3 className="text-sm">{entry.name}</h3>
-                            <p className="text-gray-400 text-[.6em]">{entry.device.LABEL}</p>
+                            <p className="text-gray-400 text-[.6em]">{deviceLabel}</p>
                         </div>
                     </div>
                 );
             });
         },
-        [deviceTypes, draftType],
+        [deviceTypes, draftType, t],
     );
 
     useEffect(() => {
@@ -300,7 +303,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
         const usedNames = new Set(
             deviceTypes.map((entry) => entry.name.trim().toLowerCase()).filter(Boolean),
         );
-        const baseName = "Nuevo device";
+        const baseName = t("lighting.deviceTypes.newName");
         let name = baseName;
         let suffix = 1;
         while (usedNames.has(name.toLowerCase())) {
@@ -355,7 +358,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                 (device) => String((device as any)?.device_type_id ?? "") === String(selectedType.id),
             );
             if (hasAssignedDevices) {
-                notifyError("No puedes cambiar el tipo porque hay dispositivos creados con este device type.", "lighting");
+                notifyError(t("lighting.deviceTypes.changeBlocked"), "lighting");
                 return;
             }
         }
@@ -376,7 +379,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             (device) => String((device as any)?.device_type_id ?? "") === String(selectedType.id),
         );
         if (hasAssignedDevices) {
-            notifyError("No puedes eliminar este device type porque ya está en uso.", "lighting");
+            notifyError(t("lighting.deviceTypes.deleteBlocked"), "lighting");
             return;
         }
         const nextList = deviceTypes.filter((entry) => entry.id !== selectedType.id);
@@ -390,12 +393,12 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
         if (!scenePath) return;
         const trimmedName = nameDraft.trim();
         if (!trimmedName) {
-            notifyError("El nombre no puede estar vacío.", "lighting");
+            notifyError(t("lighting.deviceTypes.nameRequired"), "lighting");
             return;
         }
         const nextDeviceId = draftDeviceId.trim();
         if (!nextDeviceId) {
-            notifyError("Selecciona un tipo de device.", "lighting");
+            notifyError(t("lighting.deviceTypes.deviceRequired"), "lighting");
             return;
         }
         const required = (activeDevice?.SUPPORT ?? []).filter(([, requiredFlag]) => requiredFlag);
@@ -406,7 +409,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
         );
         const missing = required.filter(([channel]) => !selectedIds.has(channel.id));
         if (missing.length) {
-            notifyError("Faltan canales requeridos.", "lighting");
+            notifyError(t("lighting.deviceTypes.missingRequiredChannels"), "lighting");
             return;
         }
         const nextDevice = paletteById.get(nextDeviceId) ?? Device;
@@ -451,7 +454,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                 className="module flex justify-between p-1 cursor-grab active:cursor-grabbing"
                 onPointerDown={handlePointerDown}
             >
-                <p className="text-sm text-gray-400 font-bold">Devices Config</p>
+                <p className="text-sm text-gray-400 font-bold">{t("lighting.deviceTypes.title")}</p>
                 <div className="flex gap-1">
                     <button
                         onClick={handleCreateDeviceType}
@@ -473,9 +476,9 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                 <main className="module">
                     <main className="w-[200px] border-b-2 border-[#31363c]">
                         {!scenePath ? (
-                            <p className="text-gray-500">No hay una escena activa.</p>
+                            <p className="text-gray-500">{t("lighting.deviceTypes.noScene")}</p>
                         ) : loadingTypes ? (
-                            <p className="text-gray-500">Cargando device types...</p>
+                            <p className="text-gray-500">{t("lighting.deviceTypes.loading")}</p>
                         ) : deviceTypeCards.length ? (
                             deviceTypeCards
                         ) : (
@@ -488,7 +491,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                         <>
                             <div className="module-1 w-full p-2 text-xs text-gray-500">
                                 <div className="flex gap-2">
-                                    <strong className="text-[.9em] text-gray-400 text-end">Name</strong>
+                                    <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.name")}</strong>
                                     <input
                                         className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0 w-full"
                                         maxLength={18}
@@ -535,9 +538,11 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                                     >
                                         {PALETTE.map((dv, idx) => {
                                             if (dv.device) {
+                                                const deviceLabelKey = getDeviceLabelKey(dv);
+                                                const deviceLabel = deviceLabelKey ? t(deviceLabelKey, dv.LABEL) : dv.LABEL;
                                                 return (
                                                     <option key={`${dv.ID}-${idx}`} value={dv.ID}>
-                                                        {dv.LABEL}
+                                                        {deviceLabel}
                                                     </option>
                                                 );
                                             }
@@ -574,9 +579,10 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                                                         }}
                                                         disabled={!selectedType}
                                                     >
-                                                        <option value={Channels.None.id}>None</option>
+                                        <option value={Channels.None.id}>{t("lighting.channelName.ch_none")}</option>
                                                         {activeDevice?.SUPPORT.map((sp, optionIdx) => {
                                                             const optionId = sp[0].id;
+                                                            const optionLabel = t(sp[0].name, sp[0].name);
                                                             const usedIndex = usedChannelIds.get(optionId);
                                                             const disabled =
                                                                 optionId !== Channels.None.id &&
@@ -589,7 +595,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                                                                     value={optionId}
                                                                     disabled={disabled}
                                                                 >
-                                                                    {sp[0].name}{isRequired ? " (*)" : ""}
+                                                                    {optionLabel}{isRequired ? " (*)" : ""}
                                                                 </option>
                                                             );
                                                         })}
@@ -598,7 +604,9 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                                                 </label>
                                             </div>
                                             <p className="text-gray-500 text-[.8em]">
-                                                {configByIndex[idx]?.description ?? ""}
+                                                {configByIndex[idx]?.description
+                                                    ? t(configByIndex[idx]?.description ?? "", configByIndex[idx]?.description ?? "")
+                                                    : ""}
                                             </p>
                                         </div>
                                     );

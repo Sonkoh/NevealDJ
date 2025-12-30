@@ -136,7 +136,7 @@ function LightingMode() {
         ? raw.trim()
         : raw && typeof (raw as any).message === "string"
           ? (raw as any).message
-          : "No se pudo cargar el escenario.";
+          : t("lighting.error.sceneLoadFailed");
     notifyError(message, "lighting");
     setConfigError(true);
     setConfigScenePath(null);
@@ -161,7 +161,7 @@ function LightingMode() {
       <main className='grid grid-rows-[auto_1fr]'>
         <main>
           <div className="module flex justify-between p-1">
-            <p className="text-sm text-gray-400 font-bold">Agregar Dispositivo</p>
+            <p className="text-sm text-gray-400 font-bold">{t("lighting.palette.addDevice")}</p>
             {canConfigureDevices ? (
               <button
                 className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
@@ -174,9 +174,9 @@ function LightingMode() {
           <div className="module p-1">
             {deviceTypes ?
               <>
-                <b className="text-gray-500 text-sm">Tus Dispositivos</b>
+                <b className="text-gray-500 text-sm">{t("lighting.palette.yours")}</b>
                 <PaletteBar palette={deviceTypes} />
-                <b className="text-gray-500 text-sm">Otros</b>
+                <b className="text-gray-500 text-sm">{t("lighting.palette.others")}</b>
                 </>
               : <></>
             }

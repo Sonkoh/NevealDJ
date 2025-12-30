@@ -6,6 +6,7 @@ import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
 import Fader from "../../../shared/components/Fader";
 import { useDmxValue } from "../context/dmxStore";
+import { getDeviceLabelKey } from "../workspace/devices/deviceTypes";
 
 type Props = {
   device: Device | null;
@@ -61,9 +62,16 @@ const normalizeType = (raw: unknown) => {
   return snake || "CUSTOM";
 };
 
-const channelDescriptionKey = (name: unknown) => {
-  if (typeof name !== "string") return null;
-  const trimmed = name.trim();
+const channelNameKey = (id: unknown) => {
+  if (typeof id !== "string") return null;
+  const trimmed = id.trim();
+  if (!/^CH_[A-Z0-9_]+$/.test(trimmed)) return null;
+  return `lighting.channelName.${trimmed.toLowerCase()}`;
+};
+
+const channelDescriptionKey = (id: unknown) => {
+  if (typeof id !== "string") return null;
+  const trimmed = id.trim();
   if (!/^CH_[A-Z0-9_]+$/.test(trimmed)) return null;
   return `lighting.channel.${trimmed.toLowerCase()}`;
 };
@@ -110,6 +118,8 @@ function DMXDeviceInspector({ device }: Props) {
       "CUSTOM",
   );
   const deviceTypeLabelKey = DEVICE_TYPE_LABEL_KEYS[deviceTypeId] ?? DEVICE_TYPE_LABEL_KEYS.CUSTOM;
+  const deviceLabelKey = getDeviceLabelKey(deviceTypeId);
+  const deviceLabel = deviceLabelKey ? t(deviceLabelKey, device.LABEL) : device.LABEL;
   const [channelDigits, setChannelDigits] = useState<string>(() =>
     sanitizeChannelDigits(getAssignedChannel(device)),
   );
@@ -152,7 +162,7 @@ function DMXDeviceInspector({ device }: Props) {
     try {
       const api = (window as any).nevealdj;
       if (!api?.setLightingDeviceChannel) {
-        notifyError("Lighting API unavailable.", "lighting");
+        notifyError(t("lighting.error.apiUnavailable"), "lighting");
         return;
       }
       await api.setLightingDeviceChannel({
@@ -167,7 +177,7 @@ function DMXDeviceInspector({ device }: Props) {
       );
     } catch (err) {
       console.warn("Inspector: failed to persist channel", err);
-      notifyError("No se pudo guardar el canal del dispositivo.", "lighting");
+      notifyError(t("lighting.error.deviceChannelSaveFailed"), "lighting");
       setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
     }
   };
@@ -192,7 +202,7 @@ function DMXDeviceInspector({ device }: Props) {
     try {
       const api = (window as any).nevealdj;
       if (!api?.setLightingDeviceMeta) {
-        notifyError("Lighting API unavailable.", "lighting");
+        notifyError(t("lighting.error.apiUnavailable"), "lighting");
         return false;
       }
       const scene = await api.setLightingDeviceMeta(payload);
@@ -209,7 +219,7 @@ function DMXDeviceInspector({ device }: Props) {
     } catch (err) {
       if (requestRef && requestId !== requestRef.current) return false;
       console.warn("Inspector: failed to persist metadata", err);
-      notifyError(options?.errorMessage ?? "No se pudo guardar los cambios del dispositivo.", "lighting");
+      notifyError(options?.errorMessage ?? t("lighting.error.deviceUpdateFailed"), "lighting");
       return false;
     }
   };
@@ -232,7 +242,7 @@ function DMXDeviceInspector({ device }: Props) {
     if (nextEnabled === prevEnabled) return;
     updateEnabled(nextEnabled);
     const ok = await persistMeta(undefined, nextEnabled, {
-      errorMessage: "No se pudo guardar el estado del dispositivo.",
+      errorMessage: t("lighting.error.deviceEnabledSaveFailed"),
     });
     if (!ok) {
       updateEnabled(prevEnabled);
@@ -249,7 +259,7 @@ function DMXDeviceInspector({ device }: Props) {
             onClick={() => {
               device
                 .delete?.(configScenePath ?? undefined)
-                .catch(() => notifyError("No se pudo eliminar el dispositivo.", "lighting"));
+                .catch(() => notifyError(t("lighting.error.deviceDeleteFailed"), "lighting"));
             }}
           >
             <i className="pi pi-trash text-gray-500 text-[.6em]"></i>
@@ -262,7 +272,7 @@ function DMXDeviceInspector({ device }: Props) {
             type="text"
             inputMode="numeric"
             pattern="[0-9]{0,3}"
-            placeholder="---"
+            placeholder={t("lighting.placeholder.channel")}
             value={displayChannel}
             onChange={(e) => {
               const digits = sanitizeChannelDigits(e.target.value);
@@ -292,7 +302,7 @@ function DMXDeviceInspector({ device }: Props) {
                   void persistMeta(nextName, undefined, {
                     requestId,
                     requestRef: nameRequestRef,
-                    errorMessage: "No se pudo guardar el nombre del dispositivo.",
+                    errorMessage: t("lighting.error.deviceNameSaveFailed"),
                   });
                 }}
                 onKeyUp={(e) => {
@@ -327,7 +337,9 @@ function DMXDeviceInspector({ device }: Props) {
             className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
           >
             <i className="pi pi-angle-left"></i>
-            <span className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer">{(device.LABEL)}</span>
+            <span className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer">
+              {deviceLabel}
+            </span>
             <i className="pi pi-angle-right"></i>
           </label>
         </div>
@@ -342,12 +354,14 @@ function DMXDeviceInspector({ device }: Props) {
               return (
                 <div className="text-gray-400 text-xs space-y-1 flex flex-col">
                   {channels.map((ch, idx) => {
+                    const channelId =
+                      typeof (ch as any).name === "string" ? (ch as any).name : "";
+                    const labelKey = channelNameKey(channelId);
+                    const label = labelKey ? t(labelKey, channelId) : channelId;
                     const rawDescription =
                       typeof (ch as any).description === "string" ? (ch as any).description : "";
-                    const descKey = rawDescription ? null : channelDescriptionKey((ch as any).name);
-                    const descRaw = descKey ? t(descKey) : "";
-                    const desc = rawDescription || (descKey && descRaw !== descKey ? descRaw : "");
-                    const label = typeof (ch as any).name === "string" ? (ch as any).name : "";
+                    const descKey = rawDescription || channelDescriptionKey(channelId);
+                    const desc = descKey ? t(descKey, descKey) : "";
                     const channelKey = typeof (ch as any).key === "number" ? (ch as any).key : idx;
                     const displayNumber = (channelKey + 1).toString().padStart(3, "0").slice(-3);
                     return (

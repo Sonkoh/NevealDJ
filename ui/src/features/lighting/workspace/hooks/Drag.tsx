@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLightingContext } from "../../context/LightingContext";
 import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
+import { useI18n } from "../../../../i18n";
 import { mapClientToContent } from "./Cursor";
 import {
     DEFAULT_TRUSS_WIDTH_PX,
@@ -281,7 +282,7 @@ const applyDevicePositionStyles = (
         el.style.top = `${pos.y}px`;
     }
 };
-const toTrussLayout = (device: any) => {
+const toTrussLayout = (device: any, fallbackLabel: string) => {
     const pos =
         device?.position && typeof device.position === "object"
             ? device.position
@@ -290,7 +291,7 @@ const toTrussLayout = (device: any) => {
     const rotation = Number(device?.rotation);
     return {
         id: String(device?.id ?? ""),
-        label: device?.label ?? device?.name ?? "Truss",
+        label: device?.label ?? device?.name ?? fallbackLabel,
         x: Number.isFinite(pos?.x) ? pos.x : 0,
         y: Number.isFinite(pos?.y) ? pos.y : 0,
         width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX,
@@ -300,6 +301,7 @@ const toTrussLayout = (device: any) => {
 };
 
 function Drag() {
+    const { t } = useI18n();
     const {
         devices,
         setDevices,
@@ -311,6 +313,7 @@ function Drag() {
         selectedScene,
     } = useLightingContext();
     const { stageRef, pan, zoom, setPan } = useWorkspaceViewContext();
+    const trussLabel = t("lighting.deviceLabel.truss");
     const panRef = useRef(pan);
     const zoomRef = useRef(zoom);
     const devicesRef = useRef(devices);
@@ -982,7 +985,7 @@ function Drag() {
                     } else {
                         const trusses = devicesRef.current
                             .filter((device: any) => isTrussDevice(device))
-                            .map((device: any) => toTrussLayout(device))
+                            .map((device: any) => toTrussLayout(device, trussLabel))
                             .filter((truss: any) => truss.id);
                         try {
                             const api = (window as any).nevealdj;
@@ -1054,7 +1057,7 @@ function Drag() {
                 if (path) {
                     const trusses = devicesRef.current
                         .filter((device: any) => isTrussDevice(device))
-                        .map((device: any) => toTrussLayout(device))
+                        .map((device: any) => toTrussLayout(device, trussLabel))
                         .filter((truss: any) => truss.id);
                     try {
                         const api = (window as any).nevealdj;
@@ -1140,7 +1143,7 @@ function Drag() {
                     if (trussIds.size) {
                         const trusses = devicesRef.current
                             .filter((device: any) => isTrussDevice(device))
-                            .map((device: any) => toTrussLayout(device))
+                            .map((device: any) => toTrussLayout(device, trussLabel))
                             .filter((truss: any) => truss.id);
                         try {
                             const api = (window as any).nevealdj;
@@ -1186,7 +1189,15 @@ function Drag() {
             window.removeEventListener("pointerup", finishDrag);
             window.removeEventListener("pointercancel", finishDrag);
         };
-    }, [resetDraggingCursor, scheduleGuides, setAlignmentGuides, setDevices, setPan, stageRef]);
+    }, [
+        resetDraggingCursor,
+        scheduleGuides,
+        setAlignmentGuides,
+        setDevices,
+        setPan,
+        stageRef,
+        trussLabel,
+    ]);
 
     useEffect(() => {
         return () => {

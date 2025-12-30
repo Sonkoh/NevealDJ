@@ -9,6 +9,11 @@ export type DeviceTypeEntry = DeviceType & { id: string; deviceId: string };
 
 const DEFAULT_DEVICE_TYPE_ID =
     String(PALETTE.find((entry) => (entry as any).device !== false)?.ID ?? "").trim() || "CUSTOM";
+export const DEVICE_LABEL_KEYS: Record<string, string> = {
+    TRUSS: "lighting.deviceLabel.truss",
+    PAR_LED: "lighting.deviceLabel.parLed",
+    STROBE: "lighting.deviceLabel.strobe",
+};
 const channelById = new Map<string, Channel>(
     Object.values(Channels).map((channel) => [channel.id, channel]),
 );
@@ -47,6 +52,17 @@ const normalizeChannel = (raw: any): Channel | null => {
             ? raw.description.trim()
             : known?.description ?? "";
     return { id, name, description };
+};
+
+export const getDeviceLabelKey = (deviceOrId: unknown): string | null => {
+    if (!deviceOrId) return null;
+    const raw =
+        typeof deviceOrId === "string"
+            ? deviceOrId
+            : (deviceOrId as any)?.ID ?? (deviceOrId as any)?.deviceId;
+    if (!raw) return null;
+    const normalized = String(raw).trim().toUpperCase();
+    return DEVICE_LABEL_KEYS[normalized] ?? null;
 };
 
 export const normalizeSceneDeviceTypes = (input: any[]): DeviceTypeEntry[] => {

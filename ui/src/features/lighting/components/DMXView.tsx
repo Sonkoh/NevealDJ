@@ -2,6 +2,7 @@ import DMXChannel from "./DMXChannel";
 import Fader from "../../../shared/components/Fader";
 import { useLightingContext } from "../context/LightingContext";
 import { useDmxValue } from "../context/dmxStore";
+import { useI18n } from "../../../i18n";
 
 type Props = {
   range: Array<number>;
@@ -14,12 +15,14 @@ function DmxChannelStrip({
   channel: number;
   onChange: (channel: number, value: number) => void;
 }) {
+  const { t } = useI18n();
   const value = useDmxValue(channel);
   return (
     <main>
       <div className="module p-1 cursor-grab active:cursor-grabbing">
         <p className="text-sm text-center text-gray-400 font-bold text-[.8em]">
-          CH{channel.toString().padStart(3, "0").slice(-3)}
+          {t("lighting.channel.prefix")}
+          {channel.toString().padStart(3, "0").slice(-3)}
         </p>
       </div>
       <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">
