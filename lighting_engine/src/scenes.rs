@@ -25,7 +25,7 @@ struct SceneFile {
     devices: Vec<LightingDevice>,
     #[serde(default)]
     cues: Vec<SceneCue>,
-    #[serde(default)]
+    #[serde(default, rename = "decorations", alias = "trusses")]
     trusses: Vec<crate::TrussLayout>,
 }
 
