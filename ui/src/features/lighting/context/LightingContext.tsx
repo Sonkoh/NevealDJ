@@ -41,6 +41,8 @@ type AlignmentGuidesContextType = {
 type LayoutUnitContextType = {
   sceneLayoutUnit: string | null;
   setSceneLayoutUnit: (value: string | null) => void;
+  sceneLoadedPath: string | null;
+  setSceneLoadedPath: (value: string | null) => void;
 };
 
 type LightingContextType = DevicesScenesContextType &
@@ -91,6 +93,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     diagonals: [],
   });
   const [sceneLayoutUnit, setSceneLayoutUnit] = useState<string | null>(null);
+  const [sceneLoadedPath, setSceneLoadedPath] = useState<string | null>(null);
   const pendingDmxRef = useRef<Map<number, number>>(new Map());
   const dmxFlushRef = useRef<number | null>(null);
 
@@ -378,6 +381,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       setAlignmentGuides,
       sceneLayoutUnit,
       setSceneLayoutUnit,
+      sceneLoadedPath,
+      setSceneLoadedPath,
     }),
     [
       devices,
@@ -392,6 +397,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       refreshDmxUniverse,
       alignmentGuides,
       sceneLayoutUnit,
+      sceneLoadedPath,
     ],
   );
 

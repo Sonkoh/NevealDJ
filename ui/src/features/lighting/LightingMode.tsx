@@ -8,6 +8,7 @@ import { useLightingContext } from './context/LightingContext';
 import DMXView from './components/DMXView';
 import PaletteBar from './workspace/PaletteBar';
 import { WorkspaceViewProvider } from './context/WorkspaceViewContext';
+import Truss from './workspace/devices/Truss';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -117,9 +118,11 @@ function LightingMode() {
         <main>
           <div className="module flex justify-between p-1">
             <p className="text-sm text-gray-400 font-bold">Agregar Dispositivo</p>
+            <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 cursor-pointer'><i className="pi pi-ellipsis-h text-gray-500 text-[.8em]"></i></button>
           </div>
           <div className="module p-1">
-            <PaletteBar />
+            <b className="text-gray-500 text-sm">Otros</b>
+            <PaletteBar palette={[Truss]} />
           </div>
         </main>
         <main className='h-full'>

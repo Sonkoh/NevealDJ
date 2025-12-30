@@ -1,5 +1,4 @@
 import type React from "react";
-import { PALETTE } from "./constants";
 import type Device from "./devices/Device";
 
 export const handlePaletteDragStart = (device: typeof Device) => (event: React.DragEvent<HTMLButtonElement>) => {
@@ -9,11 +8,11 @@ export const handlePaletteDragStart = (device: typeof Device) => (event: React.D
     event.dataTransfer.effectAllowed = "copy";
 };
 
-export default function PaletteBar() {
+export default function PaletteBar({palette}:{palette:(typeof Device)[]}) {
     return (
         <div>
             <div className="flex gap-1 overflow-x-auto scrollbar-hide">
-                {PALETTE.map((device: typeof Device) => (
+                {palette.map((device: typeof Device) => (
                     <button
                         key={device.ID}
                         draggable

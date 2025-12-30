@@ -177,6 +177,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
         setSelectedDeviceIds,
         setActiveDeviceId,
         setSceneLayoutUnit,
+        setSceneLoadedPath,
     } = useLightingContext();
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerHeight, setContainerHeight] = useState<number>(300);
@@ -265,10 +266,12 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
             setDevices([]);
             setError(null);
             setSceneLayoutUnit(null);
+            setSceneLoadedPath(null);
             return;
         }
 
         let mounted = true;
+        setSceneLoadedPath(null);
         (async () => {
             setLoading(true);
             setError(null);
@@ -289,12 +292,14 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
                             : null;
                 setSceneLayoutUnit(layoutUnit);
                 setSceneTitle(title);
+                setSceneLoadedPath(activeScene);
             } catch (err: any) {
                 console.warn("Failed to load devices from scene", err);
                 if (!mounted) return;
                 setError("Failed to load devices.");
                 setDevices([]);
                 setSceneLayoutUnit(null);
+                setSceneLoadedPath(null);
             } finally {
                 if (mounted) setLoading(false);
             }

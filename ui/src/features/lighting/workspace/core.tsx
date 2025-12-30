@@ -27,6 +27,7 @@ function Workspace() {
         configScenePath,
         sceneLayoutUnit,
         setSceneLayoutUnit,
+        sceneLoadedPath,
     } = useLightingContext();
     const { Controls, stageRef, zoom, pan } = useWorkspaceViewContext();
     const migratedSceneRef = useRef<string | null>(null);
@@ -36,6 +37,9 @@ function Workspace() {
             configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
         if (!scenePath) {
             migratedSceneRef.current = null;
+            return;
+        }
+        if (sceneLoadedPath !== scenePath) {
             return;
         }
         const normalizedUnit =
@@ -144,6 +148,7 @@ function Workspace() {
         devices,
         sceneLayoutUnit,
         selectedScene,
+        sceneLoadedPath,
         setDevices,
         setSceneLayoutUnit,
         stageRef,
