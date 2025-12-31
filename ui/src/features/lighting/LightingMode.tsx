@@ -65,6 +65,7 @@ function LightingMode() {
   const [showConfigDevicesWindow, setShowConfigDevicesWindow] = useState<boolean>(false);
   const [activeBottomTab, setActiveBottomTab] = useState<"dmx" | "channels">("dmx");
   const [isCueRecording, setIsCueRecording] = useState<boolean>(false);
+  const [cueRecordMode, setCueRecordMode] = useState<"dmx" | "channels">("dmx");
   const [changedDmxChannels, setChangedDmxChannels] = useState<Set<number>>(new Set());
   const [changedChannelIds, setChangedChannelIds] = useState<Set<string>>(new Set());
   const recordedDmxRef = useRef<Map<number, number>>(new Map());
@@ -218,9 +219,12 @@ function LightingMode() {
     setIsCueRecording((prev) => {
       const next = !prev;
       resetCueRecording();
+      if (next) {
+        setCueRecordMode(activeBottomTab);
+      }
       return next;
     });
-  }, [resetCueRecording]);
+  }, [activeBottomTab, resetCueRecording]);
 
   useEffect(() => {
     stopCueRecording();
@@ -248,9 +252,8 @@ function LightingMode() {
   const selectedChannelSets = useMemo(() => {
     const dmxChannels = new Set<number>();
     const channelIds = new Set<string>();
-    const channelIdToDmx = new Map<string, Set<number>>();
     if (!selectedDeviceIdSet.size) {
-      return { dmxChannels, channelIds, channelIdToDmx };
+      return { dmxChannels, channelIds };
     }
 
     devices.forEach((device: any) => {
@@ -283,21 +286,16 @@ function LightingMode() {
         if (!Number.isFinite(channelNumber)) return;
         dmxChannels.add(channelNumber);
         channelIds.add(name);
-        let set = channelIdToDmx.get(name);
-        if (!set) {
-          set = new Set<number>();
-          channelIdToDmx.set(name, set);
-        }
-        set.add(channelNumber);
       });
     });
 
-    return { dmxChannels, channelIds, channelIdToDmx };
+    return { dmxChannels, channelIds };
   }, [devices, deviceTypes, selectedDeviceIdSet]);
 
   const recordDmxChange = useCallback(
     (channel: number, raw: number) => {
       if (!isCueRecording) return;
+      if (cueRecordMode !== "dmx") return;
       if (!selectedDeviceIdSet.size) return;
       if (!selectedChannelSets.dmxChannels.has(channel)) return;
       const value = clampByte(raw);
@@ -309,22 +307,25 @@ function LightingMode() {
         return next;
       });
     },
-    [clampByte, isCueRecording, selectedChannelSets.dmxChannels, selectedDeviceIdSet],
+    [
+      clampByte,
+      cueRecordMode,
+      isCueRecording,
+      selectedChannelSets.dmxChannels,
+      selectedDeviceIdSet,
+    ],
   );
 
   const recordChannelIdChange = useCallback(
     (channelId: string, raw: number) => {
       if (!isCueRecording) return;
+      if (cueRecordMode !== "channels") return;
       if (!selectedDeviceIdSet.size) return;
       const id = channelId.trim();
       if (!id) return;
       if (!selectedChannelSets.channelIds.has(id)) return;
       const value = clampByte(raw);
-      const targets = selectedChannelSets.channelIdToDmx.get(id);
-      if (!targets?.size) return;
-      targets.forEach((channel) => {
-        recordedDmxRef.current.set(channel, value);
-      });
+      recordedChannelRef.current.set(id, value);
       setChangedChannelIds((prev) => {
         if (prev.has(id)) return prev;
         const next = new Set(prev);
@@ -334,9 +335,9 @@ function LightingMode() {
     },
     [
       clampByte,
+      cueRecordMode,
       isCueRecording,
       selectedChannelSets.channelIds,
-      selectedChannelSets.channelIdToDmx,
       selectedDeviceIdSet,
     ],
   );
@@ -479,14 +480,20 @@ function LightingMode() {
       const isSet = cueIsSet(existing);
       if (isCueRecording) {
         if (isSet) return;
-        const dmx = Array.from(recordedDmxRef.current.entries()).map(([channel, value]) => ({
-          channel,
-          value,
-        }));
-        const channels = Array.from(recordedChannelRef.current.entries()).map(([cid, value]) => ({
-          id: cid,
-          value,
-        }));
+        const dmx =
+          cueRecordMode === "dmx"
+            ? Array.from(recordedDmxRef.current.entries()).map(([channel, value]) => ({
+              channel,
+              value,
+            }))
+            : [];
+        const channels =
+          cueRecordMode === "channels"
+            ? Array.from(recordedChannelRef.current.entries()).map(([cid, value]) => ({
+              id: cid,
+              value,
+            }))
+            : [];
         if (!dmx.length && !channels.length) return;
         const nextCue = {
           id,
@@ -505,7 +512,17 @@ function LightingMode() {
       if (!existing || !isSet) return;
       applyCue(existing);
     },
-    [applyCue, cueById, cueIsSet, cues, isCueRecording, persistCues, setCues, stopCueRecording],
+    [
+      applyCue,
+      cueById,
+      cueIsSet,
+      cueRecordMode,
+      cues,
+      isCueRecording,
+      persistCues,
+      setCues,
+      stopCueRecording,
+    ],
   );
 
   return (
