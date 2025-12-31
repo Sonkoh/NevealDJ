@@ -47,6 +47,7 @@ function LightingMode() {
     setSelectedScene,
     devices,
     deviceTypes,
+    selectedDeviceIds,
     cues,
     setCues,
     cueSmoothMs,
@@ -239,9 +240,66 @@ function LightingMode() {
     return Math.min(255, Math.max(0, n));
   }, []);
 
+  const selectedDeviceIdSet = useMemo(
+    () => new Set(selectedDeviceIds.map((id) => String(id))),
+    [selectedDeviceIds],
+  );
+
+  const selectedChannelSets = useMemo(() => {
+    const dmxChannels = new Set<number>();
+    const channelIds = new Set<string>();
+    const channelIdToDmx = new Map<string, Set<number>>();
+    if (!selectedDeviceIdSet.size) {
+      return { dmxChannels, channelIds, channelIdToDmx };
+    }
+
+    devices.forEach((device: any) => {
+      const id = String(device?.id ?? "");
+      if (!id || !selectedDeviceIdSet.has(id)) return;
+      if (device?.device === false) return;
+      const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+      if (type === "TRUSS") return;
+      const typeEntryId = device?.device_type_id ?? device?.deviceTypeId ?? null;
+      const typeEntry = typeEntryId
+        ? deviceTypes.find((entry) => entry.id === typeEntryId)
+        : undefined;
+      const channels =
+        typeEntry?.config?.length
+          ? typeEntry.config.map((channel, idx) => ({
+            key: idx,
+            name: channel.id,
+          }))
+          : Array.isArray(device?.channels)
+            ? device.channels
+            : [];
+      const baseRaw = device?.assigned_channel ?? device?.assignedChannel ?? 0;
+      const base = Number(baseRaw);
+      if (!Number.isFinite(base)) return;
+      channels.forEach((ch: any, idx: number) => {
+        const name = typeof ch?.name === "string" ? ch.name : "";
+        if (!name || name === "CH_NONE") return;
+        const key = typeof ch?.key === "number" ? ch.key : idx;
+        const channelNumber = base + key;
+        if (!Number.isFinite(channelNumber)) return;
+        dmxChannels.add(channelNumber);
+        channelIds.add(name);
+        let set = channelIdToDmx.get(name);
+        if (!set) {
+          set = new Set<number>();
+          channelIdToDmx.set(name, set);
+        }
+        set.add(channelNumber);
+      });
+    });
+
+    return { dmxChannels, channelIds, channelIdToDmx };
+  }, [devices, deviceTypes, selectedDeviceIdSet]);
+
   const recordDmxChange = useCallback(
     (channel: number, raw: number) => {
       if (!isCueRecording) return;
+      if (!selectedDeviceIdSet.size) return;
+      if (!selectedChannelSets.dmxChannels.has(channel)) return;
       const value = clampByte(raw);
       recordedDmxRef.current.set(channel, value);
       setChangedDmxChannels((prev) => {
@@ -251,16 +309,22 @@ function LightingMode() {
         return next;
       });
     },
-    [clampByte, isCueRecording],
+    [clampByte, isCueRecording, selectedChannelSets.dmxChannels, selectedDeviceIdSet],
   );
 
   const recordChannelIdChange = useCallback(
     (channelId: string, raw: number) => {
       if (!isCueRecording) return;
+      if (!selectedDeviceIdSet.size) return;
       const id = channelId.trim();
       if (!id) return;
+      if (!selectedChannelSets.channelIds.has(id)) return;
       const value = clampByte(raw);
-      recordedChannelRef.current.set(id, value);
+      const targets = selectedChannelSets.channelIdToDmx.get(id);
+      if (!targets?.size) return;
+      targets.forEach((channel) => {
+        recordedDmxRef.current.set(channel, value);
+      });
       setChangedChannelIds((prev) => {
         if (prev.has(id)) return prev;
         const next = new Set(prev);
@@ -268,7 +332,13 @@ function LightingMode() {
         return next;
       });
     },
-    [clampByte, isCueRecording],
+    [
+      clampByte,
+      isCueRecording,
+      selectedChannelSets.channelIds,
+      selectedChannelSets.channelIdToDmx,
+      selectedDeviceIdSet,
+    ],
   );
 
   const resolveChannelTargets = useCallback(
@@ -733,7 +803,7 @@ function LightingMode() {
               <p className="text-sm text-gray-400 font-bold">Smooth</p>
             </div>
             <div className="module-1 h-full py-2 flex flex-col">
-              <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
+              <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 m-2 mt-0">
                 <input
                   type="text"
                   value={smoothDisplay}
