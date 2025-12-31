@@ -89,6 +89,7 @@ export interface Scene {
   name: string
   createdAt: string
   layoutUnit?: string
+  cueSmoothMs?: number
   deviceTypes: Array<SceneDeviceType>
   devices: Array<LightingDevice>
   cues: Array<SceneCue>
@@ -99,6 +100,18 @@ export interface Scene {
 export interface SceneCue {
   id: string
   name: string
+  channels: Array<SceneCueChannel>
+  dmx: Array<SceneCueDmx>
+}
+
+export interface SceneCueChannel {
+  id: string
+  value: number
+}
+
+export interface SceneCueDmx {
+  channel: number
+  value: number
 }
 
 export interface SceneDeviceType {
@@ -127,6 +140,8 @@ export declare function setDeviceChannel(path: string | undefined | null, device
 export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, deviceTypeId?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null, beamHeight?: number | undefined | null): Scene
 
 export declare function setDmxValue(channel: number, value: number): void
+
+export declare function setSceneCues(path: string | undefined | null, cues: Array<SceneCue>, cueSmoothMs?: number | undefined | null): Scene
 
 export declare function setSceneDeviceTypes(path: string | undefined | null, deviceTypes: Array<SceneDeviceType>): Scene
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Workspace from './workspace/core';
 import DMXDevicesList from './components/DMXDevicesList';
 import DMXDeviceInspector from './components/DMXDeviceInspector';
@@ -7,10 +7,14 @@ import useLightingSceneModal from './hooks/useLightingSceneModal';
 import { useLightingContext } from './context/LightingContext';
 import { notifyError } from '../../shared/utils/notifications';
 import DMXView from './components/DMXView';
+import DMXChannelsView from './components/DMXChannelsView';
 import PaletteBar from './workspace/PaletteBar';
 import { WorkspaceViewProvider } from './context/WorkspaceViewContext';
 import Truss from './workspace/devices/Truss';
 import ConfigDevicesWindow from './components/ConfigDevicesWindow';
+import Fader from '../../shared/components/Fader';
+import { getDmxValue } from './context/dmxStore';
+import DMXChannel from './components/DMXChannel';
 
 class SceneErrorBoundary extends React.Component<
   { onError: (error: Error) => void; children: React.ReactNode },
@@ -43,7 +47,12 @@ function LightingMode() {
     setSelectedScene,
     devices,
     deviceTypes,
+    cues,
+    setCues,
+    cueSmoothMs,
+    setCueSmoothMs,
     setSelectedDeviceIds,
+    setDmxValue,
     activeDeviceId,
     setActiveDeviceId,
     configScenePath,
@@ -53,6 +62,13 @@ function LightingMode() {
   } = useLightingContext();
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
   const [showConfigDevicesWindow, setShowConfigDevicesWindow] = useState<boolean>(false);
+  const [activeBottomTab, setActiveBottomTab] = useState<"dmx" | "channels">("dmx");
+  const [isCueRecording, setIsCueRecording] = useState<boolean>(false);
+  const [changedDmxChannels, setChangedDmxChannels] = useState<Set<number>>(new Set());
+  const [changedChannelIds, setChangedChannelIds] = useState<Set<string>>(new Set());
+  const recordedDmxRef = useRef<Map<number, number>>(new Map());
+  const recordedChannelRef = useRef<Map<string, number>>(new Map());
+  const cueTransitionRef = useRef<number | null>(null);
   const layoutRef = useRef<HTMLElement>(null);
   const {
     sceneName,
@@ -154,10 +170,276 @@ function LightingMode() {
       ? devices.find((device) => String(device.id) === activeDeviceId) ?? null
       : null;
   const canConfigureDevices = Boolean(configScenePath) && !configError;
+  const cueScenePath =
+    configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+  const cueSlots = useMemo(
+    () =>
+      Array.from({ length: 18 }, (_, idx) => {
+        const id = `C${idx + 1}`;
+        return { id, name: id };
+      }),
+    [],
+  );
+  const cueById = useMemo(() => {
+    const map = new Map<string, typeof cues[number]>();
+    cues.forEach((cue) => {
+      if (cue?.id) {
+        map.set(String(cue.id), cue);
+      }
+    });
+    return map;
+  }, [cues]);
+
+  const smoothDisplay = useMemo(() => {
+    const raw = Number(cueSmoothMs);
+    const seconds = Number.isFinite(raw) ? raw / 1000 : 0;
+    return seconds.toFixed(3);
+  }, [cueSmoothMs]);
+  const cueIsSet = useCallback((cue?: (typeof cues)[number] | null) => {
+    const hasChannels = Boolean(cue?.channels?.length);
+    const hasDmx = Boolean(cue?.dmx?.length);
+    return hasChannels || hasDmx;
+  }, []);
+
+  const resetCueRecording = useCallback(() => {
+    recordedDmxRef.current.clear();
+    recordedChannelRef.current.clear();
+    setChangedDmxChannels(new Set());
+    setChangedChannelIds(new Set());
+  }, []);
+
+  const stopCueRecording = useCallback(() => {
+    setIsCueRecording(false);
+    resetCueRecording();
+  }, [resetCueRecording]);
+
+  const toggleCueRecording = useCallback(() => {
+    setIsCueRecording((prev) => {
+      const next = !prev;
+      resetCueRecording();
+      return next;
+    });
+  }, [resetCueRecording]);
+
+  useEffect(() => {
+    stopCueRecording();
+  }, [cueScenePath, stopCueRecording]);
+
+  useEffect(() => {
+    return () => {
+      if (cueTransitionRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+        cancelAnimationFrame(cueTransitionRef.current);
+      }
+    };
+  }, []);
+
+  const clampByte = useCallback((value: number) => {
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n)) return 0;
+    return Math.min(255, Math.max(0, n));
+  }, []);
+
+  const recordDmxChange = useCallback(
+    (channel: number, raw: number) => {
+      if (!isCueRecording) return;
+      const value = clampByte(raw);
+      recordedDmxRef.current.set(channel, value);
+      setChangedDmxChannels((prev) => {
+        if (prev.has(channel)) return prev;
+        const next = new Set(prev);
+        next.add(channel);
+        return next;
+      });
+    },
+    [clampByte, isCueRecording],
+  );
+
+  const recordChannelIdChange = useCallback(
+    (channelId: string, raw: number) => {
+      if (!isCueRecording) return;
+      const id = channelId.trim();
+      if (!id) return;
+      const value = clampByte(raw);
+      recordedChannelRef.current.set(id, value);
+      setChangedChannelIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    },
+    [clampByte, isCueRecording],
+  );
+
+  const resolveChannelTargets = useCallback(
+    (channelId: string) => {
+      const targets = new Set<number>();
+      const id = channelId.trim();
+      if (!id) return targets;
+      devices.forEach((device: any) => {
+        if (!device) return;
+        if (device.device === false) return;
+        const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+        if (type === "TRUSS") return;
+        const typeEntryId = device?.device_type_id ?? device?.deviceTypeId ?? null;
+        const typeEntry = typeEntryId
+          ? deviceTypes.find((entry) => entry.id === typeEntryId)
+          : undefined;
+        const channels =
+          typeEntry?.config?.length
+            ? typeEntry.config.map((channel, idx) => ({
+              key: idx,
+              name: channel.id,
+            }))
+            : Array.isArray(device?.channels)
+              ? device.channels
+              : [];
+        const baseRaw = device?.assigned_channel ?? device?.assignedChannel ?? 0;
+        const base = Number(baseRaw);
+        if (!Number.isFinite(base)) return;
+        channels.forEach((ch: any, idx: number) => {
+          const name = typeof ch?.name === "string" ? ch.name : "";
+          if (!name || name !== id) return;
+          const key = typeof ch?.key === "number" ? ch.key : idx;
+          const channelNumber = base + key;
+          if (Number.isFinite(channelNumber)) {
+            targets.add(channelNumber);
+          }
+        });
+      });
+      return targets;
+    },
+    [devices, deviceTypes],
+  );
+
+  const applyCueTargets = useCallback(
+    (targets: Map<number, number>) => {
+      if (!targets.size) return;
+      const duration = Math.max(0, Math.round(Number(cueSmoothMs) || 0));
+      if (cueTransitionRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+        cancelAnimationFrame(cueTransitionRef.current);
+        cueTransitionRef.current = null;
+      }
+      if (duration <= 0 || typeof requestAnimationFrame === "undefined") {
+        targets.forEach((value, channel) => {
+          setDmxValue(channel, value);
+        });
+        return;
+      }
+      const startValues = new Map<number, number>();
+      targets.forEach((_value, channel) => {
+        startValues.set(channel, getDmxValue(channel));
+      });
+      const start = performance.now();
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - start) / duration);
+        targets.forEach((target, channel) => {
+          const from = startValues.get(channel) ?? 0;
+          const next = Math.round(from + (target - from) * t);
+          setDmxValue(channel, next);
+        });
+        if (t < 1) {
+          cueTransitionRef.current = requestAnimationFrame(tick);
+        } else {
+          cueTransitionRef.current = null;
+        }
+      };
+      cueTransitionRef.current = requestAnimationFrame(tick);
+    },
+    [cueSmoothMs, setDmxValue],
+  );
+
+  const applyCue = useCallback(
+    (cue: (typeof cues)[number]) => {
+      const targets = new Map<number, number>();
+      (cue.channels ?? []).forEach((entry) => {
+        const id = typeof entry?.id === "string" ? entry.id.trim() : "";
+        if (!id) return;
+        const value = clampByte(entry?.value ?? 0);
+        const mapped = resolveChannelTargets(id);
+        mapped.forEach((channel) => {
+          targets.set(channel, value);
+        });
+      });
+      (cue.dmx ?? []).forEach((entry) => {
+        const channel = Math.floor(Number(entry?.channel));
+        if (!Number.isFinite(channel) || channel < 0) return;
+        targets.set(channel, clampByte(entry?.value ?? 0));
+      });
+      applyCueTargets(targets);
+    },
+    [applyCueTargets, clampByte, resolveChannelTargets],
+  );
+
+  const persistCues = useCallback(
+    async (nextCues: typeof cues, nextSmoothMs?: number) => {
+      const path = cueScenePath;
+      if (!path) return;
+      const api = (window as any).nevealdj;
+      if (!api?.setLightingCues) {
+        console.warn("[LightingMode] setLightingCues not available");
+        return;
+      }
+      try {
+        await api.setLightingCues({
+          path,
+          cues: nextCues,
+          cueSmoothMs: nextSmoothMs ?? cueSmoothMs,
+        });
+      } catch (err) {
+        console.warn("[LightingMode] failed to persist cues", err);
+      }
+    },
+    [cueScenePath, cueSmoothMs],
+  );
+
+  const handleSmoothChange = useCallback(
+    (next: number) => {
+      const nextValue = Math.max(0, Math.round(Number(next) || 0));
+      setCueSmoothMs(nextValue);
+      void persistCues(cues, nextValue);
+    },
+    [cues, persistCues, setCueSmoothMs],
+  );
+
+  const handleCueClick = useCallback(
+    (cueId: string) => {
+      const id = String(cueId);
+      const existing = cueById.get(id) ?? null;
+      const isSet = cueIsSet(existing);
+      if (isCueRecording) {
+        if (isSet) return;
+        const dmx = Array.from(recordedDmxRef.current.entries()).map(([channel, value]) => ({
+          channel,
+          value,
+        }));
+        const channels = Array.from(recordedChannelRef.current.entries()).map(([cid, value]) => ({
+          id: cid,
+          value,
+        }));
+        if (!dmx.length && !channels.length) return;
+        const nextCue = {
+          id,
+          name: existing?.name ?? id,
+          dmx,
+          channels,
+        };
+        const nextCues = cues.some((cue) => String(cue.id) === id)
+          ? cues.map((cue) => (String(cue.id) === id ? nextCue : cue))
+          : [...cues, nextCue];
+        setCues(nextCues);
+        void persistCues(nextCues);
+        stopCueRecording();
+        return;
+      }
+      if (!existing || !isSet) return;
+      applyCue(existing);
+    },
+    [applyCue, cueById, cueIsSet, cues, isCueRecording, persistCues, setCues, stopCueRecording],
+  );
 
   return (
-    // <main className="grid grid-cols-[300px_1fr_300px] h-full">
-    <main ref={layoutRef} className="grid grid-cols-[300px_1fr] h-full relative">
+    <main ref={layoutRef} className="grid grid-cols-[300px_1fr_300px] h-full relative">
       <main className='grid grid-rows-[auto_1fr]'>
         <main>
           <div className="module flex justify-between p-1">
@@ -177,7 +459,7 @@ function LightingMode() {
                 <b className="text-gray-500 text-sm">{t("lighting.palette.yours")}</b>
                 <PaletteBar palette={deviceTypes} />
                 <b className="text-gray-500 text-sm">{t("lighting.palette.others")}</b>
-                </>
+              </>
               : <></>
             }
 
@@ -342,8 +624,57 @@ function LightingMode() {
           </main>
         </main>
         <main className='overflow-hidden'>
-          <DMXView range={[...Array(32).keys()]} />
-          {/* <DMXView range={[...Array(512).keys()]} /> */}
+          <main className="flex flex-row module-1 justify-between">
+            <main className="flex flex-row module-1">
+              <button
+                type="button"
+                onClick={() => setActiveBottomTab("dmx")}
+                className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "dmx"
+                  ? "border-emerald-400 text-emerald-200"
+                  : "border-transparent text-gray-500 hover:text-gray-300"}`}
+              >
+                {t("lighting.tab.dmx")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveBottomTab("channels")}
+                className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "channels"
+                  ? "border-emerald-400 text-emerald-200"
+                  : "border-transparent text-gray-500 hover:text-gray-300"}`}
+              >
+                {t("lighting.tab.channels")}
+              </button>
+            </main>
+            <main className="flex flex-row module-1">
+              <button
+                type="button"
+                onClick={toggleCueRecording}
+                className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${isCueRecording
+                  ? "border-red-400 text-red-200"
+                  : "border-transparent text-gray-500 hover:text-gray-300"}`}
+                title={isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
+              >
+                <i className={`pi ${isCueRecording ? "pi-stop" : "pi-circle-fill"} text-red-400`}></i>
+                <span className="ml-2">
+                  {isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
+                </span>
+              </button>
+            </main>
+          </main>
+          {activeBottomTab === "dmx" ? (
+            <DMXView
+              range={[...Array(32).keys()]}
+              recording={isCueRecording}
+              highlightedChannels={changedDmxChannels}
+              onChannelChange={recordDmxChange}
+            />
+          ) : (
+            <DMXChannelsView
+              recording={isCueRecording}
+              highlightedChannelIds={changedChannelIds}
+              onChannelChange={recordChannelIdChange}
+            />
+          )}
         </main>
       </main>
       {showConfigDevicesWindow && (
@@ -352,9 +683,136 @@ function LightingMode() {
           onClose={() => setShowConfigDevicesWindow(false)}
         />
       )}
-      {/* <main>
-        ...
-      </main> */}
+      <main>
+        <main className="flex-row w-full">
+          <main className='w-full'>
+            <div className="module flex justify-between p-1">
+              <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
+            </div>
+            <div className="module-1">
+              <main className="grid grid-cols-3">
+                {cueSlots.map((slot) => {
+                  const cue = cueById.get(slot.id) ?? null;
+                  const isSet = cueIsSet(cue);
+                  const highlight = isCueRecording && !isSet;
+                  const label = cue?.name ?? slot.name;
+                  const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
+                    ? "bg-emerald-500/10"
+                    : highlight
+                      ? "bg-amber-500/10"
+                      : ""}`;
+                  const lineClass = isSet
+                    ? "bg-emerald-300/80"
+                    : highlight
+                      ? "bg-amber-300/80"
+                      : "bg-white/40";
+                  const iconClass = isSet
+                    ? "text-emerald-300"
+                    : highlight
+                      ? "text-amber-300"
+                      : "text-gray-400";
+                  return (
+                    <div
+                      className={cellClass}
+                      key={slot.id}
+                      onClick={() => handleCueClick(slot.id)}
+                    >
+                      <div className={`h-px w-full ${lineClass}`}></div>
+                      <div className="flex justify-between py-1 text-[.8em] items-center">
+                        <i className={`pi pi-play text-[.8em] ${iconClass}`}></i>
+                        <div>{label}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </main>
+            </div>
+          </main>
+          <main>
+            <div className="module flex justify-between p-1">
+              <p className="text-sm text-gray-400 font-bold">Smooth</p>
+            </div>
+            <div className="module-1 h-full py-2 flex flex-col">
+              <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
+                <input
+                  type="text"
+                  value={smoothDisplay}
+                  readOnly
+                  tabIndex={-1}
+                  className="border-0 bg-transparent w-[5.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
+                />
+              </span>
+              <Fader
+                value={cueSmoothMs}
+                min={0}
+                max={1000}
+                style={{height: "100%", maxHeight: "100%", margin: "0"}}
+                ticks={10}
+                onChange={handleSmoothChange}
+                progressive={true}
+                className='m-auto flex w-full'
+              />
+            </div>
+          </main>
+        </main>
+        {/* <main className='w-full'>
+          <div className="module flex justify-between p-1">
+            <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
+          </div>
+          <div className="module-1">
+            <main className="grid grid-cols-[1fr_auto] gap-2">
+              <div className="grid grid-cols-3">
+                {cueSlots.map((slot) => {
+                  const cue = cueById.get(slot.id) ?? null;
+                  const isSet = cueIsSet(cue);
+                  const highlight = isCueRecording && !isSet;
+                  const label = cue?.name ?? slot.name;
+                  const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
+                    ? "bg-emerald-500/10"
+                    : highlight
+                      ? "bg-amber-500/10"
+                      : ""}`;
+                  const lineClass = isSet
+                    ? "bg-emerald-300/80"
+                    : highlight
+                      ? "bg-amber-300/80"
+                      : "bg-white/40";
+                  const iconClass = isSet
+                    ? "text-emerald-300"
+                    : highlight
+                      ? "text-amber-300"
+                      : "text-gray-400";
+                  return (
+                    <div
+                      className={cellClass}
+                      key={slot.id}
+                      onClick={() => handleCueClick(slot.id)}
+                    >
+                      <div className={`h-px w-full ${lineClass}`}></div>
+                      <div className="flex justify-between py-1 text-[.8em] items-center">
+                        <i className={`pi pi-play text-[.8em] ${iconClass}`}></i>
+                        <div>{label}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </main>
+          </div>
+        </main>
+        <main>
+          <span className="text-[.7em] text-gray-500 module">{t("lighting.cues.smooth")}</span>
+          <Fader
+            value={cueSmoothMs}
+            min={0}
+            max={2000}
+            height={150}
+            ticks={5}
+            onChange={handleSmoothChange}
+            progressive={true}
+          />
+        </main> */}
+      </main>
     </main>
   );
 }

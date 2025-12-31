@@ -19,6 +19,8 @@ struct SceneFile {
     created_at: String,
     #[serde(default, alias = "layoutUnit")]
     layout_unit: Option<String>,
+    #[serde(default, rename = "cue_smooth_ms", alias = "cueSmoothMs", alias = "cueSmooth")]
+    cue_smooth_ms: Option<u32>,
     #[serde(default = "default_device_index", alias = "nextDeviceIndex")]
     next_device_index: u32,
     #[serde(default, rename = "device_types", alias = "deviceTypes")]
@@ -133,6 +135,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
         name: name.clone(),
         created_at: timestamp.clone(),
         layout_unit: Some("px".to_string()),
+        cue_smooth_ms: Some(0),
         next_device_index: default_device_index(),
         device_types: Vec::new(),
         devices: Vec::new(),
@@ -415,6 +418,21 @@ pub fn set_scene_layout_unit(path: Option<String>, unit: String) -> anyhow::Resu
     })
 }
 
+pub fn set_scene_cues(
+    path: Option<String>,
+    cues: Vec<SceneCue>,
+    cue_smooth_ms: Option<u32>,
+) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    update_scene_with(&resolved, |parsed| {
+        parsed.cues = cues;
+        if let Some(ms) = cue_smooth_ms {
+            parsed.cue_smooth_ms = Some(ms);
+        }
+        Ok(())
+    })
+}
+
 pub fn undo_scene(path: Option<String>) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     let mut cache = SCENE_CACHE.lock().unwrap();
@@ -481,6 +499,7 @@ fn build_scene(path: &Path, parsed: &SceneFile) -> Scene {
         name: parsed.name.clone(),
         created_at,
         layout_unit: parsed.layout_unit.clone(),
+        cue_smooth_ms: parsed.cue_smooth_ms,
         device_types: parsed.device_types.clone(),
         devices,
         cues: parsed.cues.clone(),

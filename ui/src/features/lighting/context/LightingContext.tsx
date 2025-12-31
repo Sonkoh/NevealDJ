@@ -20,6 +20,30 @@ type DevicesScenesContextType = {
   setScenesDir: (d: string | null) => void;
 };
 
+export type SceneCueChannel = {
+  id: string;
+  value: number;
+};
+
+export type SceneCueDmx = {
+  channel: number;
+  value: number;
+};
+
+export type SceneCueEntry = {
+  id: string;
+  name: string;
+  channels?: SceneCueChannel[];
+  dmx?: SceneCueDmx[];
+};
+
+type CueContextType = {
+  cues: SceneCueEntry[];
+  setCues: (next: SceneCueEntry[] | ((prev: SceneCueEntry[]) => SceneCueEntry[])) => void;
+  cueSmoothMs: number;
+  setCueSmoothMs: (value: number) => void;
+};
+
 type SelectedSceneContextType = {
   selectedScene: string;
   setSelectedScene: (value: string) => void;
@@ -57,7 +81,8 @@ type LightingContextType = DevicesScenesContextType &
     setConfigError: (value: boolean) => void;
   } & DmxContextType &
   AlignmentGuidesContextType &
-  LayoutUnitContextType;
+  LayoutUnitContextType &
+  CueContextType;
 
 const STORAGE_KEY = 'nevealdj:selectedScene';
 
@@ -89,6 +114,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const [scenes, setScenes] = useState<Array<{ path: string; name: string; fileName: string }>>([]);
   const [scenesDir, setScenesDir] = useState<string | null>(null);
+  const [cues, setCues] = useState<SceneCueEntry[]>([]);
+  const [cueSmoothMs, setCueSmoothMs] = useState<number>(0);
   const [configScenePath, setConfigScenePath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<boolean>(false);
   const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuides>({
@@ -421,6 +448,10 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       setScenes,
       scenesDir,
       setScenesDir,
+      cues,
+      setCues,
+      cueSmoothMs,
+      setCueSmoothMs,
       configScenePath,
       setConfigScenePath,
       configError,
@@ -443,6 +474,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       activeDeviceId,
       scenes,
       scenesDir,
+      cues,
+      cueSmoothMs,
       configScenePath,
       configError,
       selectedScene,

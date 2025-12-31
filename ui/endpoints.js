@@ -40,6 +40,7 @@ const {
     setSceneDeviceTypes,
     setSceneTrusses,
     setSceneLayoutUnit,
+    setSceneCues,
     undoScene,
     flushSceneWrites,
     getDmxValue,
@@ -608,6 +609,24 @@ module.exports = () => {
             return setSceneLayoutUnit(path, unit);
         } catch (err) {
             console.warn("[lighting:set-layout-unit] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-cues", async (_event, payload) => {
+        const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
+        const cues = Array.isArray(payload?.cues) ? payload.cues : [];
+        const smoothRaw = payload?.cueSmoothMs ?? payload?.cue_smooth_ms ?? payload?.cueSmooth;
+        const smoothNumber =
+            smoothRaw === undefined || smoothRaw === null ? undefined : Number(smoothRaw);
+        const cueSmoothMs =
+            smoothNumber !== undefined && Number.isFinite(smoothNumber)
+                ? Math.max(0, Math.round(smoothNumber))
+                : undefined;
+        try {
+            return setSceneCues(path, cues, cueSmoothMs);
+        } catch (err) {
+            console.warn("[lighting:set-cues] failed", err);
             throw err;
         }
     });

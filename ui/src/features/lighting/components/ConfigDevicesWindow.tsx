@@ -490,7 +490,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                     {selectedType ? (
                         <>
                             <div className="module-1 w-full p-2 text-xs text-gray-500">
-                                <div className="flex gap-2">
+                                <div className="flex gap-2 items-center">
                                     <strong className="text-[.9em] text-gray-400 text-end">{t("lighting.field.name")}</strong>
                                     <input
                                         className="border-0 bg-gray-700 rounded-sm px-1 text-gray-400 outline-0 w-full"

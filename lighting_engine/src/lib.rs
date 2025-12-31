@@ -165,6 +165,15 @@ pub fn set_scene_layout_unit(path: Option<String>, unit: String) -> Result<Scene
 }
 
 #[napi]
+pub fn set_scene_cues(
+    path: Option<String>,
+    cues: Vec<SceneCue>,
+    cue_smooth_ms: Option<u32>,
+) -> Result<Scene> {
+    scenes::set_scene_cues(path, cues, cue_smooth_ms).map_err(to_napi)
+}
+
+#[napi]
 pub fn undo_scene(path: Option<String>) -> Result<Scene> {
     scenes::undo_scene(path).map_err(to_napi)
 }

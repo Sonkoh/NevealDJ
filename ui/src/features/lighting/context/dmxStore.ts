@@ -76,6 +76,16 @@ const subscribeDmxChannel = (channel: number, listener: Listener) => {
   };
 };
 
+export const subscribeDmxChannels = (channels: number[], listener: Listener) => {
+  if (!Array.isArray(channels) || channels.length === 0) {
+    return () => {};
+  }
+  const unsubs = channels.map((channel) => subscribeDmxChannel(channel, listener));
+  return () => {
+    unsubs.forEach((unsub) => unsub());
+  };
+};
+
 export const useDmxValue = (channel: number) => {
   const getSnapshot = () => getDmxValue(channel);
   const subscribe = (listener: Listener) => subscribeDmxChannel(channel, listener);

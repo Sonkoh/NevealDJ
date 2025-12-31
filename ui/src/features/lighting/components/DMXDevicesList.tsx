@@ -1,6 +1,6 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { useLightingContext } from "../context/LightingContext";
+import { useLightingContext, type SceneCueEntry } from "../context/LightingContext";
 import type { RefObject } from "react";
 import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
@@ -113,6 +113,33 @@ const normalizeTrusses = (input: any[], fallbackLabel: string): any[] => {
     });
 };
 
+const normalizeCues = (input: any[]): SceneCueEntry[] => {
+    if (!Array.isArray(input)) return [];
+    return input
+        .map((raw, idx) => {
+            const id = typeof raw?.id === "string" && raw.id.trim() ? raw.id.trim() : `C${idx + 1}`;
+            const name = typeof raw?.name === "string" && raw.name.trim() ? raw.name.trim() : id;
+            const channels = Array.isArray(raw?.channels)
+                ? raw.channels
+                    .map((entry: any) => ({
+                        id: typeof entry?.id === "string" ? entry.id.trim() : "",
+                        value: Number(entry?.value ?? entry?.val ?? entry?.v),
+                    }))
+                    .filter((entry: any) => entry.id && Number.isFinite(entry.value))
+                : [];
+            const dmx = Array.isArray(raw?.dmx)
+                ? raw.dmx
+                    .map((entry: any) => ({
+                        channel: Number(entry?.channel ?? entry?.ch),
+                        value: Number(entry?.value ?? entry?.val ?? entry?.v),
+                    }))
+                    .filter((entry: any) => Number.isFinite(entry.channel) && Number.isFinite(entry.value))
+                : [];
+            return { id, name, channels, dmx };
+        })
+        .filter((cue) => cue.id);
+};
+
 const isTreeDevice = (device: any) => {
     if (!device) return false;
     if (device.device === false) return false;
@@ -209,6 +236,8 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
         setActiveDeviceId,
         setSceneLayoutUnit,
         setSceneLoadedPath,
+        setCues,
+        setCueSmoothMs,
     } = useLightingContext();
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerHeight, setContainerHeight] = useState<number>(300);
@@ -297,6 +326,8 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
         if (!activeScene) {
             setDevices([]);
             setDeviceTypes([]);
+            setCues([]);
+            setCueSmoothMs(0);
             setError(null);
             setSceneLayoutUnit(null);
             setSceneLoadedPath(null);
@@ -329,11 +360,17 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                     Array.isArray(scene?.trusses) ? scene.trusses : [],
                     t("lighting.deviceLabel.truss"),
                 );
+                const cues = normalizeCues(Array.isArray(scene?.cues) ? scene.cues : []);
+                const smoothRaw =
+                    scene?.cue_smooth_ms ?? scene?.cueSmoothMs ?? scene?.cueSmooth;
+                const smoothMs = Number(smoothRaw);
                 const title = typeof scene?.name === "string" && scene.name.trim()
                     ? scene.name.trim()
                     : activeScene.split(/[\\/]/).pop() || t("lighting.scene.defaultName");
                 setDevices([...trusses, ...list]);
                 setDeviceTypes(normalizedTypes);
+                setCues(cues);
+                setCueSmoothMs(Number.isFinite(smoothMs) ? Math.max(0, Math.round(smoothMs)) : 0);
                 const layoutUnit =
                     typeof scene?.layout_unit === "string"
                         ? scene.layout_unit
@@ -354,6 +391,8 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 onSceneError?.(message);
                 setDevices([]);
                 setDeviceTypes([]);
+                setCues([]);
+                setCueSmoothMs(0);
                 setSceneLayoutUnit(null);
                 setSceneLoadedPath(null);
             } finally {
@@ -364,7 +403,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
         return () => {
             mounted = false;
         };
-    }, [activeScene, refreshToken, t]);
+    }, [activeScene, refreshToken, setCueSmoothMs, setCues, t]);
 
     useEffect(() => {
         setChannelsById((prev) => {

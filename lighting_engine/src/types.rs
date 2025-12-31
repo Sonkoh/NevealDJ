@@ -19,6 +19,8 @@ pub struct Scene {
     pub created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout_unit: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", alias = "cueSmoothMs", alias = "cue_smooth_ms")]
+    pub cue_smooth_ms: Option<u32>,
     #[serde(default)]
     pub device_types: Vec<SceneDeviceType>,
     pub devices: Vec<LightingDevice>,
@@ -101,9 +103,31 @@ where
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
+pub struct SceneCueChannel {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub value: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct SceneCueDmx {
+    #[serde(default)]
+    pub channel: u32,
+    #[serde(default)]
+    pub value: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
 pub struct SceneCue {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<SceneCueChannel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", alias = "dmxChannels", alias = "dmx_channels")]
+    pub dmx: Vec<SceneCueDmx>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
