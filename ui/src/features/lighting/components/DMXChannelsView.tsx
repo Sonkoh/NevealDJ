@@ -4,6 +4,7 @@ import { useLightingContext } from "../context/LightingContext";
 import { getDmxValue, subscribeDmxChannels } from "../context/dmxStore";
 import Fader from "../../../shared/components/Fader";
 import { Channels } from "../workspace/devices/Channel";
+import DMXChannel from "./DMXChannel";
 
 const isTrussDevice = (device: any) => {
   if (!device) return false;
@@ -56,12 +57,14 @@ function ChannelGroupStrip({
   id,
   channels,
   onChange,
+  onToggle,
   recording,
   isChanged,
 }: {
   id: string;
   channels: number[];
   onChange: (value: number) => void;
+  onToggle?: (id: string, value: number) => void;
   recording?: boolean;
   isChanged?: boolean;
 }) {
@@ -73,15 +76,22 @@ function ChannelGroupStrip({
   const highlight = Boolean(recording && isChanged);
   return (
     <main>
-      <div className={`module p-1 cursor-grab active:cursor-grabbing ${highlight ? "ring-1 ring-amber-400/70" : ""}`}>
+      <div
+        className="module p-1 cursor-grab active:cursor-grabbing"
+        onClick={() => {
+          if (recording) onToggle?.(id, value);
+        }}
+      >
         <p
-          className="text-sm text-center text-gray-400 font-bold text-[.8em]"
+          className={`text-sm text-center font-bold text-[.8em] module`}
+          style={{ color: highlight ? "oklch(70.4% 0.191 22.216)" : "#99a1af" }}
           title={title}
         >
           {label}
         </p>
       </div>
       <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">
+        <DMXChannel value={value} />
         <Fader
           value={value}
           height={200}
@@ -100,12 +110,14 @@ type Props = {
   recording?: boolean;
   highlightedChannelIds?: Set<string>;
   onChannelChange?: (id: string, value: number) => void;
+  onChannelToggle?: (id: string, value: number) => void;
 };
 
 export default function DMXChannelsView({
   recording = false,
   highlightedChannelIds,
   onChannelChange,
+  onChannelToggle,
 }: Props) {
   const { t } = useI18n();
   const { devices, selectedDeviceIds, deviceTypes, setDmxValue } = useLightingContext();
@@ -134,9 +146,9 @@ export default function DMXChannelsView({
       const channels =
         typeEntry?.config?.length
           ? typeEntry.config.map((channel, idx) => ({
-              key: idx,
-              name: channel.id,
-            }))
+            key: idx,
+            name: channel.id,
+          }))
           : Array.isArray(device?.channels)
             ? device.channels
             : [];
@@ -185,6 +197,13 @@ export default function DMXChannelsView({
     [onChannelChange, setDmxValue],
   );
 
+  const handleGroupToggle = useCallback(
+    (id: string, value: number) => {
+      onChannelToggle?.(id, value);
+    },
+    [onChannelToggle],
+  );
+
   if (!channelGroups.length) {
     return (
       <div className="module-1 h-full flex items-center justify-center">
@@ -201,6 +220,7 @@ export default function DMXChannelsView({
           id={group.id}
           channels={group.channels}
           onChange={(value) => handleGroupChange(group.id, group.channels, value)}
+          onToggle={handleGroupToggle}
           recording={recording}
           isChanged={highlightedChannelIds?.has(group.id)}
         />

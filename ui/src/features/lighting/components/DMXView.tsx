@@ -9,16 +9,19 @@ type Props = {
   recording?: boolean;
   highlightedChannels?: Set<number>;
   onChannelChange?: (channel: number, value: number) => void;
+  onChannelToggle?: (channel: number, value: number) => void;
 };
 
 function DmxChannelStrip({
   channel,
   onChange,
+  onToggle,
   recording,
   isChanged,
 }: {
   channel: number;
   onChange: (channel: number, value: number) => void;
+  onToggle?: (channel: number, value: number) => void;
   recording?: boolean;
   isChanged?: boolean;
 }) {
@@ -27,8 +30,14 @@ function DmxChannelStrip({
   const highlight = Boolean(recording && isChanged);
   return (
     <main>
-      <div className={`module p-1 cursor-grab active:cursor-grabbing ${highlight ? "ring-1 ring-amber-400/70" : ""}`}>
-        <p className="text-sm text-center text-gray-400 font-bold text-[.8em]">
+      <div
+        className={`p-1 cursor-grab active:cursor-grabbing module`}
+        onClick={() => {
+          if (recording) onToggle?.(channel, value);
+        }}
+      >
+        <p className="text-sm text-center font-bold text-[.8em]"
+        style={{color: highlight ? "oklch(70.4% 0.191 22.216)" : "#99a1af"}}>
           {t("lighting.channel.prefix")}
           {channel.toString().padStart(3, "0").slice(-3)}
         </p>
@@ -49,12 +58,16 @@ function DmxChannelStrip({
   );
 }
 
-function DMXView({ range, recording = false, highlightedChannels, onChannelChange }: Props) {
+function DMXView({ range, recording = false, highlightedChannels, onChannelChange, onChannelToggle }: Props) {
   const { setDmxValue } = useLightingContext();
 
   const handleChange = (channel: number, raw: number) => {
     setDmxValue(channel, raw);
     onChannelChange?.(channel, raw);
+  };
+
+  const handleToggle = (channel: number, raw: number) => {
+    onChannelToggle?.(channel, raw);
   };
 
   return (
@@ -64,6 +77,7 @@ function DMXView({ range, recording = false, highlightedChannels, onChannelChang
           key={channel}
           channel={channel}
           onChange={handleChange}
+          onToggle={handleToggle}
           recording={recording}
           isChanged={highlightedChannels?.has(channel)}
         />

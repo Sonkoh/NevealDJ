@@ -322,6 +322,39 @@ function LightingMode() {
     ],
   );
 
+  const toggleDmxRecord = useCallback(
+    (channel: number, raw: number) => {
+      if (!isCueRecording) return;
+      if (cueRecordMode === "channels") {
+        if (!cueModeWarnedRef.current) {
+          notifyError(t("lighting.cues.modeLocked", "Solo puedes grabar DMX en este modo."));
+          cueModeWarnedRef.current = true;
+        }
+        return;
+      }
+      if (cueRecordMode !== "dmx") return;
+      if (recordedDmxRef.current.has(channel)) {
+        recordedDmxRef.current.delete(channel);
+        setChangedDmxChannels((prev) => {
+          if (!prev.has(channel)) return prev;
+          const next = new Set(prev);
+          next.delete(channel);
+          return next;
+        });
+        return;
+      }
+      const value = clampByte(raw);
+      recordedDmxRef.current.set(channel, value);
+      setChangedDmxChannels((prev) => {
+        if (prev.has(channel)) return prev;
+        const next = new Set(prev);
+        next.add(channel);
+        return next;
+      });
+    },
+    [clampByte, cueRecordMode, isCueRecording, t],
+  );
+
   const recordChannelIdChange = useCallback(
     (channelId: string, raw: number) => {
       if (!isCueRecording) return;
@@ -337,6 +370,50 @@ function LightingMode() {
       const id = channelId.trim();
       if (!id) return;
       if (!selectedChannelSets.channelIds.has(id)) return;
+      const value = clampByte(raw);
+      recordedChannelRef.current.set(id, value);
+      setChangedChannelIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    },
+    [
+      clampByte,
+      cueRecordMode,
+      isCueRecording,
+      selectedChannelSets.channelIds,
+      selectedDeviceIdSet,
+      t,
+    ],
+  );
+
+  const toggleChannelIdRecord = useCallback(
+    (channelId: string, raw: number) => {
+      if (!isCueRecording) return;
+      if (cueRecordMode === "dmx") {
+        if (!cueModeWarnedRef.current) {
+          notifyError(t("lighting.cues.modeLocked", "Solo puedes grabar DMX en este modo."));
+          cueModeWarnedRef.current = true;
+        }
+        return;
+      }
+      if (cueRecordMode !== "channels") return;
+      if (!selectedDeviceIdSet.size) return;
+      const id = channelId.trim();
+      if (!id) return;
+      if (!selectedChannelSets.channelIds.has(id)) return;
+      if (recordedChannelRef.current.has(id)) {
+        recordedChannelRef.current.delete(id);
+        setChangedChannelIds((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        return;
+      }
       const value = clampByte(raw);
       recordedChannelRef.current.set(id, value);
       setChangedChannelIds((prev) => {
@@ -778,12 +855,14 @@ function LightingMode() {
               recording={isCueRecording}
               highlightedChannels={changedDmxChannels}
               onChannelChange={recordDmxChange}
+              onChannelToggle={toggleDmxRecord}
             />
           ) : (
             <DMXChannelsView
               recording={isCueRecording}
               highlightedChannelIds={changedChannelIds}
               onChannelChange={recordChannelIdChange}
+              onChannelToggle={toggleChannelIdRecord}
             />
           )}
         </main>
