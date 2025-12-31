@@ -71,6 +71,7 @@ function LightingMode() {
   const recordedDmxRef = useRef<Map<number, number>>(new Map());
   const recordedChannelRef = useRef<Map<string, number>>(new Map());
   const cueTransitionRef = useRef<number | null>(null);
+  const cueModeWarnedRef = useRef<boolean>(false);
   const layoutRef = useRef<HTMLElement>(null);
   const {
     sceneName,
@@ -208,6 +209,7 @@ function LightingMode() {
     recordedChannelRef.current.clear();
     setChangedDmxChannels(new Set());
     setChangedChannelIds(new Set());
+    cueModeWarnedRef.current = false;
   }, []);
 
   const stopCueRecording = useCallback(() => {
@@ -295,9 +297,14 @@ function LightingMode() {
   const recordDmxChange = useCallback(
     (channel: number, raw: number) => {
       if (!isCueRecording) return;
+      if (cueRecordMode === "channels") {
+        if (!cueModeWarnedRef.current) {
+          notifyError(t("lighting.cues.modeLocked", "No puedes combinar modalidades al grabar un CUE."));
+          cueModeWarnedRef.current = true;
+        }
+        return;
+      }
       if (cueRecordMode !== "dmx") return;
-      if (!selectedDeviceIdSet.size) return;
-      if (!selectedChannelSets.dmxChannels.has(channel)) return;
       const value = clampByte(raw);
       recordedDmxRef.current.set(channel, value);
       setChangedDmxChannels((prev) => {
@@ -311,14 +318,20 @@ function LightingMode() {
       clampByte,
       cueRecordMode,
       isCueRecording,
-      selectedChannelSets.dmxChannels,
-      selectedDeviceIdSet,
+      t,
     ],
   );
 
   const recordChannelIdChange = useCallback(
     (channelId: string, raw: number) => {
       if (!isCueRecording) return;
+      if (cueRecordMode === "dmx") {
+        if (!cueModeWarnedRef.current) {
+          notifyError(t("lighting.cues.modeLocked", "Solo puedes grabar DMX en este modo."));
+          cueModeWarnedRef.current = true;
+        }
+        return;
+      }
       if (cueRecordMode !== "channels") return;
       if (!selectedDeviceIdSet.size) return;
       const id = channelId.trim();
@@ -339,6 +352,7 @@ function LightingMode() {
       isCueRecording,
       selectedChannelSets.channelIds,
       selectedDeviceIdSet,
+      t,
     ],
   );
 
@@ -474,10 +488,20 @@ function LightingMode() {
   );
 
   const handleCueClick = useCallback(
-    (cueId: string) => {
+    (cueId: string, event?: React.MouseEvent) => {
       const id = String(cueId);
       const existing = cueById.get(id) ?? null;
       const isSet = cueIsSet(existing);
+      if (event?.shiftKey) {
+        if (!existing) return;
+        const nextCues = cues.filter((cue) => String(cue.id) !== id);
+        setCues(nextCues);
+        void persistCues(nextCues);
+        if (isCueRecording) {
+          stopCueRecording();
+        }
+        return;
+      }
       if (isCueRecording) {
         if (isSet) return;
         const dmx =
@@ -802,7 +826,8 @@ function LightingMode() {
                     <div
                       className={cellClass}
                       key={slot.id}
-                      onClick={() => handleCueClick(slot.id)}
+                      onClick={(event) => handleCueClick(slot.id, event)}
+                      title="Shift + Click para borrar."
                     >
                       <div className={`h-px w-full ${lineClass}`}></div>
                       <div className="flex justify-between py-1 text-[.8em] items-center">
@@ -873,7 +898,7 @@ function LightingMode() {
                     <div
                       className={cellClass}
                       key={slot.id}
-                      onClick={() => handleCueClick(slot.id)}
+                      onClick={(event) => handleCueClick(slot.id, event)}
                     >
                       <div className={`h-px w-full ${lineClass}`}></div>
                       <div className="flex justify-between py-1 text-[.8em] items-center">
