@@ -6,7 +6,6 @@ import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
 import Fader from "../../../shared/components/Fader";
 import { useDmxValue } from "../context/dmxStore";
-import { getDeviceLabelKey } from "../workspace/devices/deviceTypes";
 
 type Props = {
   device: Device | null;
@@ -118,8 +117,6 @@ function DMXDeviceInspector({ device }: Props) {
       "CUSTOM",
   );
   const deviceTypeLabelKey = DEVICE_TYPE_LABEL_KEYS[deviceTypeId] ?? DEVICE_TYPE_LABEL_KEYS.CUSTOM;
-  const deviceLabelKey = getDeviceLabelKey(deviceTypeId);
-  const deviceLabel = deviceLabelKey ? t(deviceLabelKey, device.LABEL) : device.LABEL;
   const [channelDigits, setChannelDigits] = useState<string>(() =>
     sanitizeChannelDigits(getAssignedChannel(device)),
   );
@@ -251,7 +248,7 @@ function DMXDeviceInspector({ device }: Props) {
 
   return (
     <main className="grid grid-rows-[28px_calc(100%-29px)] h-full overflow-hidden">
-      <div className="module flex justify-between p-1">
+      <div className="module flex justify-between items-center px-1 min-h-7">
         <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
         <div className="flex gap-1">
           <button
@@ -337,9 +334,7 @@ function DMXDeviceInspector({ device }: Props) {
             className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
           >
             <i className="pi pi-angle-left"></i>
-            <span className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer">
-              {deviceLabel}
-            </span>
+            <span className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer">{(device.LABEL)}</span>
             <i className="pi pi-angle-right"></i>
           </label>
         </div>

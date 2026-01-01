@@ -11,6 +11,7 @@ import 'primereact/resources/primereact.min.css'
 import 'primeicons/primeicons.css'
 import { LightingProvider } from './features/lighting/context/LightingContext';
 import BottomBar from './shared/components/BottomBar.tsx';
+import ErrorBoundary from './shared/components/ErrorBoundary.tsx';
 
 const Deck = lazy(() => import('./features/dj/components/Deck.tsx'));
 const DJMode = lazy(() => import('./features/dj/DJMode.tsx'));
@@ -64,7 +65,9 @@ const App = () => {
         <Suspense fallback={<div className="p-4 text-xs text-gray-400">Loading...</div>}>
           {mode === "lighting" ? (
             <LightingProvider>
-              <LightingMode />
+              <ErrorBoundary>
+                <LightingMode />
+              </ErrorBoundary>
             </LightingProvider>
           ) : (
             <DJMode visible={visible} setVisible={setVisible} />
@@ -90,3 +93,24 @@ createRoot(rootElement).render(
     <div className="opacity-40 pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_25%_20%,rgba(109,211,255,0.16),transparent_40%),radial-gradient(circle_at_70%_15%,rgba(246,211,79,0.12),transparent_45%),radial-gradient(circle_at_50%_50%,rgba(255,138,217,0.1),transparent_50%)]" />
   </StrictMode>,
 );
+
+// Global error hooks to capture uncaught errors and promise rejections
+window.addEventListener('error', (ev) => {
+  try {
+    console.error('[GlobalError] uncaught error', ev.error ?? ev.message, ev);
+    const bridge = (window as any).nevealdj;
+    if (bridge?.logError) bridge.logError({ message: String(ev?.error?.message ?? ev?.message ?? 'unknown'), stack: String(ev?.error?.stack ?? ''), extra: { source: 'window.error' } });
+  } catch (e) {
+    // ignore
+  }
+});
+
+window.addEventListener('unhandledrejection', (ev) => {
+  try {
+    console.error('[GlobalError] unhandled rejection', ev.reason);
+    const bridge = (window as any).nevealdj;
+    if (bridge?.logError) bridge.logError({ message: String(ev?.reason?.message ?? ev?.reason ?? 'unhandledrejection'), stack: String(ev?.reason?.stack ?? ''), extra: { source: 'unhandledrejection' } });
+  } catch (e) {
+    // ignore
+  }
+});

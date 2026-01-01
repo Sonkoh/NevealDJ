@@ -61,12 +61,15 @@ main {
   0% {
     opacity: 1;
   }
+
   49% {
     opacity: 1;
   }
+
   50% {
     opacity: calc(1 - var(--dmx-strobe-enabled, 1));
   }
+
   100% {
     opacity: calc(1 - var(--dmx-strobe-enabled, 1));
   }
@@ -86,4 +89,31 @@ main {
 
 [role="treeitem"] {
   outline: none;
+}
+
+@keyframes cue-blink {
+  5%, 45%
+  {
+    opacity: .7;
+  }
+  0%, 50%, 100% {
+    opacity: 0.35;
+  }
+}
+
+.cue-blink-bg {
+  animation: cue-blink 1.5s ease-out infinite;
+  will-change: opacity;
+}
+
+.cue-blink-text {
+  animation: cue-blink 1.5s ease-out infinite;
+  will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cue-blink-bg,
+  .cue-blink-text {
+    animation: none;
+  }
 }

@@ -5,6 +5,7 @@ import CanvasLayer from "./hooks/CanvasLayer";
 import Drag from "./hooks/Drag";
 import { useLightingContext } from "../context/LightingContext";
 import { useWorkspaceViewContext } from "../context/WorkspaceViewContext";
+import { ZoomControls } from "./hooks/Zoom";
 import { PALETTE, TRUSS_HEIGHT } from "./constants";
 import * as Cursor from "./hooks/Cursor";
 import SelectionSquare from "./hooks/SelectionSquare";
@@ -51,7 +52,16 @@ function Workspace() {
         sceneLoadedPath,
         deviceTypes,
     } = useLightingContext();
-    const { Controls, stageRef, zoom, pan } = useWorkspaceViewContext();
+    const {
+        stageRef,
+        zoom,
+        pan,
+        zoomIn,
+        zoomOut,
+        zoomReset,
+        interactionLocked,
+        toggleInteractionLock,
+    } = useWorkspaceViewContext();
     const migratedSceneRef = useRef<string | null>(null);
     const seededSceneRef = useRef<string | null>(null);
     const selectedIdSet = useMemo(
@@ -275,7 +285,13 @@ function Workspace() {
             <Background />
             <CanvasLayer devices={devices} selectedIdSet={selectedIdSet} />
             <Content devices={devices} />
-            <Controls />
+            <ZoomControls
+                locked={interactionLocked}
+                onToggleLock={toggleInteractionLock}
+                onZoomIn={zoomIn}
+                onZoomOut={zoomOut}
+                onZoomReset={zoomReset}
+            />
             <Drag />
             <SelectionSquare />
             <Guides />

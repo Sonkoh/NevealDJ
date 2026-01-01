@@ -6,6 +6,7 @@ export default defineConfig({
   base: './',
   build: {
     outDir: 'dist',
+    sourcemap: true,
   },
   resolve: {
     dedupe: ['react', 'react-dom'],

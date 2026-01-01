@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useState, type RefObject } from 'react';
 import { useI18n } from '../../../../i18n';
 
 type Pan = { x: number; y: number };
@@ -12,8 +12,70 @@ const MAX_ZOOM = 2.0;
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-export function useZoom(stageRef: RefObject<HTMLElement>) {
+type ZoomControlsProps = {
+    locked: boolean;
+    onToggleLock: () => void;
+    onZoomIn: () => void;
+    onZoomOut: () => void;
+    onZoomReset: () => void;
+};
+
+export const ZoomControls = memo(function ZoomControls({
+    locked,
+    onToggleLock,
+    onZoomIn,
+    onZoomOut,
+    onZoomReset,
+}: ZoomControlsProps) {
     const { t } = useI18n();
+    return (
+        <div className="absolute right-3 bottom-3 flex flex-col gap-1">
+            <button
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleLock();
+                }}
+                className="h-7 w-7 rounded border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                title={locked ? t("lighting.locked", "Locked") : t("lighting.unlocked", "Unlocked")}
+                aria-pressed={locked}
+            >
+                <i className={`pi ${locked ? "pi-lock" : "pi-lock-open"} text-[.8em]`}></i>
+            </button>
+            <button
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onZoomIn();
+                }}
+                className="h-7 w-7 rounded border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                title={t("lighting.zoom.in")}
+            >
+                +
+            </button>
+            <button
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onZoomOut();
+                }}
+                className="h-7 w-7 rounded border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                title={t("lighting.zoom.out")}
+            >
+                –
+            </button>
+            <button
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onZoomReset();
+                }}
+                className="h-7 w-7 rounded border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
+                title={t("lighting.zoom.reset")}
+            >
+                1x
+            </button>
+        </div>
+    );
+});
+
+export function useZoom(stageRef: RefObject<HTMLElement>) {
     const [zoom, setZoom] = useState<number>(1);
     const [pan, setPanState] = useState<Pan>({ x: 0, y: 0 });
     const [interactionLocked, setInteractionLocked] = useState<boolean>(false);
@@ -26,26 +88,26 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
         setPanState(next);
     }, []);
 
-    const setOriginCenter = () => {
+    const setOriginCenter = useCallback(() => {
         const rect = stageRef.current?.getBoundingClientRect();
         if (rect) setPan({ x: 0, y: 0 });
-    };
+    }, [setPan, stageRef]);
 
-    const zoomIn = () => {
+    const zoomIn = useCallback(() => {
         setOriginCenter();
         setZoom((z) => clamp(z + ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
-    };
-    const zoomOut = () => {
+    }, [setOriginCenter]);
+    const zoomOut = useCallback(() => {
         setOriginCenter();
         setZoom((z) => clamp(z - ZOOM_STEP, MIN_ZOOM, MAX_ZOOM));
-    };
-    const zoomReset = () => {
+    }, [setOriginCenter]);
+    const zoomReset = useCallback(() => {
         const rect = stageRef.current?.getBoundingClientRect();
         if (rect) {
             setPan({ x: 0, y: 0 });
             setZoom(1);
         }
-    };
+    }, [setPan, stageRef]);
 
     const zoomAtPoint = (clientX: number, clientY: number, deltaY: number, ctrlKey: boolean) => {
         // Ignore small wheel events unless ctrlKey is pressed; increased threshold reduces sensitivity
@@ -89,56 +151,7 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
         };
     }, [interactionLocked, stageRef]);
 
-    function Controls() {
-        return (
-            <div className="absolute right-3 bottom-3 flex flex-col gap-2">
-                <button
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        toggleInteractionLock();
-                    }}
-                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
-                    title={interactionLocked ? t("lighting.locked", "Locked") : t("lighting.unlocked", "Unlocked")}
-                    aria-pressed={interactionLocked}
-                >
-                    <i className={`pi ${interactionLocked ? "pi-lock" : "pi-lock-open"} text-sm`}></i>
-                </button>
-                <button
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        zoomIn();
-                    }}
-                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
-                    title={t("lighting.zoom.in")}
-                >
-                    +
-                </button>
-                <button
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        zoomOut();
-                    }}
-                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
-                    title={t("lighting.zoom.out")}
-                >
-                    –
-                </button>
-                <button
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        zoomReset();
-                    }}
-                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] text-[10px] flex items-center justify-center cursor-pointer"
-                    title={t("lighting.zoom.reset")}
-                >
-                    1x
-                </button>
-            </div>
-        );
-    }
-
     return {
-        Controls,
         zoom,
         pan,
         setZoom,

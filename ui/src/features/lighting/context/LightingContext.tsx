@@ -38,6 +38,13 @@ export type SceneCueEntry = {
   dmx?: SceneCueDmx[];
 };
 
+export type DeviceFolderEntry = {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  position?: number;
+};
+
 type CueContextType = {
   cues: SceneCueEntry[];
   setCues: (next: SceneCueEntry[] | ((prev: SceneCueEntry[]) => SceneCueEntry[])) => void;
@@ -80,6 +87,8 @@ type LightingContextType = DevicesScenesContextType &
     setConfigScenePath: (value: string | null) => void;
     configError: boolean;
     setConfigError: (value: boolean) => void;
+    deviceFolders: DeviceFolderEntry[];
+    setDeviceFolders: (folders: DeviceFolderEntry[]) => void;
   } & DmxContextType &
   AlignmentGuidesContextType &
   LayoutUnitContextType &
@@ -119,6 +128,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const [cueSmoothMs, setCueSmoothMs] = useState<number>(0);
   const [configScenePath, setConfigScenePath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<boolean>(false);
+  const [deviceFolders, setDeviceFolders] = useState<DeviceFolderEntry[]>([]);
   const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuides>({
     x: [],
     y: [],
@@ -230,6 +240,11 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     const normalized = normalizeDeviceTypeId(typeId);
     const positionIndex =
       typeof item.position === 'number' && Number.isFinite(item.position) ? item.position : item.positionIndex;
+    const folderIdRaw = item.folder_id ?? item.folderId ?? item.folder;
+    const folderId =
+      typeof folderIdRaw === "string" && folderIdRaw.trim() ? folderIdRaw.trim() : undefined;
+    const nextEnabled =
+      item.enabled === undefined || item.enabled === null ? true : Boolean(item.enabled);
 
     if (typeof item.render === 'function') {
       if (typeEntry?.config?.length) {
@@ -243,6 +258,13 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       }
       if (typeEntry?.id) {
         item.device_type_id = typeEntry.id;
+      }
+      if (folderId) {
+        item.folder_id = folderId;
+        item.folderId = folderId;
+      }
+      if (item.enabled === undefined || item.enabled === null) {
+        item.enabled = nextEnabled;
       }
       return item;
     }
@@ -284,6 +306,13 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
             } else if (item.deviceTypeId !== undefined) {
               instance.device_type_id = item.deviceTypeId;
             }
+            if (folderId) {
+              instance.folder_id = folderId;
+              instance.folderId = folderId;
+            }
+            if (instance.enabled === undefined || instance.enabled === null) {
+              instance.enabled = nextEnabled;
+            }
             if (channels !== undefined) instance.channels = channels;
             if (item.label !== undefined) instance.label = item.label;
             const width = Number(item.width);
@@ -307,7 +336,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     }
 
     return item;
-  }, []);
+  }, [deviceTypeById]);
 
   const addDevice = (d: any) => {
     const revived = reviveDeviceIfNeeded(d);
@@ -459,6 +488,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       setConfigScenePath,
       configError,
       setConfigError,
+      deviceFolders,
+      setDeviceFolders,
       selectedScene,
       setSelectedScene,
       setDmxValue,
@@ -481,6 +512,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       cueSmoothMs,
       configScenePath,
       configError,
+      deviceFolders,
+      setDeviceFolders,
       selectedScene,
       setDmxValue,
       refreshDmxUniverse,

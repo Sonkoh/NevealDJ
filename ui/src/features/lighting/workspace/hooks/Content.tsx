@@ -312,7 +312,7 @@ const DevicesLayer = memo(
         }, [devices]);
 
         const renderDevice = (device: Device, index: number) => {
-            if (!device || typeof (device as any).render !== "function") {
+            if (!device) {
                 return null;
             }
             const id = String((device as any)?.id ?? "");
@@ -338,6 +338,9 @@ const DevicesLayer = memo(
                         t={t}
                     />
                 );
+            }
+            if (typeof (device as any).render !== "function") {
+                return null;
             }
             return (
                 <DeviceRenderer

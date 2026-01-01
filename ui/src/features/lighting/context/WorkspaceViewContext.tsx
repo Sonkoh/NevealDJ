@@ -3,7 +3,6 @@ import { useZoom } from '../workspace/hooks/Zoom';
 
 type WorkspaceViewContextType = {
   stageRef: React.RefObject<HTMLElement>;
-  Controls: React.FC;
   zoom: number;
   pan: { x: number; y: number };
   setZoom: (v: number) => void;
@@ -22,7 +21,6 @@ const WorkspaceViewContext = createContext<WorkspaceViewContextType | null>(null
 export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => {
   const stageRef = useRef<HTMLElement>(null);
   const {
-    Controls,
     zoom,
     pan,
     setZoom,
@@ -39,7 +37,6 @@ export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => 
   const value = useMemo(
     () => ({
       stageRef,
-      Controls,
       zoom,
       pan,
       setZoom,
@@ -53,7 +50,6 @@ export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => 
       toggleInteractionLock,
     }),
     [
-      Controls,
       pan,
       setPan,
       setZoom,

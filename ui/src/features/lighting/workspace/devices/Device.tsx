@@ -30,6 +30,8 @@ export default class Device {
     public assigned_channel: number = 0
     public device_type?: string
     public device_type_id?: string
+    public folder_id?: string
+    public folderId?: string
     public selected: boolean = false
     public multiSelected: boolean = false
     public device: boolean = true

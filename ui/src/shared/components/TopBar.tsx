@@ -32,7 +32,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
     const modeButtons = useMemo(() => MODES, []);
 
     return (
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center module px-2 py-1 gap-3">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center module-1 px-2 gap-3 cursor-grab active:cursor-grabbing">
             <div className="flex gap-4 items-center">
                 <h1 className="text-sm text-gray-500">NevealDJ</h1>
                 <label
@@ -53,8 +53,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                     <i className="pi pi-angle-right"></i>
                 </label>
             </div>
-
-            <div className="flex gap-2 justify-center">
+            <main className="flex flex-row module-1">
                 {modeButtons.map((btn) => {
                     const active = btn.key === mode;
                     return (
@@ -62,22 +61,38 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                             key={btn.key}
                             type="button"
                             onClick={() => onChangeMode(btn.key)}
-                            className={`px-3 py-1 text-xs font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors ${
-                                active
-                                    ? "bg-gray-700 text-white"
-                                    : "bg-gray-900 text-gray-400 hover:text-white"
-                            }`}
+                            className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${active
+                                ? "border-emerald-400 text-emerald-200"
+                                : "border-transparent text-gray-500 hover:text-gray-300"
+                                }`}
                         >
-                            <span className="flex items-center gap-1">
-                                <Icon name={btn.icon} className="h-4 w-4" />
-                                {btn.label}
-                            </span>
+                            {btn.label}
                         </button>
                     );
                 })}
+            </main>
+            <div className="flex justify-end gap-1">
+                {/* Settings */}
+                <button className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer" title={"Settings"}>
+                    <i className="pi pi-cog text-gray-800 text-[.8em]"></i>
+                </button>
+                {/* Minimize Window */}
+                <button className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer" title={"Minimize Window"}>
+                    <i className="pi pi-minus text-gray-800 text-[.8em]"></i>
+                </button>
+                {/* Restore */}
+                <button className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer" title={"Restore Window"}>
+                    <i className="pi pi-window-minimize text-gray-800 text-[.8em]"></i>
+                </button>
+                {/* Maximize */}
+                <button className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer" title={"Maximize Window"}>
+                    <i className="pi pi-window-maximize text-gray-800 text-[.8em]"></i>
+                </button>
+                {/* Close */}
+                <button className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer" title={"Close Window"}>
+                    <i className="pi pi-times text-gray-800 text-[.8em]"></i>
+                </button>
             </div>
-
-            <div />
         </div>
     );
 }

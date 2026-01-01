@@ -37,6 +37,7 @@ const {
     deleteDeviceFromScene,
     setDeviceChannel,
     setDeviceMeta,
+    setSceneDeviceFolders,
     setSceneDeviceTypes,
     setSceneTrusses,
     setSceneLayoutUnit,
@@ -544,6 +545,12 @@ module.exports = () => {
                     : Number(payload.beam_height)
                 : Number(payload.beamHeight);
         const beamHeight = rawBeam === undefined || Number.isFinite(rawBeam) ? rawBeam : undefined;
+        const folderId =
+            typeof payload?.folderId === "string"
+                ? payload.folderId
+                : typeof payload?.folder_id === "string"
+                    ? payload.folder_id
+                    : undefined;
         try {
             return setDeviceMeta(
                 path,
@@ -557,6 +564,7 @@ module.exports = () => {
                 y,
                 rotation,
                 beamHeight,
+                folderId,
             );
         } catch (err) {
             console.warn("[lighting:set-device-meta] failed", err);
@@ -581,6 +589,39 @@ module.exports = () => {
             return scene;
         } catch (err) {
             console.warn("[lighting:set-device-types] failed", err);
+            throw err;
+        }
+    });
+
+    ipcMain.handle("lighting:set-device-folders", async (_event, payload) => {
+        const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
+        const folders = Array.isArray(payload?.deviceFolders)
+            ? payload.deviceFolders
+            : Array.isArray(payload?.device_folders)
+                ? payload.device_folders
+                : [];
+        const normalizedFolders = folders.map((folder) => {
+            if (!folder || typeof folder !== "object") return folder;
+            const next = { ...folder };
+            const parentRaw = folder.parentId ?? folder.parent_id ?? null;
+            if (typeof parentRaw === "string" && parentRaw.trim()) {
+                next.parentId = parentRaw.trim();
+            } else {
+                delete next.parentId;
+                delete next.parent_id;
+            }
+            return next;
+        });
+        try {
+            const scene = setSceneDeviceFolders(path, normalizedFolders);
+            try {
+                flushSceneWrites?.();
+            } catch (err) {
+                console.warn("[lighting:flush-scene-writes] failed", err);
+            }
+            return scene;
+        } catch (err) {
+            console.warn("[lighting:set-device-folders] failed", err);
             throw err;
         }
     });

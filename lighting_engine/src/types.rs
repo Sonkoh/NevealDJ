@@ -27,7 +27,22 @@ pub struct Scene {
     pub cues: Vec<SceneCue>,
     #[serde(default)]
     pub trusses: Vec<TrussLayout>,
+    #[serde(default, rename = "device_folders", alias = "deviceFolders")]
+    pub device_folders: Vec<SceneDeviceFolder>,
     pub path: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct SceneDeviceFolder {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "parent_id", alias = "parentId")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -153,6 +168,9 @@ pub struct LightingDevice {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[napi(js_name = "beam_height")]
     pub beam_height: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none", rename = "folder_id", alias = "folderId")]
+    #[napi(js_name = "folder_id")]
+    pub folder_id: Option<String>,
     #[serde(skip_serializing)]
     pub channels: Option<Vec<DeviceChannel>>,
     #[napi(js_name = "assigned_channel")]

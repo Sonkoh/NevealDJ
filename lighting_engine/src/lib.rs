@@ -126,6 +126,7 @@ pub fn set_device_meta(
     y: Option<f64>,
     rotation: Option<f64>,
     beam_height: Option<f64>,
+    folder_id: Option<String>,
 ) -> Result<Scene> {
     scenes::set_device_meta(
         path,
@@ -139,6 +140,7 @@ pub fn set_device_meta(
         y,
         rotation,
         beam_height,
+        folder_id,
     )
         .map_err(to_napi)
 }
@@ -149,6 +151,14 @@ pub fn set_scene_trusses(
     trusses: Vec<TrussLayout>,
 ) -> Result<Scene> {
     scenes::set_trusses(path, trusses).map_err(to_napi)
+}
+
+#[napi]
+pub fn set_scene_device_folders(
+    path: Option<String>,
+    folders: Vec<SceneDeviceFolder>,
+) -> Result<Scene> {
+    scenes::set_device_folders(path, folders).map_err(to_napi)
 }
 
 #[napi]

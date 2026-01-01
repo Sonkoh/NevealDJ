@@ -72,6 +72,7 @@ export interface LightingDevice {
   y: number
   rotation?: number
   beam_height?: number
+  folder_id?: string
   channels?: Array<DeviceChannel>
   assigned_channel?: number
   position?: number
@@ -94,6 +95,7 @@ export interface Scene {
   devices: Array<LightingDevice>
   cues: Array<SceneCue>
   trusses: Array<TrussLayout>
+  deviceFolders: Array<SceneDeviceFolder>
   path: string
 }
 
@@ -113,6 +115,13 @@ export interface SceneCueChannel {
 export interface SceneCueDmx {
   channel: number
   value: number
+}
+
+export interface SceneDeviceFolder {
+  id: string
+  name: string
+  parentId?: string
+  position?: number
 }
 
 export interface SceneDeviceType {
@@ -138,11 +147,13 @@ export declare function setActiveScene(path: string): SceneMeta
 
 export declare function setDeviceChannel(path: string | undefined | null, deviceId: string, channel?: number | undefined | null): Scene
 
-export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, deviceTypeId?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null, beamHeight?: number | undefined | null): Scene
+export declare function setDeviceMeta(path: string | undefined | null, deviceId: string, name?: string | undefined | null, enabled?: boolean | undefined | null, deviceType?: string | undefined | null, deviceTypeId?: string | undefined | null, channels?: Array<DeviceChannel> | undefined | null, x?: number | undefined | null, y?: number | undefined | null, rotation?: number | undefined | null, beamHeight?: number | undefined | null, folderId?: string | undefined | null): Scene
 
 export declare function setDmxValue(channel: number, value: number): void
 
 export declare function setSceneCues(path: string | undefined | null, cues: Array<SceneCue>, cueSmoothMs?: number | undefined | null): Scene
+
+export declare function setSceneDeviceFolders(path: string | undefined | null, folders: Array<SceneDeviceFolder>): Scene
 
 export declare function setSceneDeviceTypes(path: string | undefined | null, deviceTypes: Array<SceneDeviceType>): Scene
 

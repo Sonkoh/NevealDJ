@@ -21,6 +21,7 @@ type ContextMenuDetail = {
     x: number;
     y: number;
     deviceId?: string | null;
+    folderId?: string | null;
     shiftKey?: boolean;
     selectionIds?: string[];
 };
@@ -30,6 +31,7 @@ type MenuState = {
     x: number;
     y: number;
     deviceId: string | null;
+    folderId: string | null;
     selectionIds?: string[];
 };
 
@@ -86,6 +88,14 @@ const getDevicePosition = (device: any) => {
     return { x, y };
 };
 
+const getDeviceFolderId = (device: any): string | null => {
+    if (!device) return null;
+    const raw = device.folder_id ?? device.folderId ?? device.folder;
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    return trimmed ? trimmed : null;
+};
+
 const normalizeSceneDecorations = (input: any[], fallbackLabel: string): any[] => {
     if (!Array.isArray(input)) return [];
     return input.map((item, index) => {
@@ -131,6 +141,8 @@ export default function ContextMenu() {
         configScenePath,
         selectedScene,
         deviceTypes,
+        deviceFolders,
+        setDeviceFolders,
     } = useLightingContext();
     const { stageRef, pan, zoom } = useWorkspaceViewContext();
     const [menu, setMenu] = useState<MenuState | null>(null);
@@ -168,8 +180,25 @@ export default function ContextMenu() {
         return ordered;
     }, [devices, menu?.deviceId, menu?.selectionIds, selectedDeviceIds]);
 
+    const selectedFolder = useMemo(() => {
+        const folderId = menu?.folderId ? String(menu.folderId) : "";
+        if (!folderId) return null;
+        return deviceFolders.find((folder) => String(folder?.id ?? "") === folderId) ?? null;
+    }, [deviceFolders, menu?.folderId]);
+    const folderDeviceIds = useMemo(() => {
+        if (!selectedFolder) return [];
+        const folderId = String(selectedFolder.id ?? "");
+        if (!folderId) return [];
+        return devices
+            .filter((device) => getDeviceFolderId(device) === folderId)
+            .map((device) => String(device?.id ?? ""))
+            .filter(Boolean);
+    }, [devices, selectedFolder]);
     const hasSelection = selection.length > 0;
+    const hasFolderSelection = Boolean(selectedFolder);
+    const isFolderMenu = Boolean(menu?.folderId);
     const hasClipboard = Boolean(clipboardRef.current?.items?.length);
+    const canRename = Boolean(menu?.deviceId || menu?.folderId);
 
     const buildClipboardFromSelection = useCallback((items: any[]) => {
         const mapped = items
@@ -327,6 +356,83 @@ export default function ContextMenu() {
         },
         [scenePath, setActiveDeviceId, setDevices, setSelectedDeviceIds, t],
     );
+
+    const handleDeleteFolder = useCallback(async () => {
+        if (!selectedFolder) return;
+        if (!scenePath) {
+            notifyError(t("lighting.error.noSceneActive"), "lighting");
+            return;
+        }
+        const folderId = String(selectedFolder.id ?? "");
+        if (!folderId) return;
+        const api = (window as any).nevealdj;
+        if (!api?.setLightingDeviceFolders) {
+            notifyError(t("lighting.error.apiUnavailable"), "lighting");
+            return;
+        }
+
+        const nextFolders = deviceFolders.filter(
+            (folder) => String(folder?.id ?? "") !== folderId,
+        );
+        setDeviceFolders(nextFolders);
+
+        if (folderDeviceIds.length) {
+            setDevices((prev) =>
+                prev.map((device: any) => {
+                    const id = String(device?.id ?? "");
+                    if (!folderDeviceIds.includes(id)) return device;
+                    if (device && typeof device.render === "function") {
+                        device.folder_id = undefined;
+                        device.folderId = undefined;
+                        return device;
+                    }
+                    return { ...device, folder_id: undefined, folderId: undefined };
+                }),
+            );
+        }
+
+        const tasks: Promise<unknown>[] = [
+            api.setLightingDeviceFolders({ path: scenePath, deviceFolders: nextFolders }),
+        ];
+        if (folderDeviceIds.length) {
+            if (!api?.setLightingDeviceMeta) {
+                notifyError(t("lighting.error.apiUnavailable"), "lighting");
+            } else {
+                tasks.push(
+                    Promise.allSettled(
+                        folderDeviceIds.map((id) =>
+                            api.setLightingDeviceMeta({
+                                path: scenePath,
+                                deviceId: id,
+                                folderId: "",
+                            }),
+                        ),
+                    ),
+                );
+            }
+        }
+
+        await Promise.allSettled(tasks);
+        closeMenu();
+    }, [
+        closeMenu,
+        deviceFolders,
+        folderDeviceIds,
+        scenePath,
+        selectedFolder,
+        setDeviceFolders,
+        setDevices,
+        t,
+    ]);
+
+    const handleRenameNode = useCallback(() => {
+        const targetId = menu?.folderId ?? menu?.deviceId;
+        if (!targetId) return;
+        window.dispatchEvent(
+            new CustomEvent("lighting:rename-node", { detail: { id: targetId } }),
+        );
+        closeMenu();
+    }, [closeMenu, menu?.deviceId, menu?.folderId]);
 
     const getAnchorPoint = useCallback(
         (clientX?: number | null, clientY?: number | null) => {
@@ -637,6 +743,7 @@ export default function ContextMenu() {
             const detail = (event as CustomEvent<ContextMenuDetail>).detail;
             if (!detail) return;
             const deviceId = detail.deviceId ? String(detail.deviceId) : null;
+            const folderId = detail.folderId ? String(detail.folderId) : null;
             lastContextPointRef.current = { x: detail.x, y: detail.y };
             let nextSelectionIds: string[] | undefined = detail.selectionIds;
             if (!nextSelectionIds && deviceId && detail.source === "workspace") {
@@ -653,12 +760,15 @@ export default function ContextMenu() {
                     setSelectedDeviceIds(next);
                 }
                 setActiveDeviceId(deviceId);
+            } else if (folderId) {
+                setActiveDeviceId(null);
             }
             setMenu({
                 source: detail.source,
                 x: detail.x,
                 y: detail.y,
                 deviceId,
+                folderId,
                 selectionIds: nextSelectionIds,
             });
         };
@@ -796,7 +906,36 @@ export default function ContextMenu() {
         disabled?: boolean;
         onClick: () => void;
         separator?: boolean;
-    }> = [
+    }> = isFolderMenu
+        ? [
+            {
+                id: "rename-folder",
+                label: t("lighting.context.rename", "Rename"),
+                shortcut: "F2",
+                disabled: !hasFolderSelection || !scenePath,
+                onClick: handleRenameNode,
+            },
+            {
+                id: "delete-folder",
+                label: t("lighting.context.delete"),
+                shortcut: "Del",
+                disabled: !hasFolderSelection || !scenePath,
+                onClick: () => void handleDeleteFolder(),
+            },
+        ]
+        : [
+            ...(canRename
+                ? [
+                    {
+                        id: "rename",
+                        label: t("lighting.context.rename", "Rename"),
+                        shortcut: "F2",
+                        disabled: !scenePath,
+                        onClick: handleRenameNode,
+                    },
+                    { id: "sep-rename", label: "", separator: true, onClick: () => undefined },
+                ]
+                : []),
             {
                 id: "copy",
                 label: t("lighting.context.copy"),
@@ -848,7 +987,7 @@ export default function ContextMenu() {
             ref={menuRef}
             role="menu"
             data-context-menu
-            className="fixed z-[100] min-w-[100px] rounded-md border border-[#31363c] bg-[#0e1116] shadow-xl backdrop-blur-sm"
+            className="fixed z-100 min-w-[150px] rounded border border-[#31363c] bg-[#0e1116] shadow-xl backdrop-blur-sm"
             style={{ left: menu.x, top: menu.y }}
         >
             {menuItems.map((item) => {
@@ -865,9 +1004,9 @@ export default function ContextMenu() {
                             if (item.disabled) return;
                             item.onClick();
                         }}
-                        className={`flex w-full items-center justify-between gap-px px-1 py-1 text-xs border-0 bg-transparent ${item.disabled
+                        className={`flex w-full items-center justify-between gap-px px-2 py-1 text-xs border-0 bg-transparent ${item.disabled
                                 ? "text-gray-500 cursor-not-allowed"
-                                : "text-gray-100 hover:bg-gray-700/60"
+                                : "text-gray-100 hover:bg-gray-700/60 cursor-pointer"
                             }`}
                     >
                         <span>{item.label}</span>

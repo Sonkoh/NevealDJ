@@ -451,7 +451,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             onPointerDown={(event) => event.stopPropagation()}
         >
             <div
-                className="module flex justify-between p-1 cursor-grab active:cursor-grabbing"
+                className="module flex justify-between items-center px-1 min-h-7 cursor-grab active:cursor-grabbing"
                 onPointerDown={handlePointerDown}
             >
                 <p className="text-sm text-gray-400 font-bold">{t("lighting.deviceTypes.title")}</p>
@@ -459,14 +459,14 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                     <button
                         onClick={handleCreateDeviceType}
                         onPointerDown={(event) => event.stopPropagation()}
-                        className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                        className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
                     >
                         <i className="pi pi-plus text-gray-500 text-[.8em]"></i>
                     </button>
                     <button
                         onClick={onClose}
                         onPointerDown={(event) => event.stopPropagation()}
-                        className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                        className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
                     >
                         <i className="pi pi-times text-gray-500 text-[.8em]"></i>
                     </button>
@@ -507,13 +507,13 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                                     />
                                     <div className="flex gap-1">
                                         <button
-                                            className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                                            className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
                                             onClick={() => void handleDeleteDeviceType()}
                                         >
                                             <i className="pi pi-trash text-gray-500 text-[.8em]"></i>
                                         </button>
                                         <button
-                                            className={`border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center cursor-pointer ${isDirty ? "bg-gray-500 text-gray-800" : "bg-gray-800 hover:bg-gray-700 text-gray-500"}`}
+                                            className={`border-gray-700 border-solid border rounded size-5 flex items-center justify-center cursor-pointer ${isDirty ? "bg-gray-500 text-gray-800" : "bg-gray-800 hover:bg-gray-700 text-gray-500"}`}
                                             onClick={() => void handleSave()}
                                         >
                                             <i className="pi pi-save text-[.8em]"></i>

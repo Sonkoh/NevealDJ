@@ -25,6 +25,8 @@ struct SceneFile {
     next_device_index: u32,
     #[serde(default, rename = "device_types", alias = "deviceTypes")]
     device_types: Vec<crate::SceneDeviceType>,
+    #[serde(default, rename = "device_folders", alias = "deviceFolders")]
+    device_folders: Vec<crate::SceneDeviceFolder>,
     #[serde(default, alias = "fixtures")]
     devices: Vec<LightingDevice>,
     #[serde(default)]
@@ -138,6 +140,7 @@ pub fn create_scene(name: String) -> anyhow::Result<SceneMeta> {
         cue_smooth_ms: Some(0),
         next_device_index: default_device_index(),
         device_types: Vec::new(),
+        device_folders: Vec::new(),
         devices: Vec::new(),
         cues: Vec::new(),
         trusses: Vec::new(),
@@ -235,6 +238,7 @@ pub fn create_device_template() -> anyhow::Result<LightingDevice> {
         y: 50.0,
         rotation: None,
         beam_height: None,
+        folder_id: None,
         channels: None,
         assigned_channel: Some(0),
         position: None,
@@ -321,6 +325,7 @@ pub fn set_device_meta(
     y: Option<f64>,
     rotation: Option<f64>,
     beam_height: Option<f64>,
+    folder_id: Option<String>,
 ) -> anyhow::Result<Scene> {
     let resolved = resolve_scene_path(path)?;
     update_scene_with(&resolved, |parsed| {
@@ -370,6 +375,14 @@ pub fn set_device_meta(
                         dev.beam_height = Some(height);
                     }
                 }
+                if let Some(folder) = folder_id.as_ref() {
+                    let trimmed = folder.trim();
+                    if trimmed.is_empty() {
+                        dev.folder_id = None;
+                    } else {
+                        dev.folder_id = Some(trimmed.to_string());
+                    }
+                }
                 found = true;
                 break;
             }
@@ -399,6 +412,17 @@ pub fn set_trusses(
     let resolved = resolve_scene_path(path)?;
     update_scene_with(&resolved, |parsed| {
         parsed.trusses = trusses;
+        Ok(())
+    })
+}
+
+pub fn set_device_folders(
+    path: Option<String>,
+    folders: Vec<crate::SceneDeviceFolder>,
+) -> anyhow::Result<Scene> {
+    let resolved = resolve_scene_path(path)?;
+    update_scene_with(&resolved, |parsed| {
+        parsed.device_folders = folders;
         Ok(())
     })
 }
@@ -504,6 +528,7 @@ fn build_scene(path: &Path, parsed: &SceneFile) -> Scene {
         devices,
         cues: parsed.cues.clone(),
         trusses: parsed.trusses.clone(),
+        device_folders: parsed.device_folders.clone(),
         path: path.to_string_lossy().to_string(),
     }
 }

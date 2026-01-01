@@ -181,28 +181,41 @@ function LightingMode() {
   const canConfigureDevices = Boolean(configScenePath) && !configError;
   const cueScenePath =
     configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
-  const cueSlots = useMemo(
-    () =>
-      Array.from({ length: 17 }, (_, idx) => {
+  const cueSlots = useMemo(() => {
+    try {
+      return Array.from({ length: 17 }, (_, idx) => {
         const id = `C${idx + 1}`;
         return { id, name: id };
-      }),
-    [],
-  );
+      });
+    } catch (err) {
+      console.error("useMemo(cueSlots) error:", err, { selectedScene, scenesCount: Array.isArray(scenes) ? scenes.length : null });
+      return [] as Array<{ id: string; name: string }>;
+    }
+  }, []);
   const cueById = useMemo(() => {
-    const map = new Map<string, typeof cues[number]>();
-    cues.forEach((cue) => {
-      if (cue?.id) {
-        map.set(String(cue.id), cue);
-      }
-    });
-    return map;
+    try {
+      const map = new Map<string, typeof cues[number]>();
+      cues.forEach((cue) => {
+        if (cue?.id) {
+          map.set(String(cue.id), cue);
+        }
+      });
+      return map;
+    } catch (err) {
+      console.error("useMemo(cueById) error:", err, { cuesLength: Array.isArray(cues) ? cues.length : null, selectedScene });
+      return new Map<string, typeof cues[number]>();
+    }
   }, [cues]);
 
   const smoothDisplay = useMemo(() => {
-    const raw = Number(cueSmoothMs);
-    const seconds = Number.isFinite(raw) ? raw / 1000 : 0;
-    return seconds.toFixed(3);
+    try {
+      const raw = Number(cueSmoothMs);
+      const seconds = Number.isFinite(raw) ? raw / 1000 : 0;
+      return seconds.toFixed(3);
+    } catch (err) {
+      console.error("useMemo(smoothDisplay) error:", err, { cueSmoothMs, selectedScene });
+      return "0.000";
+    }
   }, [cueSmoothMs]);
   const cueIsSet = useCallback((cue?: (typeof cues)[number] | null) => {
     const hasChannels = Boolean(cue?.channels?.length);
@@ -288,52 +301,61 @@ function LightingMode() {
     return Math.min(255, Math.max(0, n));
   }, []);
 
-  const selectedDeviceIdSet = useMemo(
-    () => new Set(selectedDeviceIds.map((id) => String(id))),
-    [selectedDeviceIds],
-  );
+  const selectedDeviceIdSet = useMemo(() => {
+    try {
+      return new Set(selectedDeviceIds.map((id) => String(id)));
+    } catch (err) {
+      console.error("useMemo(selectedDeviceIdSet) error:", err, { selectedDeviceIdsLength: Array.isArray(selectedDeviceIds) ? selectedDeviceIds.length : null });
+      return new Set<string>();
+    }
+  }, [selectedDeviceIds]);
 
   const selectedChannelSets = useMemo(() => {
-    const dmxChannels = new Set<number>();
-    const channelIds = new Set<string>();
-    if (!selectedDeviceIdSet.size) {
-      return { dmxChannels, channelIds };
-    }
+    try {
+      const dmxChannels = new Set<number>();
+      const channelIds = new Set<string>();
+      if (!selectedDeviceIdSet.size) {
+        return { dmxChannels, channelIds };
+      }
 
-    devices.forEach((device: any) => {
-      const id = String(device?.id ?? "");
-      if (!id || !selectedDeviceIdSet.has(id)) return;
-      if (device?.device === false) return;
-      const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-      if (type === "TRUSS") return;
-      const typeEntryId = device?.device_type_id ?? device?.deviceTypeId ?? null;
-      const typeEntry = typeEntryId
-        ? deviceTypes.find((entry) => entry.id === typeEntryId)
-        : undefined;
-      const channels =
-        typeEntry?.config?.length
-          ? typeEntry.config.map((channel, idx) => ({
-            key: idx,
-            name: channel.id,
-          }))
-          : Array.isArray(device?.channels)
-            ? device.channels
-            : [];
-      const baseRaw = device?.assigned_channel ?? device?.assignedChannel ?? 0;
-      const base = Number(baseRaw);
-      if (!Number.isFinite(base)) return;
-      channels.forEach((ch: any, idx: number) => {
-        const name = typeof ch?.name === "string" ? ch.name : "";
-        if (!name || name === "CH_NONE") return;
-        const key = typeof ch?.key === "number" ? ch.key : idx;
-        const channelNumber = base + key;
-        if (!Number.isFinite(channelNumber)) return;
-        dmxChannels.add(channelNumber);
-        channelIds.add(name);
+      devices.forEach((device: any) => {
+        const id = String(device?.id ?? "");
+        if (!id || !selectedDeviceIdSet.has(id)) return;
+        if (device?.device === false) return;
+        const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+        if (type === "TRUSS") return;
+        const typeEntryId = device?.device_type_id ?? device?.deviceTypeId ?? null;
+        const typeEntry = typeEntryId
+          ? deviceTypes.find((entry) => entry.id === typeEntryId)
+          : undefined;
+        const channels =
+          typeEntry?.config?.length
+            ? typeEntry.config.map((channel, idx) => ({
+              key: idx,
+              name: channel.id,
+            }))
+            : Array.isArray(device?.channels)
+              ? device.channels
+              : [];
+        const baseRaw = device?.assigned_channel ?? device?.assignedChannel ?? 0;
+        const base = Number(baseRaw);
+        if (!Number.isFinite(base)) return;
+        channels.forEach((ch: any, idx: number) => {
+          const name = typeof ch?.name === "string" ? ch.name : "";
+          if (!name || name === "CH_NONE") return;
+          const key = typeof ch?.key === "number" ? ch.key : idx;
+          const channelNumber = base + key;
+          if (!Number.isFinite(channelNumber)) return;
+          dmxChannels.add(channelNumber);
+          channelIds.add(name);
+        });
       });
-    });
 
-    return { dmxChannels, channelIds };
+      return { dmxChannels, channelIds };
+    } catch (err) {
+      console.error("useMemo(selectedChannelSets) error:", err, { devicesLength: Array.isArray(devices) ? devices.length : null, deviceTypesLength: Array.isArray(deviceTypes) ? deviceTypes.length : null });
+      return { dmxChannels: new Set<number>(), channelIds: new Set<string>() };
+    }
   }, [devices, deviceTypes, selectedDeviceIdSet]);
 
   const recordDmxChange = useCallback(
@@ -700,11 +722,11 @@ function LightingMode() {
     <main ref={layoutRef} className="grid grid-cols-[300px_1fr_300px] h-full relative">
       <main className='grid grid-rows-[auto_1fr]'>
         <main>
-          <div className="module flex justify-between p-1">
+          <div className="module flex justify-between items-center px-1 min-h-7">
             <p className="text-sm text-gray-400 font-bold">{t("lighting.palette.addDevice")}</p>
             {canConfigureDevices ? (
               <button
-                className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
                 onClick={() => setShowConfigDevicesWindow(true)}
               >
                 <i className="pi pi-ellipsis-h text-gray-500 text-[.8em]"></i>
@@ -726,8 +748,23 @@ function LightingMode() {
         </main>
         <main className='h-full'>
           <main className="overflow-hidden flex flex-col h-full">
-            <div className="module flex justify-between p-1">
+            <div className="module flex justify-between items-center px-1 min-h-7">
               <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
+              <div className="flex gap-1">
+                <button type="button" className="px-2 h-5 flex items-center text-[.6em] font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors bg-gray-800 hover:bg-gray-700 text-gray-400">
+                  <span className="flex items-center gap-1">Auto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent("lighting:create-folder"));
+                  }}
+                  className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer"
+                  title={t("lighting.folders.create", "Create folder")}
+                >
+                  <i className="pi pi-folder-plus text-gray-500 text-[.8em]"></i>
+                </button>
+              </div>
             </div>
             <div className="module-1 h-full">
               <DMXDevicesList
@@ -794,7 +831,7 @@ function LightingMode() {
             </div>
           )}
           <main className="overflow-hidden flex flex-col h-full">
-            <div className="module flex justify-between p-1">
+            <div className="module flex justify-between items-center px-1 min-h-7">
               <label
                 htmlFor="stage"
                 className="text-sm text-gray-500 w-100px flex items-center justify-between gap-1 cursor-pointer"
@@ -840,12 +877,12 @@ function LightingMode() {
               <div className="flex gap-1">
                 <button
                   onClick={() => (window as any).nevealdj?.openLightingScenesDir?.()}
-                  className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                  className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
                   title={scenesDir ? `${t('lighting.openDir')} (${scenesDir})` : t('lighting.openDir')}
                 >
                   <i className="pi pi-folder-open text-gray-500 text-[.8em]"></i>
                 </button>
-                <button className='border-gray-700 border-solid border rounded-full size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
+                <button className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
               </div>
             </div>
             <div className="h-full min-w-0 overflow-y-auto">
@@ -976,10 +1013,10 @@ function LightingMode() {
           onClose={() => setShowConfigDevicesWindow(false)}
         />
       )}
-      <main>
+      <main className='module-1 justify-end'>
         <main className="flex-row w-full">
           <main className='w-full'>
-            <div className="module flex justify-between p-1">
+            <div className="module flex justify-between items-center px-1 min-h-7">
               <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
             </div>
             <div className="module-1">
@@ -1013,14 +1050,14 @@ function LightingMode() {
                       ? "bg-red-300/80"
                       : "bg-emerald-300/80"
                     : highlight
-                      ? "bg-emerald-300/80"
+                      ? "bg-amber-300/80 cue-blink-bg"
                       : "bg-white/40";
                   const iconClass = isSet
                     ? canDelete
                       ? "text-red-300"
                       : "text-emerald-300"
                     : highlight
-                      ? "text-emerald-300"
+                      ? "text-amber-300 cue-blink-text"
                       : "text-gray-400";
                   return (
                     <div
@@ -1041,7 +1078,7 @@ function LightingMode() {
             </div>
           </main>
           <main>
-            <div className="module flex justify-between p-1">
+            <div className="module flex items-center justify-center min-h-7">
               <p className="text-sm text-gray-400 font-bold">Smooth</p>
             </div>
             <div className="module-1 h-full py-2 flex flex-col">
@@ -1067,63 +1104,6 @@ function LightingMode() {
             </div>
           </main>
         </main>
-        {/* <main className='w-full'>
-          <div className="module flex justify-between p-1">
-            <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
-          </div>
-          <div className="module-1">
-            <main className="grid grid-cols-[1fr_auto] gap-2">
-              <div className="grid grid-cols-3">
-                {cueSlots.map((slot) => {
-                  const cue = cueById.get(slot.id) ?? null;
-                  const isSet = cueIsSet(cue);
-                  const highlight = isCueRecording && !isSet;
-                  const label = cue?.name ?? slot.name;
-                  const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
-                    ? "bg-emerald-500/10"
-                    : highlight
-                      ? "bg-emerald-500/10"
-                      : ""}`;
-                  const lineClass = isSet
-                    ? "bg-emerald-300/80"
-                    : highlight
-                      ? "bg-emerald-300/80"
-                      : "bg-white/40";
-                  const iconClass = isSet
-                    ? "text-emerald-300"
-                    : highlight
-                      ? "text-emerald-300"
-                      : "text-gray-400";
-                  return (
-                    <div
-                      className={cellClass}
-                      key={slot.id}
-                      onClick={(event) => handleCueClick(slot.id, event)}
-                    >
-                      <div className={`h-px w-full ${lineClass}`}></div>
-                      <div className="flex justify-between py-1 text-[.8em] items-center">
-                        <i className={`pi pi-play text-[.8em] ${iconClass}`}></i>
-                        <div>{label}</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </main>
-          </div>
-        </main>
-        <main>
-          <span className="text-[.7em] text-gray-500 module">{t("lighting.cues.smooth")}</span>
-          <Fader
-            value={cueSmoothMs}
-            min={0}
-            max={2000}
-            height={150}
-            ticks={5}
-            onChange={handleSmoothChange}
-            progressive={true}
-          />
-        </main> */}
       </main>
     </main>
   );

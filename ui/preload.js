@@ -37,10 +37,12 @@ contextBridge.exposeInMainWorld('nevealdj', {
   listLightingDeviceTypes: () => ipcRenderer.invoke('lighting:list-device-types'),
   setLightingDeviceChannel: ({ path, deviceId, channel }) =>
     ipcRenderer.invoke('lighting:set-device-channel', { path, deviceId, channel }),
-  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType, deviceTypeId, channels, x, y, rotation, beamHeight }) =>
-    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, deviceTypeId, channels, x, y, rotation, beamHeight }),
+  setLightingDeviceMeta: ({ path, deviceId, name, enabled, deviceType, deviceTypeId, channels, x, y, rotation, beamHeight, folderId }) =>
+    ipcRenderer.invoke('lighting:set-device-meta', { path, deviceId, name, enabled, deviceType, deviceTypeId, channels, x, y, rotation, beamHeight, folderId }),
   setLightingDeviceTypes: ({ path, deviceTypes }) =>
     ipcRenderer.invoke('lighting:set-device-types', { path, deviceTypes }),
+  setLightingDeviceFolders: ({ path, deviceFolders }) =>
+    ipcRenderer.invoke('lighting:set-device-folders', { path, deviceFolders }),
   setLightingTrusses: ({ path, trusses }) =>
     ipcRenderer.invoke('lighting:set-trusses', { path, trusses }),
   setLightingSceneLayoutUnit: ({ path, unit }) =>

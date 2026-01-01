@@ -43,5 +43,8 @@
   "lighting.openDir": "Abrir carpeta de escenas",
   "lighting.noSceneLoaded": "No hay ningún escenario cargado.",
   "lighting.devices": "Dispositivos",
-  "lighting.selectSceneForDevices": "Selecciona o crea un escenario para ver dispositivos."
+  "lighting.selectSceneForDevices": "Selecciona o crea un escenario para ver dispositivos.",
+  "lighting.folders.create": "Crear carpeta",
+  "lighting.folders.defaultName": "Carpeta {index}",
+  "lighting.error.foldersSaveFailed": "No se pudieron guardar las carpetas."
 }
