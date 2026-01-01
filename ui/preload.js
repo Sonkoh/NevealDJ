@@ -3,6 +3,18 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('nevealdj', {
   ping: () => ipcRenderer.invoke('ping-engine'),
   expandWindow: (payload) => ipcRenderer.send('ui:expand-window', payload),
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
+  restoreWindow: () => ipcRenderer.invoke('window:restore'),
+  closeWindow: () => ipcRenderer.invoke('window:close'),
+  getWindowState: () => ipcRenderer.invoke('window:get-state'),
+  onWindowState: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('window:state', listener);
+    return () => {
+      ipcRenderer.removeListener('window:state', listener);
+    };
+  },
   getDecks: () => ipcRenderer.invoke('engine:get-decks'),
   getState: () => ipcRenderer.invoke('engine:get-state'),
   getDeck: (deckId) => ipcRenderer.invoke('engine:get-deck', deckId),

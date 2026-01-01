@@ -111,6 +111,14 @@ main {
   will-change: opacity;
 }
 
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cue-blink-bg,
   .cue-blink-text {

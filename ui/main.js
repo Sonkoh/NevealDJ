@@ -23,12 +23,14 @@ const loadAppStrings = () => {
 
 function createWindow() {
   const strings = loadAppStrings();
+  const isMac = process.platform === 'darwin';
   const win = new BrowserWindow({
     width: 1200,
     minWidth: 1200,
     minHeight: 550,
     height: 800,
-    fullscreen: true,
+    frame: false,
+    fullscreenable: isMac,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -38,6 +40,28 @@ function createWindow() {
   });
 
   win.loadFile(path.join(__dirname, 'dist', 'index.html'));
+  try {
+    win.setFullScreen(false);
+    if (!isMac) {
+      win.setFullScreenable(false);
+    }
+  } catch (error) {
+    console.warn('[main] Failed to disable fullscreen', error);
+  }
+  const emitWindowState = () => {
+    win.webContents.send("window:state", {
+      isMaximized: win.isMaximized(),
+      isMinimized: win.isMinimized(),
+      isFullScreen: win.isFullScreen(),
+    });
+  };
+  win.on("maximize", emitWindowState);
+  win.on("unmaximize", emitWindowState);
+  win.on("minimize", emitWindowState);
+  win.on("restore", emitWindowState);
+  win.on("enter-full-screen", emitWindowState);
+  win.on("leave-full-screen", emitWindowState);
+  win.on("ready-to-show", emitWindowState);
 }
 
 function createDeckWindow(payload, sender) {
@@ -121,6 +145,66 @@ ipcMain.on('ui:expand-window', (event, payload) => {
   } catch (error) {
     console.error('Failed to open deck window', error);
   }
+});
+
+ipcMain.handle('window:minimize', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return false;
+  if (win.isFullScreen()) return false;
+  if (!win.isMinimized()) {
+    win.minimize();
+  }
+  return true;
+});
+
+ipcMain.handle('window:maximize', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return false;
+  if (process.platform === 'darwin') {
+    if (!win.isFullScreen()) {
+      win.setFullScreen(true);
+    }
+    return true;
+  }
+  if (!win.isMaximized()) {
+    win.maximize();
+  }
+  return true;
+});
+
+ipcMain.handle('window:restore', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return false;
+  if (process.platform === 'darwin' && win.isFullScreen()) {
+    win.setFullScreen(false);
+    return true;
+  }
+  if (win.isMinimized()) {
+    win.restore();
+  } else if (win.isMaximized()) {
+    win.unmaximize();
+  } else {
+    win.restore();
+  }
+  return true;
+});
+
+ipcMain.handle('window:close', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return false;
+  win.close();
+  app.quit();
+  return true;
+});
+
+ipcMain.handle('window:get-state', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return null;
+  return {
+    isMaximized: win.isMaximized(),
+    isMinimized: win.isMinimized(),
+    isFullScreen: win.isFullScreen(),
+  };
 });
 
 app.on('window-all-closed', () => {
