@@ -587,7 +587,11 @@ module.exports = () => {
 
     ipcMain.handle("lighting:set-trusses", async (_event, payload) => {
         const path = typeof payload?.path === "string" && payload.path.trim() ? payload.path : undefined;
-        const trusses = Array.isArray(payload?.trusses) ? payload.trusses : [];
+        const trusses = Array.isArray(payload?.decorations)
+            ? payload.decorations
+            : Array.isArray(payload?.trusses)
+                ? payload.trusses
+                : [];
         try {
             return setSceneTrusses(path, trusses);
         } catch (err) {

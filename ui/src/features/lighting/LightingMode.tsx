@@ -764,7 +764,7 @@ function LightingMode() {
                   <label className="text-sm text-neutral-200">
                     {t('lighting.sceneNameLabel')}
                     <input
-                      className="mt-1 w-full px-3 py-2 rounded border border-neutral-600 bg-neutral-800 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                      className="mt-1 w-full px-3 py-2 rounded border border-neutral-600 bg-neutral-800 focus:outline-none focus:ring-2 focus:ring-emerald-400"
                       value={sceneName}
                       onChange={(e) => setSceneName(e.target.value)}
                       placeholder={t('lighting.scenePlaceholder')}
@@ -784,7 +784,7 @@ function LightingMode() {
                     <button
                       type="submit"
                       disabled={!sceneName.trim() || creating}
-                      className="px-3 py-2 rounded bg-amber-500 text-black font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                      className="px-3 py-2 rounded bg-emerald-500 text-black font-semibold hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
                     >
                       {creating ? t('common.saving') : t('common.save')}
                     </button>
@@ -1006,21 +1006,21 @@ function LightingMode() {
                       ? "bg-red-500/15"
                       : "bg-emerald-500/10"
                     : highlight
-                      ? "bg-amber-500/10"
+                      ? "bg-emerald-500/10"
                       : ""}`;
                   const lineClass = isSet
                     ? canDelete
                       ? "bg-red-300/80"
                       : "bg-emerald-300/80"
                     : highlight
-                      ? "bg-amber-300/80"
+                      ? "bg-emerald-300/80"
                       : "bg-white/40";
                   const iconClass = isSet
                     ? canDelete
                       ? "text-red-300"
                       : "text-emerald-300"
                     : highlight
-                      ? "text-amber-300"
+                      ? "text-emerald-300"
                       : "text-gray-400";
                   return (
                     <div
@@ -1082,17 +1082,17 @@ function LightingMode() {
                   const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
                     ? "bg-emerald-500/10"
                     : highlight
-                      ? "bg-amber-500/10"
+                      ? "bg-emerald-500/10"
                       : ""}`;
                   const lineClass = isSet
                     ? "bg-emerald-300/80"
                     : highlight
-                      ? "bg-amber-300/80"
+                      ? "bg-emerald-300/80"
                       : "bg-white/40";
                   const iconClass = isSet
                     ? "text-emerald-300"
                     : highlight
-                      ? "text-amber-300"
+                      ? "text-emerald-300"
                       : "text-gray-400";
                   return (
                     <div

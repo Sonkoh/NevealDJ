@@ -4,20 +4,37 @@ import Content from "./hooks/Content";
 import Drag from "./hooks/Drag";
 import { useLightingContext } from "../context/LightingContext";
 import { useWorkspaceViewContext } from "../context/WorkspaceViewContext";
-import { PALETTE } from "./constants";
+import { PALETTE, TRUSS_HEIGHT } from "./constants";
 import * as Cursor from "./hooks/Cursor";
 import SelectionSquare from "./hooks/SelectionSquare";
 import Guides from "./hooks/Guides";
 import ContextMenu from "./hooks/ContextMenu";
 import { useI18n } from "../../../i18n";
+import Scenary from "./devices/Scenary";
 
 const LEGACY_TRUSS_WIDTH_PCT = 40;
 
-const isTrussDevice = (device: any) => {
+const getDecorationTypeId = (device: any) => {
+    const raw = device?.ID ?? device?.device_type ?? device?.deviceType ?? device?.type ?? device?.kind;
+    const id = raw == null ? "" : String(raw).toUpperCase();
+    return id || "TRUSS";
+};
+
+const getDecorationHeight = (device: any, widthPx: number) => {
+    const height = Number(device?.height);
+    if (Number.isFinite(height)) return height;
+    const type = getDecorationTypeId(device);
+    if (type === "SCENARY") {
+        return Math.max(40, Math.round(widthPx * 0.3));
+    }
+    return TRUSS_HEIGHT;
+};
+
+const isDecorationDevice = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
-    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-    return type === "TRUSS";
+    const type = getDecorationTypeId(device);
+    return type === "TRUSS" || type === "SCENARY";
 };
 
 function Workspace() {
@@ -34,6 +51,49 @@ function Workspace() {
     } = useLightingContext();
     const { Controls, stageRef, zoom, pan } = useWorkspaceViewContext();
     const migratedSceneRef = useRef<string | null>(null);
+    const seededSceneRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        const scenePath =
+            configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+        if (!scenePath || sceneLoadedPath !== scenePath) return;
+        if (seededSceneRef.current === scenePath) return;
+        if (devices.length > 0) {
+            seededSceneRef.current = scenePath;
+            return;
+        }
+        const stage = stageRef.current;
+        if (!stage) return;
+        const rect = stage.getBoundingClientRect();
+        if (!rect || rect.width <= 0 || rect.height <= 0) return;
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const mapped = Cursor.mapClientToContent(stage, centerX, centerY, pan, zoom);
+        if (!mapped) return;
+
+        (async () => {
+            try {
+                const api = (window as any).nevealdj;
+                if (!api?.readLightingScene) return;
+                const scene = await api.readLightingScene(scenePath);
+                const decorationCount = Array.isArray(scene?.decorations)
+                    ? scene.decorations.length
+                    : Array.isArray(scene?.trusses)
+                        ? scene.trusses.length
+                        : 0;
+                const deviceCount = Array.isArray(scene?.devices) ? scene.devices.length : 0;
+                if (decorationCount || deviceCount) {
+                    seededSceneRef.current = scenePath;
+                    return;
+                }
+                seededSceneRef.current = scenePath;
+        await Scenary.create(scenePath, { x: mapped.x, y: mapped.y + 100 });
+            } catch (err) {
+                console.warn("[Workspace] failed to seed scenary", err);
+                seededSceneRef.current = null;
+            }
+        })();
+    }, [configScenePath, devices.length, pan, sceneLoadedPath, selectedScene, stageRef, zoom]);
 
     useEffect(() => {
         const scenePath =
@@ -73,9 +133,10 @@ function Workspace() {
                 x: (Number.isFinite(rawX) ? rawX : 0) * scaleX,
                 y: (Number.isFinite(rawY) ? rawY : 0) * scaleY,
             };
-            const truss = isTrussDevice(device);
+            const isDecoration = isDecorationDevice(device);
+            const decorationType = getDecorationTypeId(device);
             let nextWidth = device?.width;
-            if (truss) {
+            if (isDecoration && decorationType === "TRUSS") {
                 const widthPercent = Number.isFinite(Number(device?.width))
                     ? Number(device.width)
                     : LEGACY_TRUSS_WIDTH_PCT;
@@ -83,7 +144,7 @@ function Workspace() {
             }
             if (device && typeof device.render === "function") {
                 device.position = nextPos;
-                if (truss) {
+                if (isDecoration && decorationType === "TRUSS") {
                     device.width = nextWidth;
                 }
                 return device;
@@ -93,7 +154,7 @@ function Workspace() {
                 position: nextPos,
                 x: nextPos.x,
                 y: nextPos.y,
-                width: truss ? nextWidth : device?.width,
+                width: isDecoration && decorationType === "TRUSS" ? nextWidth : device?.width,
             };
         });
 
@@ -103,7 +164,7 @@ function Workspace() {
 
         if (api?.setLightingDeviceMeta) {
             nextDevices.forEach((device) => {
-                if (!device || isTrussDevice(device)) return;
+                if (!device || isDecorationDevice(device)) return;
                 const id = String(device.id ?? "");
                 if (!id) return;
                 const pos =
@@ -124,18 +185,28 @@ function Workspace() {
         if (api?.setLightingTrusses) {
             const trussLabel = t("lighting.deviceLabel.truss");
             const trusses = nextDevices
-                .filter((device) => isTrussDevice(device))
-                .map((device) => ({
-                    id: String(device?.id ?? ""),
-                    label: device?.label ?? device?.name ?? trussLabel,
-                    x: device?.position?.x ?? device?.x ?? 0,
-                    y: device?.position?.y ?? device?.y ?? 0,
-                    width: Number.isFinite(Number(device?.width))
+                .filter((device) => isDecorationDevice(device))
+                .map((device) => {
+                    const width = Number.isFinite(Number(device?.width))
                         ? Number(device.width)
-                        : (LEGACY_TRUSS_WIDTH_PCT / 100) * rect.width,
-                    rotation: Number.isFinite(Number(device?.rotation)) ? Number(device.rotation) : 0,
-                    color: device?.color ?? undefined,
-                }))
+                        : (LEGACY_TRUSS_WIDTH_PCT / 100) * rect.width;
+                    const type = getDecorationTypeId(device);
+                    const height =
+                        type === "SCENARY"
+                            ? getDecorationHeight(device, width)
+                            : undefined;
+                    return {
+                        id: String(device?.id ?? ""),
+                        label: device?.label ?? device?.name ?? trussLabel,
+                        type,
+                        x: device?.position?.x ?? device?.x ?? 0,
+                        y: device?.position?.y ?? device?.y ?? 0,
+                        width,
+                        height,
+                        rotation: Number.isFinite(Number(device?.rotation)) ? Number(device.rotation) : 0,
+                        color: device?.color ?? undefined,
+                    };
+                })
                 .filter((truss) => truss.id);
             tasks.push(api.setLightingTrusses({ path: scenePath, trusses }));
         }

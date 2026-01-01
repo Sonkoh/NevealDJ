@@ -5,16 +5,17 @@ class Scenary extends Device {
     public static readonly ID = "SCENARY" as const;
     public static readonly LABEL = "Scenary" as const;
     public static readonly device = false as const;
-    public static readonly icon = (<svg xmlns="http://www.w3.org/2000/svg" version="1.0" height={20} viewBox="0 0 497.000000 169.000000" preserveAspectRatio="xMidYMid meet">
+    public static readonly icon = (<svg xmlns="http://www.w3.org/2000/svg" version="1.0" width={32} viewBox="0 0 497.000000 169.000000" preserveAspectRatio="xMidYMid meet">
 
-        <g transform="translate(0.000000,169.000000) scale(0.100000,-0.100000)" fill="#000000" stroke="none">
-        </g>
-    </svg>)
+<g transform="translate(0.000000,169.000000) scale(0.100000,-0.100000)" fill="currentColor" stroke="none">
+<path d="M438 1155 l-438 -535 0 -310 0 -310 2485 0 2485 0 0 310 0 310 -437 535 -438 534 -1610 0 -1610 0 -437 -534z"/>
+</g>
+</svg>)
 
     public resizable: boolean = true
+    public rotable: boolean = false
 
     render(t?: (key: string, fallback?: string) => string) {
-        const translate = t ?? ((key: string, fallback?: string) => fallback ?? key);
         const width =
             typeof this.width === "number" && Number.isFinite(this.width)
                 ? this.width
@@ -34,7 +35,7 @@ class Scenary extends Device {
             <div
                 key={this.id}
                 data-device-id={this.id}
-                data-device-kind="truss"
+                data-device-kind="decoration"
                 className="absolute cursor-grab active:cursor-grabbing"
                 style={{
                     left: `${this.position?.x ?? 0}px`,
@@ -49,7 +50,7 @@ class Scenary extends Device {
                         width={width}
                         height={height}
                         viewBox={`0 0 ${width} ${height}`}
-                        className="block"
+                        className="block border-b-50 border-solid border-gray-600 border-x-0 border-t-0"
                         preserveAspectRatio="none"
                     >
                         <defs>
@@ -76,13 +77,6 @@ class Scenary extends Device {
                                 className="absolute top-1/2 -right-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
                             />
                         </>
-                    ) : null}
-                    {this.selected && !this.multiSelected && this.rotable ? (
-                        <div
-                            data-rotate-handle
-                            className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
-                            title={translate("lighting.handle.rotate", "Rotate")}
-                        />
                     ) : null}
                 </div>
             </div>

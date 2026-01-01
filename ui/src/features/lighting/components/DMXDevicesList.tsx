@@ -83,11 +83,14 @@ const normalizeDevices = (
     });
 };
 
-const normalizeTrusses = (input: any[], fallbackLabel: string): any[] => {
+const normalizeDecorations = (input: any[], fallbackLabel: string): any[] => {
     if (!Array.isArray(input)) return [];
     return input.map((item, index) => {
         const raw = item ?? {};
         const id = String(raw?.id ?? `truss-${index}`);
+        const rawType =
+            raw?.type ?? raw?.device_type ?? raw?.deviceType ?? raw?.kind ?? "TRUSS";
+        const decorationType = normalizeTypeId(rawType) ?? "TRUSS";
         const label =
             typeof raw?.label === "string" && raw.label.trim()
                 ? raw.label.trim()
@@ -95,15 +98,17 @@ const normalizeTrusses = (input: any[], fallbackLabel: string): any[] => {
         const x = Number.isFinite(raw?.x) ? raw.x : 50;
         const y = Number.isFinite(raw?.y) ? raw.y : 50;
         const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PX;
+        const height = Number.isFinite(raw?.height) ? raw.height : undefined;
         const rotation = Number.isFinite(raw?.rotation) ? raw.rotation : 0;
         const color = typeof raw?.color === "string" && raw.color.trim() ? raw.color : undefined;
         return {
             id,
             name: label,
             label,
-            device_type: "TRUSS",
+            device_type: decorationType,
             position: { x, y },
             width,
+            height,
             rotation,
             color,
             channels: [],
@@ -361,8 +366,12 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                     normalizedTypes,
                     getDefaultDeviceName,
                 );
-                const trusses = normalizeTrusses(
-                    Array.isArray(scene?.trusses) ? scene.trusses : [],
+                const decorations = normalizeDecorations(
+                    Array.isArray(scene?.decorations)
+                        ? scene.decorations
+                        : Array.isArray(scene?.trusses)
+                            ? scene.trusses
+                            : [],
                     t("lighting.deviceLabel.truss"),
                 );
                 const cues = normalizeCues(Array.isArray(scene?.cues) ? scene.cues : []);
@@ -372,7 +381,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 const title = typeof scene?.name === "string" && scene.name.trim()
                     ? scene.name.trim()
                     : activeScene.split(/[\\/]/).pop() || t("lighting.scene.defaultName");
-                setDevices([...trusses, ...list]);
+                setDevices([...decorations, ...list]);
                 setDeviceTypes(normalizedTypes);
                 setCues(cues);
                 setCueSmoothMs(Number.isFinite(smoothMs) ? Math.max(0, Math.round(smoothMs)) : 0);

@@ -165,9 +165,14 @@ pub struct LightingDevice {
 pub struct TrussLayout {
     pub id: String,
     pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", rename = "type", alias = "device_type", alias = "deviceType", alias = "kind")]
+    #[napi(js_name = "type")]
+    pub kind: Option<String>,
     pub x: f64,
     pub y: f64,
     pub width: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
     #[serde(default)]
     pub rotation: f64,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -43,9 +43,10 @@ type ResizeState = {
     anchorPxY: number;
     axisCos: number;
     axisSin: number;
-    startWidthPx: number;
+    startSizePx: number;
     startProjPx: number;
-    edge: "left" | "right";
+    edge: "left" | "right" | "top" | "bottom";
+    sizeKey: "width" | "height";
     pointerId: number;
 };
 
@@ -117,18 +118,36 @@ const buildSizeCache = (devices: any[], elementMap: Map<string, HTMLElement>, zo
         if (!widthPx && Number.isFinite(Number(device?.width))) {
             widthPx = Number(device.width);
         }
-        if (!heightPx && isTrussDevice(device)) {
-            heightPx = TRUSS_HEIGHT;
+        if (!heightPx && isDecorationDevice(device)) {
+            const widthFallback =
+                widthPx || (Number.isFinite(Number(device?.width)) ? Number(device.width) : DEFAULT_TRUSS_WIDTH_PX);
+            heightPx = getDecorationHeight(device, widthFallback);
         }
         sizeById.set(id, { widthPx, heightPx });
     });
     return sizeById;
 };
-const isTrussDevice = (device: any) => {
+const getDecorationTypeId = (device: any) => {
+    const raw = device?.ID ?? device?.device_type ?? device?.deviceType ?? device?.type ?? device?.kind;
+    const id = raw == null ? "" : String(raw).toUpperCase();
+    return id || "TRUSS";
+};
+
+const getDecorationHeight = (device: any, widthPx: number) => {
+    const height = Number(device?.height);
+    if (Number.isFinite(height)) return height;
+    const type = getDecorationTypeId(device);
+    if (type === "SCENARY") {
+        return Math.max(40, Math.round(widthPx * 0.3));
+    }
+    return TRUSS_HEIGHT;
+};
+
+const isDecorationDevice = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
-    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-    return type === "TRUSS";
+    const type = getDecorationTypeId(device);
+    return type === "TRUSS" || type === "SCENARY";
 };
 const isResizableDevice = (device: any) => Boolean(device?.resizable);
 const isRotatableDevice = (device: any) => Boolean(device?.rotable);
@@ -167,8 +186,10 @@ const getDeviceBounds = (
     if (!widthPx && Number.isFinite(Number(device?.width))) {
         widthPx = Number(device.width);
     }
-    if (!heightPx && isTrussDevice(device)) {
-        heightPx = TRUSS_HEIGHT;
+    if (!heightPx && isDecorationDevice(device)) {
+        const widthFallback =
+            widthPx || (Number.isFinite(Number(device?.width)) ? Number(device.width) : DEFAULT_TRUSS_WIDTH_PX);
+        heightPx = getDecorationHeight(device, widthFallback);
     }
     const left = centerX - widthPx / 2;
     const right = centerX + widthPx / 2;
@@ -282,19 +303,29 @@ const applyDevicePositionStyles = (
         el.style.top = `${pos.y}px`;
     }
 };
-const toTrussLayout = (device: any, fallbackLabel: string) => {
+const toDecorationLayout = (device: any, fallbackLabel: string) => {
     const pos =
         device?.position && typeof device.position === "object"
             ? device.position
             : { x: device?.x ?? 0, y: device?.y ?? 0 };
     const width = Number(device?.width);
     const rotation = Number(device?.rotation);
+    const heightRaw = Number(device?.height);
+    const type = getDecorationTypeId(device);
+    const computedHeight =
+        Number.isFinite(heightRaw)
+            ? heightRaw
+            : type === "SCENARY"
+                ? Math.max(40, Math.round((Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX) * 0.3))
+                : undefined;
     return {
         id: String(device?.id ?? ""),
         label: device?.label ?? device?.name ?? fallbackLabel,
+        type,
         x: Number.isFinite(pos?.x) ? pos.x : 0,
         y: Number.isFinite(pos?.y) ? pos.y : 0,
         width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX,
+        height: computedHeight,
         rotation: Number.isFinite(rotation) ? rotation : 0,
         color: device?.color ?? undefined,
     };
@@ -552,7 +583,7 @@ function Drag() {
             const resizeHandle = target?.closest?.("[data-resize-edge]") as HTMLElement | null;
             if (resizeHandle) {
                 const edge = resizeHandle.getAttribute("data-resize-edge");
-                if (edge !== "left" && edge !== "right") return;
+                if (edge !== "left" && edge !== "right" && edge !== "top" && edge !== "bottom") return;
                 const deviceEl = resizeHandle.closest("[data-device-id]") as HTMLElement | null;
                 const deviceId = deviceEl?.getAttribute("data-device-id");
                 if (!deviceId) return;
@@ -590,23 +621,25 @@ function Drag() {
                     zoomRef.current,
                 );
                 if (!mapped) return;
-                const widthPx = Number.isFinite(Number(device.width))
-                    ? Number(device.width)
-                    : DEFAULT_TRUSS_WIDTH_PX;
-                const halfPx = widthPx / 2;
                 const rotationRad = (Number(device.rotation) || 0) * (Math.PI / 180);
-                const axisCos = Math.cos(rotationRad);
-                const axisSin = Math.sin(rotationRad);
+                const sizeKey = edge === "left" || edge === "right" ? "width" : "height";
+                const axisCos = sizeKey === "width" ? Math.cos(rotationRad) : -Math.sin(rotationRad);
+                const axisSin = sizeKey === "width" ? Math.sin(rotationRad) : Math.cos(rotationRad);
                 const pos =
                     device?.position && typeof device.position === "object"
                         ? device.position
                         : { x: device?.x ?? 0, y: device?.y ?? 0 };
                 const centerPxX = Number(pos?.x ?? 0);
                 const centerPxY = Number(pos?.y ?? 0);
-                const anchorPxX =
-                    edge === "left" ? centerPxX + axisCos * halfPx : centerPxX - axisCos * halfPx;
-                const anchorPxY =
-                    edge === "left" ? centerPxY + axisSin * halfPx : centerPxY - axisSin * halfPx;
+                const widthPx = Number.isFinite(Number(device.width))
+                    ? Number(device.width)
+                    : DEFAULT_TRUSS_WIDTH_PX;
+                const heightPx = getDecorationHeight(device, widthPx);
+                const startSizePx = sizeKey === "width" ? widthPx : heightPx;
+                const halfPx = startSizePx / 2;
+                const anchorSign = edge === "left" || edge === "top" ? 1 : -1;
+                const anchorPxX = centerPxX + axisCos * halfPx * anchorSign;
+                const anchorPxY = centerPxY + axisSin * halfPx * anchorSign;
                 const vx0 = mapped.x - anchorPxX;
                 const vy0 = mapped.y - anchorPxY;
                 const startProjPx = vx0 * axisCos + vy0 * axisSin;
@@ -616,9 +649,10 @@ function Drag() {
                     anchorPxY,
                     axisCos,
                     axisSin,
-                    startWidthPx: widthPx,
+                    startSizePx,
                     startProjPx,
                     edge,
+                    sizeKey,
                     pointerId: event.pointerId,
                 };
                 if (nextSelected !== currentSelected) {
@@ -644,7 +678,7 @@ function Drag() {
                 const deviceId = deviceEl.getAttribute("data-device-id");
                 if (!deviceId) return;
                 const device = devicesRef.current.find((d: any) => String(d.id) === String(deviceId));
-                if (interactionLocked && device && isTrussDevice(device)) {
+                if (interactionLocked && device && isDecorationDevice(device)) {
                     event.preventDefault();
                     return;
                 }
@@ -772,8 +806,8 @@ function Drag() {
                 .map((id) => list.find((device: any) => String(device.id) === String(id)))
                 .filter(Boolean) as any[];
             if (!targets.length) return;
-            const trussTargets = targets.filter((device) => isTrussDevice(device));
-            const deviceTargets = targets.filter((device) => !isTrussDevice(device));
+            const trussTargets = targets.filter((device) => isDecorationDevice(device));
+            const deviceTargets = targets.filter((device) => !isDecorationDevice(device));
             const tasks: Promise<unknown>[] = [];
             if (trussTargets.length) {
                 const removeIds = new Set(trussTargets.map((t) => String(t.id)));
@@ -782,8 +816,12 @@ function Drag() {
                     tasks.push(
                         (async () => {
                             const sceneData = await api.readLightingScene(path);
-                            const trusses = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
-                            const next = trusses.filter((truss: any) => !removeIds.has(String(truss?.id)));
+                            const decorations = Array.isArray(sceneData?.decorations)
+                                ? sceneData.decorations
+                                : Array.isArray(sceneData?.trusses)
+                                    ? sceneData.trusses
+                                    : [];
+                            const next = decorations.filter((entry: any) => !removeIds.has(String(entry?.id)));
                             await api.setLightingTrusses({ path, trusses: next });
                             trussTargets.forEach((truss) => {
                                 window.dispatchEvent(
@@ -894,14 +932,14 @@ function Drag() {
                 const vy = mapped.y - resize.anchorPxY;
                 const proj = vx * resize.axisCos + vy * resize.axisSin;
                 const delta = proj - resize.startProjPx;
-                const signedDelta = resize.edge === "right" ? delta : -delta;
-                const rawWidthPx = Math.max(2, resize.startWidthPx + signedDelta);
-                const snappedWidthPx = Math.max(
+                const signedDelta = resize.edge === "right" || resize.edge === "bottom" ? delta : -delta;
+                const rawSizePx = Math.max(2, resize.startSizePx + signedDelta);
+                const snappedSizePx = Math.max(
                     RESIZE_STEP_PX,
-                    Math.round(rawWidthPx / RESIZE_STEP_PX) * RESIZE_STEP_PX,
+                    Math.round(rawSizePx / RESIZE_STEP_PX) * RESIZE_STEP_PX,
                 );
-                const direction = resize.edge === "left" ? -1 : 1;
-                const halfPx = snappedWidthPx / 2;
+                const direction = resize.edge === "left" || resize.edge === "top" ? -1 : 1;
+                const halfPx = snappedSizePx / 2;
                 const newCenterPxX = resize.anchorPxX + resize.axisCos * halfPx * direction;
                 const newCenterPxY = resize.anchorPxY + resize.axisSin * halfPx * direction;
                 const newCenterX = clamp(newCenterPxX, MIN_POS, MAX_POS);
@@ -912,10 +950,16 @@ function Drag() {
                         const nextPos = { x: newCenterX, y: newCenterY };
                         if (device && typeof device.render === "function") {
                             device.position = nextPos;
-                            device.width = snappedWidthPx;
+                            if (resize.sizeKey === "width") {
+                                device.width = snappedSizePx;
+                            } else {
+                                device.height = snappedSizePx;
+                            }
                             return device;
                         }
-                        return { ...device, position: nextPos, width: snappedWidthPx };
+                        return resize.sizeKey === "width"
+                            ? { ...device, position: nextPos, width: snappedSizePx }
+                            : { ...device, position: nextPos, height: snappedSizePx };
                     }),
                 );
                 return;
@@ -937,17 +981,17 @@ function Drag() {
                 const dxPx = mapped.x - deviceDrag.startX;
                 const dyPx = mapped.y - deviceDrag.startY;
                 const step = MOVE_STEP_PX;
+                const snappedDx = step > 0 ? Math.round(dxPx / step) * step : dxPx;
+                const snappedDy = step > 0 ? Math.round(dyPx / step) * step : dyPx;
                 const nextPositions: Record<string, { x: number; y: number }> = {};
                 for (const id of deviceDrag.ids) {
                     const origin = deviceDrag.origins[id];
                     if (!origin) continue;
-                    const rawX = origin.x + dxPx;
-                    const rawY = origin.y + dyPx;
-                    const snappedX = step > 0 ? Math.round(rawX / step) * step : rawX;
-                    const snappedY = step > 0 ? Math.round(rawY / step) * step : rawY;
+                    const rawX = origin.x + snappedDx;
+                    const rawY = origin.y + snappedDy;
                     nextPositions[id] = {
-                        x: clamp(snappedX, MIN_POS, MAX_POS),
-                        y: clamp(snappedY, MIN_POS, MAX_POS),
+                        x: clamp(rawX, MIN_POS, MAX_POS),
+                        y: clamp(rawY, MIN_POS, MAX_POS),
                     };
                 }
                 deviceDrag.lastPositions = nextPositions;
@@ -1002,7 +1046,7 @@ function Drag() {
                     const rotatedDevice = devicesRef.current.find(
                         (device: any) => String(device.id) === String(rotation.id),
                     );
-                    if (rotatedDevice && !isTrussDevice(rotatedDevice)) {
+                    if (rotatedDevice && !isDecorationDevice(rotatedDevice)) {
                         const rotationValue = Number(rotatedDevice.rotation);
                         if (Number.isFinite(rotationValue)) {
                             try {
@@ -1021,8 +1065,8 @@ function Drag() {
                         }
                     } else {
                         const trusses = devicesRef.current
-                            .filter((device: any) => isTrussDevice(device))
-                            .map((device: any) => toTrussLayout(device, trussLabel))
+                            .filter((device: any) => isDecorationDevice(device))
+                            .map((device: any) => toDecorationLayout(device, trussLabel))
                             .filter((truss: any) => truss.id);
                         try {
                             const api = (window as any).nevealdj;
@@ -1056,7 +1100,7 @@ function Drag() {
                     const beamDevice = devicesRef.current.find(
                         (device: any) => String(device.id) === String(beam.id),
                     );
-                    if (beamDevice && !isTrussDevice(beamDevice)) {
+                    if (beamDevice && !isDecorationDevice(beamDevice)) {
                         const beamHeight = Number(beamDevice.beam_height);
                         if (Number.isFinite(beamHeight)) {
                             try {
@@ -1093,8 +1137,8 @@ function Drag() {
                 const path = scenePathRef.current ?? undefined;
                 if (path) {
                     const trusses = devicesRef.current
-                        .filter((device: any) => isTrussDevice(device))
-                        .map((device: any) => toTrussLayout(device, trussLabel))
+                        .filter((device: any) => isDecorationDevice(device))
+                        .map((device: any) => toDecorationLayout(device, trussLabel))
                         .filter((truss: any) => truss.id);
                     try {
                         const api = (window as any).nevealdj;
@@ -1154,7 +1198,7 @@ function Drag() {
                     deviceDrag.ids.forEach((id) => {
                         const device = devicesRef.current.find((d: any) => String(d.id) === String(id));
                         if (!device) return;
-                        if (isTrussDevice(device)) {
+                        if (isDecorationDevice(device)) {
                             trussIds.add(String(device.id));
                             return;
                         }
@@ -1179,8 +1223,8 @@ function Drag() {
                     });
                     if (trussIds.size) {
                         const trusses = devicesRef.current
-                            .filter((device: any) => isTrussDevice(device))
-                            .map((device: any) => toTrussLayout(device, trussLabel))
+                            .filter((device: any) => isDecorationDevice(device))
+                            .map((device: any) => toDecorationLayout(device, trussLabel))
                             .filter((truss: any) => truss.id);
                         try {
                             const api = (window as any).nevealdj;

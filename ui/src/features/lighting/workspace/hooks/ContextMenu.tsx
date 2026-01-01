@@ -34,7 +34,7 @@ type MenuState = {
 };
 
 type ClipboardItem = {
-    kind: "device" | "truss";
+    kind: "device" | "decoration";
     position: { x: number; y: number };
     name?: string;
     label?: string;
@@ -43,6 +43,7 @@ type ClipboardItem = {
     device_type_id?: string;
     typeId?: string;
     width?: number;
+    height?: number;
     rotation?: number;
     beam_height?: number;
     color?: string;
@@ -61,11 +62,11 @@ PALETTE.forEach((Item: any) => {
     if (id) paletteById.set(id, Item);
 });
 
-const isTrussDevice = (device: any) => {
+const isDecorationDevice = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
     const type = String(device.ID ?? device.device_type ?? device.deviceType ?? device.type ?? "").toUpperCase();
-    return type === "TRUSS";
+    return type === "TRUSS" || type === "SCENARY";
 };
 
 const getDeviceTypeId = (device: any) => {
@@ -85,11 +86,14 @@ const getDevicePosition = (device: any) => {
     return { x, y };
 };
 
-const normalizeSceneTrusses = (input: any[], fallbackLabel: string): any[] => {
+const normalizeSceneDecorations = (input: any[], fallbackLabel: string): any[] => {
     if (!Array.isArray(input)) return [];
     return input.map((item, index) => {
         const raw = item ?? {};
         const id = String(raw?.id ?? `truss-${index}`);
+        const rawType =
+            raw?.type ?? raw?.device_type ?? raw?.deviceType ?? raw?.kind ?? "TRUSS";
+        const type = String(rawType).trim().toUpperCase() || "TRUSS";
         const label =
             typeof raw?.label === "string" && raw.label.trim()
                 ? raw.label.trim()
@@ -97,6 +101,7 @@ const normalizeSceneTrusses = (input: any[], fallbackLabel: string): any[] => {
         const x = Number.isFinite(raw?.x) ? raw.x : 50;
         const y = Number.isFinite(raw?.y) ? raw.y : 50;
         const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PX;
+        const height = Number.isFinite(raw?.height) ? raw.height : undefined;
         const rotation = Number.isFinite(raw?.rotation) ? raw.rotation : 0;
         const color = typeof raw?.color === "string" && raw.color.trim() ? raw.color : undefined;
         return {
@@ -104,9 +109,10 @@ const normalizeSceneTrusses = (input: any[], fallbackLabel: string): any[] => {
             id,
             name: label,
             label,
-            device_type: "TRUSS",
+            device_type: type,
             position: { x, y },
             width,
+            height,
             rotation,
             color,
         };
@@ -170,15 +176,19 @@ export default function ContextMenu() {
             .map((device) => {
                 const position = getDevicePosition(device);
                 if (!position) return null;
-                if (isTrussDevice(device)) {
+                if (isDecorationDevice(device)) {
                     const width = Number(device?.width);
+                    const height = Number(device?.height);
                     const rotation = Number(device?.rotation);
+                    const typeId = getDeviceTypeId(device) || "TRUSS";
                     return {
-                        kind: "truss",
+                        kind: "decoration",
                         position,
                         label: device?.label ?? device?.name ?? trussLabel,
                         name: device?.name ?? device?.label,
+                        typeId,
                         width: Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX,
+                        height: Number.isFinite(height) ? height : undefined,
                         rotation: Number.isFinite(rotation) ? rotation : 0,
                         color: device?.color ?? undefined,
                     } as ClipboardItem;
@@ -244,8 +254,8 @@ export default function ContextMenu() {
                 }
             });
 
-            const trussFallback = fallback.filter((device) => isTrussDevice(device));
-            const deviceFallback = fallback.filter((device) => !isTrussDevice(device));
+            const decorationFallback = fallback.filter((device) => isDecorationDevice(device));
+            const deviceFallback = fallback.filter((device) => !isDecorationDevice(device));
 
             if (deviceFallback.length) {
                 if (!api?.deleteLightingDevice) {
@@ -277,7 +287,7 @@ export default function ContextMenu() {
                 );
             }
 
-            if (trussFallback.length) {
+            if (decorationFallback.length) {
                 if (!api?.readLightingScene || !api?.setLightingTrusses) {
                     notifyError(t("lighting.error.apiUnavailable"), "lighting");
                     return;
@@ -285,14 +295,18 @@ export default function ContextMenu() {
                 tasks.push(
                     (async () => {
                         const sceneData = await api.readLightingScene(scenePath);
-                        const trusses = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
-                        const removeIds = new Set(trussFallback.map((truss) => String(truss?.id)));
-                        const next = trusses.filter((truss: any) => !removeIds.has(String(truss?.id)));
+                        const decorations = Array.isArray(sceneData?.decorations)
+                            ? sceneData.decorations
+                            : Array.isArray(sceneData?.trusses)
+                                ? sceneData.trusses
+                                : [];
+                        const removeIds = new Set(decorationFallback.map((entry) => String(entry?.id)));
+                        const next = decorations.filter((entry: any) => !removeIds.has(String(entry?.id)));
                         await api.setLightingTrusses({ path: scenePath, trusses: next });
-                        trussFallback.forEach((truss) => {
+                        decorationFallback.forEach((entry) => {
                             window.dispatchEvent(
                                 new CustomEvent("dmx-device-removed", {
-                                    detail: { deviceId: String(truss?.id ?? "") },
+                                    detail: { deviceId: String(entry?.id ?? "") },
                                 }),
                             );
                         });
@@ -380,52 +394,61 @@ export default function ContextMenu() {
                 return { item, index, position: { x, y } };
             });
 
-            const trussEntries = positioned
-                .filter((entry) => entry.item.kind === "truss")
+            const decorationEntries = positioned
+                .filter((entry) => entry.item.kind === "decoration")
                 .map((entry) => ({ ...entry, id: String(nextId()) }));
-            const trussIdByIndex = new Map<number, string>(
-                trussEntries.map((entry) => [entry.index, entry.id]),
+            const decorationIdByIndex = new Map<number, string>(
+                decorationEntries.map((entry) => [entry.index, entry.id]),
             );
             const deviceIdByIndex = new Map<number, string>();
 
-            if (trussEntries.length) {
+            if (decorationEntries.length) {
                 if (!api?.readLightingScene || !api?.setLightingTrusses) {
                     notifyError(t("lighting.error.apiUnavailable"), "lighting");
                     return;
                 }
                 try {
                     const sceneData = await api.readLightingScene(scenePath);
-                    const existing = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
-                    const newTrusses = trussEntries.map(({ item, id, position }) => ({
+                    const existing = Array.isArray(sceneData?.decorations)
+                        ? sceneData.decorations
+                        : Array.isArray(sceneData?.trusses)
+                            ? sceneData.trusses
+                            : [];
+                    const newDecorations = decorationEntries.map(({ item, id, position }) => ({
                         id,
                         label: item.label ?? item.name ?? trussLabel,
+                        type: item.typeId ?? "TRUSS",
                         x: position.x,
                         y: position.y,
                         width:
                             Number.isFinite(Number(item.width)) ? Number(item.width) : DEFAULT_TRUSS_WIDTH_PX,
+                        height: Number.isFinite(Number(item.height)) ? Number(item.height) : undefined,
                         rotation: Number.isFinite(Number(item.rotation)) ? Number(item.rotation) : 0,
                         color: item.color ?? undefined,
                     }));
-                    await api.setLightingTrusses({ path: scenePath, trusses: [...existing, ...newTrusses] });
-                    const TrussClass = paletteById.get("TRUSS");
-                    if (TrussClass) {
-                        newTrusses.forEach((truss) => {
-                            const trussDevice: any = new TrussClass(
-                                truss.id,
-                                truss.label ?? trussLabel,
-                                [],
-                                { x: truss.x, y: truss.y },
-                            );
-                            trussDevice.device_type = "TRUSS";
-                            trussDevice.width = truss.width;
-                            trussDevice.rotation = truss.rotation;
-                            trussDevice.color = truss.color;
-                            trussDevice.label = truss.label;
-                            addDevice(trussDevice);
-                        });
-                    }
+                    await api.setLightingTrusses({ path: scenePath, trusses: [...existing, ...newDecorations] });
+                    newDecorations.forEach((decoration) => {
+                        const typeId = String(decoration.type ?? "TRUSS").toUpperCase();
+                        const DecorationClass = paletteById.get(typeId) ?? paletteById.get("TRUSS");
+                        if (!DecorationClass) return;
+                        const decorationDevice: any = new DecorationClass(
+                            decoration.id,
+                            decoration.label ?? trussLabel,
+                            [],
+                            { x: decoration.x, y: decoration.y },
+                        );
+                        decorationDevice.device_type = typeId;
+                        decorationDevice.width = decoration.width;
+                        if (decoration.height !== undefined) {
+                            decorationDevice.height = decoration.height;
+                        }
+                        decorationDevice.rotation = decoration.rotation;
+                        decorationDevice.color = decoration.color;
+                        decorationDevice.label = decoration.label;
+                        addDevice(decorationDevice);
+                    });
                 } catch (err) {
-                    console.warn("[ContextMenu] failed to paste trusses", err);
+                    console.warn("[ContextMenu] failed to paste decorations", err);
                     notifyError(t("lighting.error.pasteTrussesFailed"), "lighting");
                 }
             }
@@ -504,8 +527,8 @@ export default function ContextMenu() {
 
             const createdIds = positioned
                 .map((entry) =>
-                    entry.item.kind === "truss"
-                        ? trussIdByIndex.get(entry.index)
+                    entry.item.kind === "decoration"
+                        ? decorationIdByIndex.get(entry.index)
                         : deviceIdByIndex.get(entry.index),
                 )
                 .filter(Boolean) as string[];
@@ -581,8 +604,12 @@ export default function ContextMenu() {
         }
         try {
             const scene = await api.undoLightingScene(scenePath);
-            const trusses = normalizeSceneTrusses(
-                Array.isArray(scene?.trusses) ? scene.trusses : [],
+            const trusses = normalizeSceneDecorations(
+                Array.isArray(scene?.decorations)
+                    ? scene.decorations
+                    : Array.isArray(scene?.trusses)
+                        ? scene.trusses
+                        : [],
                 trussLabel,
             );
             const devices = Array.isArray(scene?.devices) ? scene.devices : [];

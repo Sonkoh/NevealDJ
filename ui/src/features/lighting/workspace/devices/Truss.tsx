@@ -37,7 +37,7 @@ class Truss extends Device {
             <div
                 key={this.id}
                 data-device-id={this.id}
-                data-device-kind="truss"
+                data-device-kind="decoration"
                 className="absolute cursor-grab active:cursor-grabbing"
                 style={{
                     left: `${this.position?.x ?? 0}px`,

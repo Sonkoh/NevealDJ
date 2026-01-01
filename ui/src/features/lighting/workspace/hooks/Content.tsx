@@ -74,11 +74,17 @@ const buildRenderSignature = (
     ].join("|");
 };
 
-const isTruss = (device: any) => {
+const isDecoration = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
     const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-    return type === "TRUSS";
+    return type === "TRUSS" || type === "SCENARY";
+};
+
+const isScenary = (device: any) => {
+    if (!device) return false;
+    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+    return type === "SCENARY";
 };
 
 type DeviceRendererProps = {
@@ -113,17 +119,22 @@ type DevicesLayerProps = {
 
 const DevicesLayer = memo(
     function DevicesLayer({ devices, selectedIdSet, multiSelected, t, locale }: DevicesLayerProps) {
-        const { trusses, normalDevices } = useMemo(() => {
-            const nextTrusses: Device[] = [];
+        const { scenaries, decorations, normalDevices } = useMemo(() => {
+            const nextScenaries: Device[] = [];
+            const nextDecorations: Device[] = [];
             const nextDevices: Device[] = [];
             devices.forEach((device) => {
-                if (isTruss(device)) {
-                    nextTrusses.push(device);
+                if (isDecoration(device)) {
+                    if (isScenary(device)) {
+                        nextScenaries.push(device);
+                    } else {
+                        nextDecorations.push(device);
+                    }
                 } else {
                     nextDevices.push(device);
                 }
             });
-            return { trusses: nextTrusses, normalDevices: nextDevices };
+            return { scenaries: nextScenaries, decorations: nextDecorations, normalDevices: nextDevices };
         }, [devices]);
 
         const renderDevice = (device: Device, index: number) => {
@@ -156,7 +167,8 @@ const DevicesLayer = memo(
 
         return (
             <>
-                {trusses.map(renderDevice)}
+                {scenaries.map(renderDevice)}
+                {decorations.map(renderDevice)}
                 {normalDevices.map(renderDevice)}
             </>
         );

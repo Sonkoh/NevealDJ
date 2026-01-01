@@ -6,11 +6,11 @@ import Fader from "../../../shared/components/Fader";
 import { Channels } from "../workspace/devices/Channel";
 import DMXChannel from "./DMXChannel";
 
-const isTrussDevice = (device: any) => {
+const isDecorationDevice = (device: any) => {
   if (!device) return false;
   if (device.device === false) return true;
   const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-  return type === "TRUSS";
+  return type === "TRUSS" || type === "SCENARY";
 };
 
 const channelNameKey = (id: unknown) => {
@@ -146,7 +146,7 @@ export default function DMXChannelsView({
     devices.forEach((device: any) => {
       const id = String(device?.id ?? "");
       if (!id || !selectedIdSet.has(id)) return;
-      if (isTrussDevice(device)) return;
+      if (isDecorationDevice(device)) return;
       const typeEntryId = device?.device_type_id ?? device?.deviceTypeId ?? null;
       const typeEntry = deviceTypes.find((entry) => entry.id === typeEntryId);
       const channels =

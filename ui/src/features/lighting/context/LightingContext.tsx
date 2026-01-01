@@ -288,6 +288,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
             if (item.label !== undefined) instance.label = item.label;
             const width = Number(item.width);
             if (Number.isFinite(width)) instance.width = width;
+            const height = Number(item.height);
+            if (Number.isFinite(height)) instance.height = height;
             const rotation = Number(item.rotation);
             if (Number.isFinite(rotation)) instance.rotation = rotation;
             const beamHeight = Number(item.beam_height ?? item.beamHeight);

@@ -68,80 +68,94 @@ export default class Device {
         return new Promise(async (resolve, reject) => {
             try {
                 if (!scene || scene === "none") return reject("Not scene loaded");
-                switch (this.ID) {
-                    case 'TRUSS':
-                        const api = (window as any).nevealdj;
-                        if (!api?.readLightingScene || !api?.setLightingTrusses) {
-                            return reject("Lighting API unavailable");
-                        }
-                        const safePosition = {
-                            x: position?.x ?? 0,
-                            y: position?.y ?? 0,
-                        };
-                        const id = String(nextId());
-                        const label =
-                            typeof (this as any).LABEL === "string" && (this as any).LABEL.trim()
-                                ? (this as any).LABEL.trim()
-                                : "Truss";
-                        let existing: any[] = [];
-                        try {
-                            const sceneData = await api.readLightingScene(scene);
-                            existing = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
-                        } catch (err) {
-                            console.warn("[Device.create] Failed to read trusses from scene", err);
-                            return reject(err);
-                        }
-                        const truss = {
-                            id,
-                            label,
-                            x: safePosition.x,
-                            y: safePosition.y,
-                            width: DEFAULT_TRUSS_WIDTH_PX,
-                            rotation: 0,
-                        };
-                        await api.setLightingTrusses({
-                            path: scene,
-                            trusses: [...existing, truss],
-                        });
-                        const trussDevice: Device = new this(id, label, [], safePosition);
-                        trussDevice.device_type = "TRUSS";
-                        trussDevice.width = truss.width;
-                        trussDevice.rotation = truss.rotation;
-                        trussDevice.label = truss.label;
-                        window.dispatchEvent(
-                            new CustomEvent('nevealdj:palette-device-created', { detail: { device: trussDevice, node: truss } }),
-                        );
-                        resolve({ device: trussDevice, node: truss });
-                        break;
-                    default:
-                        const updated = await (window as any).nevealdj?.addLightingDevice?.(
-                            scene,
-                            this.ID,
-                            deviceTypeId,
-                        );
-                        const node = updated?.devices?.[updated.devices.length - 1];
-                        if (!node) return reject("Failed to create device");
-                        if (position) {
-                            try {
-                                await (window as any).nevealdj?.setLightingDeviceMeta?.({
-                                    path: scene,
-                                    deviceId: String(node.id),
-                                    x: position.x,
-                                    y: position.y,
-                                });
-                                node.position = { x: position.x, y: position.y };
-                            } catch (err) {
-                                console.warn("[Device.create] Failed to persist device position", err);
-                            }
-                        }
-                        const device: Device = new this(node.id, node.name, node.channels, position);
-                        if (deviceTypeId) {
-                            device.device_type_id = deviceTypeId;
-                        }
-                        window.dispatchEvent(new CustomEvent('nevealdj:palette-device-created', { detail: { device, node } }));
-                        resolve({ device, node });
-                        break;
+                const isDecoration = (this as any).device === false;
+                if (isDecoration) {
+                    const api = (window as any).nevealdj;
+                    if (!api?.readLightingScene || !api?.setLightingTrusses) {
+                        return reject("Lighting API unavailable");
+                    }
+                    const safePosition = {
+                        x: position?.x ?? 0,
+                        y: position?.y ?? 0,
+                    };
+                    const id = String(nextId());
+                    const label =
+                        typeof (this as any).LABEL === "string" && (this as any).LABEL.trim()
+                            ? (this as any).LABEL.trim()
+                            : "Decoration";
+                    let existing: any[] = [];
+                    try {
+                        const sceneData = await api.readLightingScene(scene);
+                        existing = Array.isArray(sceneData?.decorations)
+                            ? sceneData.decorations
+                            : Array.isArray(sceneData?.trusses)
+                                ? sceneData.trusses
+                                : [];
+                    } catch (err) {
+                        console.warn("[Device.create] Failed to read decorations from scene", err);
+                        return reject(err);
+                    }
+                    const type = String((this as any).ID ?? "").toUpperCase() || "TRUSS";
+                    const width = DEFAULT_TRUSS_WIDTH_PX;
+                    const height =
+                        type === "SCENARY"
+                            ? Math.max(40, Math.round(width * 0.3))
+                            : undefined;
+                    const decoration = {
+                        id,
+                        label,
+                        type,
+                        x: safePosition.x,
+                        y: safePosition.y,
+                        width,
+                        height,
+                        rotation: 0,
+                    };
+                    await api.setLightingTrusses({
+                        path: scene,
+                        trusses: [...existing, decoration],
+                    });
+                    const decorationDevice: Device = new this(id, label, [], safePosition);
+                    decorationDevice.device_type = type;
+                    decorationDevice.width = width;
+                    if (height !== undefined) {
+                        decorationDevice.height = height;
+                    }
+                    decorationDevice.rotation = decoration.rotation;
+                    decorationDevice.label = decoration.label;
+                    window.dispatchEvent(
+                        new CustomEvent('nevealdj:palette-device-created', { detail: { device: decorationDevice, node: decoration } }),
+                    );
+                    resolve({ device: decorationDevice, node: decoration });
+                    return;
                 }
+
+                const updated = await (window as any).nevealdj?.addLightingDevice?.(
+                    scene,
+                    this.ID,
+                    deviceTypeId,
+                );
+                const node = updated?.devices?.[updated.devices.length - 1];
+                if (!node) return reject("Failed to create device");
+                if (position) {
+                    try {
+                        await (window as any).nevealdj?.setLightingDeviceMeta?.({
+                            path: scene,
+                            deviceId: String(node.id),
+                            x: position.x,
+                            y: position.y,
+                        });
+                        node.position = { x: position.x, y: position.y };
+                    } catch (err) {
+                        console.warn("[Device.create] Failed to persist device position", err);
+                    }
+                }
+                const device: Device = new this(node.id, node.name, node.channels, position);
+                if (deviceTypeId) {
+                    device.device_type_id = deviceTypeId;
+                }
+                window.dispatchEvent(new CustomEvent('nevealdj:palette-device-created', { detail: { device, node } }));
+                resolve({ device, node });
             } catch (err) {
                 console.warn("Failed to add device", err);
                 return reject(err);
@@ -161,8 +175,12 @@ export default class Device {
                     throw new Error("Lighting API unavailable");
                 }
                 const sceneData = await api.readLightingScene(scene);
-                const trusses = Array.isArray(sceneData?.trusses) ? sceneData.trusses : [];
-                const next = trusses.filter((truss: any) => String(truss?.id) !== String(this.id));
+                const decorations = Array.isArray(sceneData?.decorations)
+                    ? sceneData.decorations
+                    : Array.isArray(sceneData?.trusses)
+                        ? sceneData.trusses
+                        : [];
+                const next = decorations.filter((entry: any) => String(entry?.id) !== String(this.id));
                 await api.setLightingTrusses({ path: scene ?? undefined, trusses: next });
             } else {
                 if (!api?.deleteLightingDevice) {

@@ -153,9 +153,11 @@ export declare function setSceneTrusses(path: string | undefined | null, trusses
 export interface TrussLayout {
   id: string
   label?: string
+  type?: string
   x: number
   y: number
   width: number
+  height?: number
   rotation: number
   color?: string
 }
