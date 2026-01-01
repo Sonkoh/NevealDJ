@@ -44,6 +44,7 @@ PALETTE.forEach((entry) => {
 export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
     const windowRef = useRef<HTMLDivElement>(null);
     const dragRef = useRef<DragState | null>(null);
+    const lastSelectedTypeRef = useRef<string | null>(null);
     const [position, setPosition] = useState(DEFAULT_POSITION);
     const { deviceTypes, setDeviceTypes, configScenePath, selectedScene, devices, setDevices } = useLightingContext();
     const [loadingTypes, setLoadingTypes] = useState(false);
@@ -262,16 +263,21 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
 
     useEffect(() => {
         if (!selectedType) {
+            lastSelectedTypeRef.current = null;
             setNameDraft("");
             setDraftDeviceId("");
             setDraftConfig([]);
             setDraftType(null);
             return;
         }
-        setNameDraft(selectedType.name);
-        setDraftDeviceId(selectedType.deviceId);
-        setDraftConfig(buildConfigArray(selectedType.config));
-    }, [buildConfigArray, selectedType]);
+        const selectionChanged = lastSelectedTypeRef.current !== selectedType.id;
+        if (selectionChanged || !isDirty) {
+            setNameDraft(selectedType.name);
+            setDraftDeviceId(selectedType.deviceId);
+            setDraftConfig(buildConfigArray(selectedType.config));
+        }
+        lastSelectedTypeRef.current = selectedType.id;
+    }, [buildConfigArray, isDirty, selectedType]);
 
     const persistDeviceTypes = async (nextList: DeviceTypeEntry[]) => {
         if (!scenePath) return;
