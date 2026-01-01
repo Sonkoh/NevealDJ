@@ -10,7 +10,7 @@ import SelectionSquare from "./hooks/SelectionSquare";
 import Guides from "./hooks/Guides";
 import ContextMenu from "./hooks/ContextMenu";
 import { useI18n } from "../../../i18n";
-import Scenary from "./devices/Scenary";
+import Stage from "./devices/Stage";
 
 const LEGACY_TRUSS_WIDTH_PCT = 40;
 
@@ -24,7 +24,7 @@ const getDecorationHeight = (device: any, widthPx: number) => {
     const height = Number(device?.height);
     if (Number.isFinite(height)) return height;
     const type = getDecorationTypeId(device);
-    if (type === "SCENARY") {
+    if (type === "STAGE") {
         return Math.max(40, Math.round(widthPx * 0.3));
     }
     return TRUSS_HEIGHT;
@@ -34,7 +34,7 @@ const isDecorationDevice = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
     const type = getDecorationTypeId(device);
-    return type === "TRUSS" || type === "SCENARY";
+    return type === "TRUSS" || type === "STAGE";
 };
 
 function Workspace() {
@@ -87,9 +87,9 @@ function Workspace() {
                     return;
                 }
                 seededSceneRef.current = scenePath;
-        await Scenary.create(scenePath, { x: mapped.x, y: mapped.y + 100 });
+        await Stage.create(scenePath, { x: mapped.x, y: mapped.y + 100 });
             } catch (err) {
-                console.warn("[Workspace] failed to seed scenary", err);
+                console.warn("[Workspace] failed to seed stage", err);
                 seededSceneRef.current = null;
             }
         })();
@@ -192,7 +192,7 @@ function Workspace() {
                         : (LEGACY_TRUSS_WIDTH_PCT / 100) * rect.width;
                     const type = getDecorationTypeId(device);
                     const height =
-                        type === "SCENARY"
+                        type === "STAGE"
                             ? getDecorationHeight(device, width)
                             : undefined;
                     return {

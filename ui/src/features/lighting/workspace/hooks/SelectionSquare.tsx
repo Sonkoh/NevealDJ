@@ -63,7 +63,7 @@ export default function SelectionSquare() {
         if (!device) return false;
         if (device.device === false) return true;
         const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-        return type === "TRUSS" || type === "SCENARY";
+        return type === "TRUSS" || type === "STAGE";
     }, []);
 
     useEffect(() => {

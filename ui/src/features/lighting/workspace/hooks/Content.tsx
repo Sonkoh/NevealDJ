@@ -78,13 +78,13 @@ const isDecoration = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
     const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-    return type === "TRUSS" || type === "SCENARY";
+    return type === "TRUSS" || type === "STAGE";
 };
 
-const isScenary = (device: any) => {
+const isStage = (device: any) => {
     if (!device) return false;
     const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-    return type === "SCENARY";
+    return type === "STAGE";
 };
 
 type DeviceRendererProps = {
@@ -125,7 +125,7 @@ const DevicesLayer = memo(
             const nextDevices: Device[] = [];
             devices.forEach((device) => {
                 if (isDecoration(device)) {
-                    if (isScenary(device)) {
+                    if (isStage(device)) {
                         nextScenaries.push(device);
                     } else {
                         nextDecorations.push(device);

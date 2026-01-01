@@ -1,9 +1,9 @@
 import Device from "./Device";
 import { DEFAULT_TRUSS_WIDTH_PX } from "../constants";
 
-class Scenary extends Device {
-    public static readonly ID = "SCENARY" as const;
-    public static readonly LABEL = "Scenary" as const;
+class Stage extends Device {
+    public static readonly ID = "STAGE" as const;
+    public static readonly LABEL = "Stage" as const;
     public static readonly device = false as const;
     public static readonly icon = (<svg xmlns="http://www.w3.org/2000/svg" version="1.0" width={32} viewBox="0 0 497.000000 169.000000" preserveAspectRatio="xMidYMid meet">
 
@@ -25,7 +25,7 @@ class Scenary extends Device {
             ? heightRaw
             : Math.max(40, Math.round(width * 0.3));
         const offset = Math.min(height, Math.floor(width / 2));
-        const gradientId = `scenary-gradient-${String(this.id).replace(/[^a-zA-Z0-9_-]/g, "") || "default"}`;
+        const gradientId = `stage-gradient-${String(this.id).replace(/[^a-zA-Z0-9_-]/g, "") || "default"}`;
         const points = `${offset},0 ${width - offset},0 ${width},${height} 0,${height}`;
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
@@ -84,4 +84,4 @@ class Scenary extends Device {
     }
 }
 
-export default Scenary;
+export default Stage;

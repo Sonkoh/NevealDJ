@@ -15,7 +15,7 @@ import ConfigDevicesWindow from './components/ConfigDevicesWindow';
 import Fader from '../../shared/components/Fader';
 import { getDmxValue } from './context/dmxStore';
 import DMXChannel from './components/DMXChannel';
-import Scenary from './workspace/devices/Scenary';
+import Stage from './workspace/devices/Stage';
 
 class SceneErrorBoundary extends React.Component<
   { onError: (error: Error) => void; children: React.ReactNode },
@@ -721,7 +721,7 @@ function LightingMode() {
               : <></>
             }
 
-            <PaletteBar palette={[Truss, Scenary]} />
+            <PaletteBar palette={[Truss, Stage]} />
           </div>
         </main>
         <main className='h-full'>
@@ -796,12 +796,12 @@ function LightingMode() {
           <main className="overflow-hidden flex flex-col h-full">
             <div className="module flex justify-between p-1">
               <label
-                htmlFor="scenary"
+                htmlFor="stage"
                 className="text-sm text-gray-500 w-100px flex items-center justify-between gap-1 cursor-pointer"
               >
                 <i className="pi pi-angle-left"></i>
                 <select
-                  id="scenary"
+                  id="stage"
                   className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
                   value={selectedScene}
                   onChange={(e) => {

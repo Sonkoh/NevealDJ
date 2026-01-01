@@ -4,7 +4,7 @@ import type Device from "./devices/Device";
 import ParLed from "./devices/ParLed";
 import Strobe from "./devices/Strobe";
 import BeamLight from "./devices/Beam";
-import Scenary from "./devices/Scenary";
+import Stage from "./devices/Stage";
 
 export const TRUSS_HEIGHT = 25;
 export const DEFAULT_TRUSS_WIDTH_PX = 390;
@@ -23,7 +23,7 @@ export const MAX_POS = 10000;
 
 export const PALETTE: (typeof Device)[] = [
     Truss,
-    Scenary,
+    Stage,
     ParLed,
     BeamLight,
     Strobe,

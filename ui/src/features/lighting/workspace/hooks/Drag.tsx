@@ -137,7 +137,7 @@ const getDecorationHeight = (device: any, widthPx: number) => {
     const height = Number(device?.height);
     if (Number.isFinite(height)) return height;
     const type = getDecorationTypeId(device);
-    if (type === "SCENARY") {
+    if (type === "STAGE") {
         return Math.max(40, Math.round(widthPx * 0.3));
     }
     return TRUSS_HEIGHT;
@@ -147,7 +147,7 @@ const isDecorationDevice = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
     const type = getDecorationTypeId(device);
-    return type === "TRUSS" || type === "SCENARY";
+    return type === "TRUSS" || type === "STAGE";
 };
 const isResizableDevice = (device: any) => Boolean(device?.resizable);
 const isRotatableDevice = (device: any) => Boolean(device?.rotable);
@@ -315,7 +315,7 @@ const toDecorationLayout = (device: any, fallbackLabel: string) => {
     const computedHeight =
         Number.isFinite(heightRaw)
             ? heightRaw
-            : type === "SCENARY"
+            : type === "STAGE"
                 ? Math.max(40, Math.round((Number.isFinite(width) ? width : DEFAULT_TRUSS_WIDTH_PX) * 0.3))
                 : undefined;
     return {

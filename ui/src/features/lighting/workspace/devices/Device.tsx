@@ -98,7 +98,7 @@ export default class Device {
                     const type = String((this as any).ID ?? "").toUpperCase() || "TRUSS";
                     const width = DEFAULT_TRUSS_WIDTH_PX;
                     const height =
-                        type === "SCENARY"
+                        type === "STAGE"
                             ? Math.max(40, Math.round(width * 0.3))
                             : undefined;
                     const decoration = {
