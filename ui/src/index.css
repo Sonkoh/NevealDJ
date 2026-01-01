@@ -78,6 +78,12 @@ main {
   letter-spacing: 0.08em;
 }
 
+[data-interaction-locked="true"] [data-rotate-handle],
+[data-interaction-locked="true"] [data-beam-handle],
+[data-interaction-locked="true"] [data-resize-edge] {
+  display: none !important;
+}
+
 [role="treeitem"] {
   outline: none;
 }

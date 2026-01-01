@@ -43,6 +43,7 @@ const buildRenderSignature = (
     const rotation = normalizeNumber(device?.rotation);
     const width = normalizeNumber(device?.width);
     const beamHeight = normalizeNumber(device?.beam_height ?? device?.beamHeight);
+    const height = normalizeNumber(device?.height);
     const type = String(device?.ID ?? device?.device_type ?? device?.deviceType ?? device?.type ?? "");
     const name = device?.name ?? "";
     const label = device?.label ?? "";
@@ -61,6 +62,7 @@ const buildRenderSignature = (
         position.x,
         position.y,
         width,
+        height,
         rotation,
         beamHeight,
         name,
@@ -125,6 +127,9 @@ const DevicesLayer = memo(
         }, [devices]);
 
         const renderDevice = (device: Device, index: number) => {
+            if (!device || typeof (device as any).render !== "function") {
+                return null;
+            }
             const id = String((device as any)?.id ?? "");
             const selected = selectedIdSet.has(id);
             const deviceMultiSelected = selected && multiSelected;
@@ -166,18 +171,17 @@ function Content({ devices }: { devices: Device[] }) {
     const { t, language } = useI18n();
     const { pan, zoom } = useWorkspaceViewContext();
     const { selectedDeviceIds } = useLightingContext();
+    const selectedIdSet = useMemo(
+        () => new Set(selectedDeviceIds.map((id) => String(id))),
+        [selectedDeviceIds],
+    );
+    const multiSelected = selectedDeviceIds.length > 1;
     if (devices.length === 0)
         return (
             <div className="absolute inset-0 flex items-center justify-center text-gray-500 text-sm">
                 {t("lighting.workspace.empty")}
             </div>
         );
-
-    const selectedIdSet = useMemo(
-        () => new Set(selectedDeviceIds.map((id) => String(id))),
-        [selectedDeviceIds],
-    );
-    const multiSelected = selectedDeviceIds.length > 1;
 
     const style: CSSProperties = {
         position: 'absolute',

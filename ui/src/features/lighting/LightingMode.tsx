@@ -15,6 +15,7 @@ import ConfigDevicesWindow from './components/ConfigDevicesWindow';
 import Fader from '../../shared/components/Fader';
 import { getDmxValue } from './context/dmxStore';
 import DMXChannel from './components/DMXChannel';
+import Scenary from './workspace/devices/Scenary';
 
 class SceneErrorBoundary extends React.Component<
   { onError: (error: Error) => void; children: React.ReactNode },
@@ -66,10 +67,15 @@ function LightingMode() {
   const [activeBottomTab, setActiveBottomTab] = useState<"dmx" | "channels">("dmx");
   const [isCueRecording, setIsCueRecording] = useState<boolean>(false);
   const [cueRecordMode, setCueRecordMode] = useState<"dmx" | "channels">("dmx");
+  const [shiftHeld, setShiftHeld] = useState<boolean>(false);
+  const [dmxPage, setDmxPage] = useState<number>(0);
+  const [channelsPage, setChannelsPage] = useState<number>(0);
+  const [channelsTotal, setChannelsTotal] = useState<number>(0);
   const [changedDmxChannels, setChangedDmxChannels] = useState<Set<number>>(new Set());
   const [changedChannelIds, setChangedChannelIds] = useState<Set<string>>(new Set());
   const recordedDmxRef = useRef<Map<number, number>>(new Map());
   const recordedChannelRef = useRef<Map<string, number>>(new Map());
+  const recordedChannelDevicesRef = useRef<Map<string, string[]>>(new Map());
   const cueTransitionRef = useRef<number | null>(null);
   const cueModeWarnedRef = useRef<boolean>(false);
   const layoutRef = useRef<HTMLElement>(null);
@@ -177,7 +183,7 @@ function LightingMode() {
     configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
   const cueSlots = useMemo(
     () =>
-      Array.from({ length: 18 }, (_, idx) => {
+      Array.from({ length: 17 }, (_, idx) => {
         const id = `C${idx + 1}`;
         return { id, name: id };
       }),
@@ -204,9 +210,23 @@ function LightingMode() {
     return hasChannels || hasDmx;
   }, []);
 
+  const PAGE_SIZE = 32;
+  const dmxTotal = 512;
+  const dmxMaxPage = Math.max(0, Math.ceil(dmxTotal / PAGE_SIZE) - 1);
+  const channelsMaxPage = Math.max(0, Math.ceil(channelsTotal / PAGE_SIZE) - 1);
+
+  useEffect(() => {
+    setDmxPage((prev) => Math.max(0, Math.min(dmxMaxPage, prev)));
+  }, [dmxMaxPage]);
+
+  useEffect(() => {
+    setChannelsPage((prev) => Math.max(0, Math.min(channelsMaxPage, prev)));
+  }, [channelsMaxPage]);
+
   const resetCueRecording = useCallback(() => {
     recordedDmxRef.current.clear();
     recordedChannelRef.current.clear();
+    recordedChannelDevicesRef.current.clear();
     setChangedDmxChannels(new Set());
     setChangedChannelIds(new Set());
     cueModeWarnedRef.current = false;
@@ -231,6 +251,28 @@ function LightingMode() {
   useEffect(() => {
     stopCueRecording();
   }, [cueScenePath, stopCueRecording]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Shift") {
+        setShiftHeld(true);
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Shift") {
+        setShiftHeld(false);
+      }
+    };
+    const handleBlur = () => setShiftHeld(false);
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -372,6 +414,7 @@ function LightingMode() {
       if (!selectedChannelSets.channelIds.has(id)) return;
       const value = clampByte(raw);
       recordedChannelRef.current.set(id, value);
+      recordedChannelDevicesRef.current.set(id, Array.from(selectedDeviceIdSet.values()));
       setChangedChannelIds((prev) => {
         if (prev.has(id)) return prev;
         const next = new Set(prev);
@@ -406,6 +449,7 @@ function LightingMode() {
       if (!selectedChannelSets.channelIds.has(id)) return;
       if (recordedChannelRef.current.has(id)) {
         recordedChannelRef.current.delete(id);
+        recordedChannelDevicesRef.current.delete(id);
         setChangedChannelIds((prev) => {
           if (!prev.has(id)) return prev;
           const next = new Set(prev);
@@ -416,6 +460,7 @@ function LightingMode() {
       }
       const value = clampByte(raw);
       recordedChannelRef.current.set(id, value);
+      recordedChannelDevicesRef.current.set(id, Array.from(selectedDeviceIdSet.values()));
       setChangedChannelIds((prev) => {
         if (prev.has(id)) return prev;
         const next = new Set(prev);
@@ -434,12 +479,13 @@ function LightingMode() {
   );
 
   const resolveChannelTargets = useCallback(
-    (channelId: string) => {
+    (channelId: string, deviceFilter?: Set<string>) => {
       const targets = new Set<number>();
       const id = channelId.trim();
       if (!id) return targets;
       devices.forEach((device: any) => {
         if (!device) return;
+        if (deviceFilter && !deviceFilter.has(String(device?.id ?? ""))) return;
         if (device.device === false) return;
         const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
         if (type === "TRUSS") return;
@@ -511,6 +557,21 @@ function LightingMode() {
     [cueSmoothMs, setDmxValue],
   );
 
+  const handleResetCue = useCallback(
+    (event?: React.MouseEvent) => {
+      event?.preventDefault();
+      if (isCueRecording) {
+        stopCueRecording();
+      }
+      const targets = new Map<number, number>();
+      for (let i = 0; i < 512; i += 1) {
+        targets.set(i, 0);
+      }
+      applyCueTargets(targets);
+    },
+    [applyCueTargets, isCueRecording, stopCueRecording],
+  );
+
   const applyCue = useCallback(
     (cue: (typeof cues)[number]) => {
       const targets = new Map<number, number>();
@@ -518,7 +579,14 @@ function LightingMode() {
         const id = typeof entry?.id === "string" ? entry.id.trim() : "";
         if (!id) return;
         const value = clampByte(entry?.value ?? 0);
-        const mapped = resolveChannelTargets(id);
+        const rawDeviceIds = Array.isArray((entry as any)?.deviceIds)
+          ? (entry as any).deviceIds
+          : Array.isArray((entry as any)?.device_ids)
+            ? (entry as any).device_ids
+            : [];
+        const deviceFilter =
+          rawDeviceIds.length > 0 ? new Set(rawDeviceIds.map((val: any) => String(val))) : undefined;
+        const mapped = resolveChannelTargets(id, deviceFilter);
         mapped.forEach((channel) => {
           targets.set(channel, value);
         });
@@ -590,10 +658,12 @@ function LightingMode() {
             : [];
         const channels =
           cueRecordMode === "channels"
-            ? Array.from(recordedChannelRef.current.entries()).map(([cid, value]) => ({
-              id: cid,
-              value,
-            }))
+            ? Array.from(recordedChannelRef.current.entries()).map(([cid, value]) => {
+              const deviceIds = recordedChannelDevicesRef.current.get(cid);
+              return deviceIds && deviceIds.length
+                ? { id: cid, value, deviceIds }
+                : { id: cid, value };
+            })
             : [];
         if (!dmx.length && !channels.length) return;
         const nextCue = {
@@ -651,7 +721,7 @@ function LightingMode() {
               : <></>
             }
 
-            <PaletteBar palette={[Truss]} />
+            <PaletteBar palette={[Truss, Scenary]} />
           </div>
         </main>
         <main className='h-full'>
@@ -836,6 +906,36 @@ function LightingMode() {
             <main className="flex flex-row module-1">
               <button
                 type="button"
+                onClick={() => {
+                  if (activeBottomTab === "dmx") {
+                    setDmxPage((prev) => Math.max(0, prev - 1));
+                  } else {
+                    setChannelsPage((prev) => Math.max(0, prev - 1));
+                  }
+                }}
+                disabled={activeBottomTab === "dmx" ? dmxPage === 0 : channelsPage === 0}
+                className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
+                title={t("common.prev", "Prev")}
+              >
+                <i className="pi pi-angle-left"></i>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeBottomTab === "dmx") {
+                    setDmxPage((prev) => Math.min(dmxMaxPage, prev + 1));
+                  } else {
+                    setChannelsPage((prev) => Math.min(channelsMaxPage, prev + 1));
+                  }
+                }}
+                disabled={activeBottomTab === "dmx" ? dmxPage >= dmxMaxPage : channelsPage >= channelsMaxPage}
+                className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
+                title={t("common.next", "Next")}
+              >
+                <i className="pi pi-angle-right"></i>
+              </button>
+              <button
+                type="button"
                 onClick={toggleCueRecording}
                 className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${isCueRecording
                   ? "border-red-400 text-red-200"
@@ -851,7 +951,7 @@ function LightingMode() {
           </main>
           {activeBottomTab === "dmx" ? (
             <DMXView
-              range={[...Array(32).keys()]}
+              range={Array.from({ length: PAGE_SIZE }, (_, idx) => dmxPage * PAGE_SIZE + idx)}
               recording={isCueRecording}
               highlightedChannels={changedDmxChannels}
               onChannelChange={recordDmxChange}
@@ -863,6 +963,9 @@ function LightingMode() {
               highlightedChannelIds={changedChannelIds}
               onChannelChange={recordChannelIdChange}
               onChannelToggle={toggleChannelIdRecord}
+              page={channelsPage}
+              pageSize={PAGE_SIZE}
+              onTotalChange={setChannelsTotal}
             />
           )}
         </main>
@@ -881,23 +984,41 @@ function LightingMode() {
             </div>
             <div className="module-1">
               <main className="grid grid-cols-3">
+                <div
+                  className="module-1 flex-1 cursor-pointer px-2 pt-2 bg-red-500/10"
+                  onClick={handleResetCue}
+                  title="RESET"
+                >
+                  <div className="h-px w-full bg-red-300/80"></div>
+                  <div className="flex justify-between py-1 text-[.8em] items-center">
+                    <i className="pi pi-refresh text-[.8em] text-red-300"></i>
+                    <div>RESET</div>
+                  </div>
+                </div>
                 {cueSlots.map((slot) => {
                   const cue = cueById.get(slot.id) ?? null;
                   const isSet = cueIsSet(cue);
                   const highlight = isCueRecording && !isSet;
+                  const canDelete = shiftHeld && isSet;
                   const label = cue?.name ?? slot.name;
                   const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
-                    ? "bg-emerald-500/10"
+                    ? canDelete
+                      ? "bg-red-500/15"
+                      : "bg-emerald-500/10"
                     : highlight
                       ? "bg-amber-500/10"
                       : ""}`;
                   const lineClass = isSet
-                    ? "bg-emerald-300/80"
+                    ? canDelete
+                      ? "bg-red-300/80"
+                      : "bg-emerald-300/80"
                     : highlight
                       ? "bg-amber-300/80"
                       : "bg-white/40";
                   const iconClass = isSet
-                    ? "text-emerald-300"
+                    ? canDelete
+                      ? "text-red-300"
+                      : "text-emerald-300"
                     : highlight
                       ? "text-amber-300"
                       : "text-gray-400";
@@ -937,7 +1058,7 @@ function LightingMode() {
                 value={cueSmoothMs}
                 min={0}
                 max={1000}
-                style={{height: "100%", maxHeight: "100%", margin: "0"}}
+                style={{ height: "100%", maxHeight: "100%", margin: "0" }}
                 ticks={10}
                 onChange={handleSmoothChange}
                 progressive={true}

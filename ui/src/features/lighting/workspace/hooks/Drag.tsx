@@ -312,7 +312,7 @@ function Drag() {
         configScenePath,
         selectedScene,
     } = useLightingContext();
-    const { stageRef, pan, zoom, setPan } = useWorkspaceViewContext();
+    const { stageRef, pan, zoom, setPan, interactionLocked } = useWorkspaceViewContext();
     const trussLabel = t("lighting.deviceLabel.truss");
     const panRef = useRef(pan);
     const zoomRef = useRef(zoom);
@@ -431,6 +431,14 @@ function Drag() {
                 } catch (err) {
                     // ignore focus errors
                 }
+                if (interactionLocked) {
+                    if (nextSelected !== currentSelected) {
+                        setSelectedDeviceIds(nextSelected);
+                    }
+                    setActiveDeviceId(String(deviceId));
+                    event.preventDefault();
+                    return;
+                }
                 const mapped = mapClientToContent(
                     stage,
                     event.clientX,
@@ -493,6 +501,14 @@ function Drag() {
                     stage.focus();
                 } catch (err) {
                     // ignore focus errors
+                }
+                if (interactionLocked) {
+                    if (nextSelected !== currentSelected) {
+                        setSelectedDeviceIds(nextSelected);
+                    }
+                    setActiveDeviceId(String(deviceId));
+                    event.preventDefault();
+                    return;
                 }
                 const mapped = mapClientToContent(
                     stage,
@@ -558,6 +574,14 @@ function Drag() {
                 } catch (err) {
                     // ignore focus errors
                 }
+                if (interactionLocked) {
+                    if (nextSelected !== currentSelected) {
+                        setSelectedDeviceIds(nextSelected);
+                    }
+                    setActiveDeviceId(String(deviceId));
+                    event.preventDefault();
+                    return;
+                }
                 const mapped = mapClientToContent(
                     stage,
                     event.clientX,
@@ -619,6 +643,11 @@ function Drag() {
             if (deviceEl) {
                 const deviceId = deviceEl.getAttribute("data-device-id");
                 if (!deviceId) return;
+                const device = devicesRef.current.find((d: any) => String(d.id) === String(deviceId));
+                if (interactionLocked && device && isTrussDevice(device)) {
+                    event.preventDefault();
+                    return;
+                }
                 const isShift = event.shiftKey;
                 const currentSelected = selectedIdsRef.current;
                 const alreadySelected = currentSelected.includes(String(deviceId));
@@ -629,6 +658,14 @@ function Drag() {
                     }
                 } else if (!alreadySelected) {
                     nextSelected = [String(deviceId)];
+                }
+                if (interactionLocked) {
+                    if (nextSelected !== currentSelected) {
+                        setSelectedDeviceIds(nextSelected);
+                    }
+                    setActiveDeviceId(String(deviceId));
+                    event.preventDefault();
+                    return;
                 }
                 const stageRect = stage.getBoundingClientRect();
                 const mapped = mapClientToContentWithRect(
@@ -705,7 +742,7 @@ function Drag() {
         return () => {
             stage.removeEventListener("pointerdown", handlePointerDown);
         };
-    }, [setActiveDeviceId, setDraggingCursor, setSelectedDeviceIds, stageRef]);
+    }, [interactionLocked, setActiveDeviceId, setDraggingCursor, setSelectedDeviceIds, stageRef]);
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {

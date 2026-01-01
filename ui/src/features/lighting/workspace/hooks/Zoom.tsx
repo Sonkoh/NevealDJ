@@ -16,6 +16,11 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
     const { t } = useI18n();
     const [zoom, setZoom] = useState<number>(1);
     const [pan, setPanState] = useState<Pan>({ x: 0, y: 0 });
+    const [interactionLocked, setInteractionLocked] = useState<boolean>(false);
+
+    const toggleInteractionLock = useCallback(() => {
+        setInteractionLocked((prev) => !prev);
+    }, []);
 
     const setPan = useCallback((next: Pan) => {
         setPanState(next);
@@ -75,9 +80,29 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
         // we intentionally avoid including stageRef.current in deps
     }, [zoom, pan, stageRef]);
 
+    useEffect(() => {
+        const stage = stageRef.current;
+        if (!stage) return;
+        stage.setAttribute("data-interaction-locked", interactionLocked ? "true" : "false");
+        return () => {
+            stage.removeAttribute("data-interaction-locked");
+        };
+    }, [interactionLocked, stageRef]);
+
     function Controls() {
         return (
             <div className="absolute right-3 bottom-3 flex flex-col gap-2">
+                <button
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        toggleInteractionLock();
+                    }}
+                    className="h-7 w-7 rounded-full border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm"
+                    title={interactionLocked ? t("lighting.locked", "Locked") : t("lighting.unlocked", "Unlocked")}
+                    aria-pressed={interactionLocked}
+                >
+                    <i className={`pi ${interactionLocked ? "pi-lock" : "pi-lock-open"} text-sm`}></i>
+                </button>
                 <button
                     onClick={(e) => {
                         e.stopPropagation();
@@ -112,5 +137,18 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
         );
     }
 
-    return { Controls, zoom, pan, setZoom, setPan, zoomAtPoint, zoomIn, zoomOut, zoomReset };
+    return {
+        Controls,
+        zoom,
+        pan,
+        setZoom,
+        setPan,
+        zoomAtPoint,
+        zoomIn,
+        zoomOut,
+        zoomReset,
+        interactionLocked,
+        setInteractionLocked,
+        toggleInteractionLock,
+    };
 }

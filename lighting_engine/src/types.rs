@@ -108,6 +108,8 @@ pub struct SceneCueChannel {
     pub id: String,
     #[serde(default)]
     pub value: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty", alias = "deviceIds", alias = "device_ids")]
+    pub device_ids: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

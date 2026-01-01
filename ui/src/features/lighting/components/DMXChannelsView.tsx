@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useI18n } from "../../../i18n";
 import { useLightingContext } from "../context/LightingContext";
 import { getDmxValue, subscribeDmxChannels } from "../context/dmxStore";
@@ -111,6 +111,9 @@ type Props = {
   highlightedChannelIds?: Set<string>;
   onChannelChange?: (id: string, value: number) => void;
   onChannelToggle?: (id: string, value: number) => void;
+  page?: number;
+  pageSize?: number;
+  onTotalChange?: (total: number) => void;
 };
 
 export default function DMXChannelsView({
@@ -118,6 +121,9 @@ export default function DMXChannelsView({
   highlightedChannelIds,
   onChannelChange,
   onChannelToggle,
+  page = 0,
+  pageSize = 32,
+  onTotalChange,
 }: Props) {
   const { t } = useI18n();
   const { devices, selectedDeviceIds, deviceTypes, setDmxValue } = useLightingContext();
@@ -187,6 +193,10 @@ export default function DMXChannelsView({
     return groups;
   }, [devices, deviceTypes, selectedIdSet]);
 
+  useEffect(() => {
+    onTotalChange?.(channelGroups.length);
+  }, [channelGroups.length, onTotalChange]);
+
   const handleGroupChange = useCallback(
     (id: string, channels: number[], value: number) => {
       channels.forEach((channel) => {
@@ -212,9 +222,15 @@ export default function DMXChannelsView({
     );
   }
 
+  const safePageSize = Math.max(1, Math.floor(pageSize));
+  const maxPage = Math.max(0, Math.ceil(channelGroups.length / safePageSize) - 1);
+  const safePage = Math.max(0, Math.min(maxPage, Math.floor(page)));
+  const start = safePage * safePageSize;
+  const pageGroups = channelGroups.slice(start, start + safePageSize);
+
   return (
     <main className="flex flex-row h-full max-w-[calc(100vw-301px)] overflow-x-scroll">
-      {channelGroups.map((group) => (
+      {pageGroups.map((group) => (
         <ChannelGroupStrip
           key={group.id}
           id={group.id}

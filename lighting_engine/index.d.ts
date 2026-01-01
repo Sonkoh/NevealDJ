@@ -107,6 +107,7 @@ export interface SceneCue {
 export interface SceneCueChannel {
   id: string
   value: number
+  deviceIds: Array<string>
 }
 
 export interface SceneCueDmx {

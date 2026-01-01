@@ -12,14 +12,29 @@ type WorkspaceViewContextType = {
   zoomIn: () => void;
   zoomOut: () => void;
   zoomReset: () => void;
+  interactionLocked: boolean;
+  setInteractionLocked: (locked: boolean) => void;
+  toggleInteractionLock: () => void;
 };
 
 const WorkspaceViewContext = createContext<WorkspaceViewContextType | null>(null);
 
 export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => {
   const stageRef = useRef<HTMLElement>(null);
-  const { Controls, zoom, pan, setZoom, setPan, zoomAtPoint, zoomIn, zoomOut, zoomReset } =
-    useZoom(stageRef);
+  const {
+    Controls,
+    zoom,
+    pan,
+    setZoom,
+    setPan,
+    zoomAtPoint,
+    zoomIn,
+    zoomOut,
+    zoomReset,
+    interactionLocked,
+    setInteractionLocked,
+    toggleInteractionLock,
+  } = useZoom(stageRef);
 
   const value = useMemo(
     () => ({
@@ -33,8 +48,24 @@ export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => 
       zoomIn,
       zoomOut,
       zoomReset,
+      interactionLocked,
+      setInteractionLocked,
+      toggleInteractionLock,
     }),
-    [Controls, pan, setPan, setZoom, zoom, zoomAtPoint, zoomIn, zoomOut, zoomReset],
+    [
+      Controls,
+      pan,
+      setPan,
+      setZoom,
+      zoom,
+      zoomAtPoint,
+      zoomIn,
+      zoomOut,
+      zoomReset,
+      interactionLocked,
+      setInteractionLocked,
+      toggleInteractionLock,
+    ],
   );
 
   return <WorkspaceViewContext.Provider value={value}>{children}</WorkspaceViewContext.Provider>;

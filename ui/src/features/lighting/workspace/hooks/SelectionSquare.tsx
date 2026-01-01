@@ -30,7 +30,7 @@ const getDevicePosition = (device: any) => {
 
 export default function SelectionSquare() {
     const { devices, setSelectedDeviceIds, setActiveDeviceId } = useLightingContext();
-    const { stageRef, pan, zoom } = useWorkspaceViewContext();
+    const { stageRef, pan, zoom, interactionLocked } = useWorkspaceViewContext();
     const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
     const panRef = useRef(pan);
     const zoomRef = useRef(zoom);
@@ -58,6 +58,13 @@ export default function SelectionSquare() {
         if (!mapped || mapped.width <= 0 || mapped.height <= 0) return null;
         return { x: mapped.x, y: mapped.y };
     }, [stageRef]);
+
+    const isDecoration = useCallback((device: any) => {
+        if (!device) return false;
+        if (device.device === false) return true;
+        const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+        return type === "TRUSS";
+    }, []);
 
     useEffect(() => {
         const stage = stageRef.current;
@@ -127,6 +134,7 @@ export default function SelectionSquare() {
                     const minY = Math.min(current.startY, current.endY);
                     const maxY = Math.max(current.startY, current.endY);
                     const ids = devicesRef.current
+                        .filter((device: any) => !(interactionLocked && isDecoration(device)))
                         .map((device: any) => ({ id: String(device.id), pos: getDevicePosition(device) }))
                         .filter((item) => item.pos && item.pos.x >= minX && item.pos.x <= maxX && item.pos.y >= minY && item.pos.y <= maxY)
                         .map((item) => item.id);
@@ -170,7 +178,7 @@ export default function SelectionSquare() {
             stage.removeEventListener("pointerdown", handlePointerDown);
             stage.removeEventListener("contextmenu", handleContextMenu);
         };
-    }, [getPoint, setActiveDeviceId, setSelectedDeviceIds, stageRef]);
+    }, [getPoint, interactionLocked, isDecoration, setActiveDeviceId, setSelectedDeviceIds, stageRef]);
 
     if (!selectionBox) return null;
 

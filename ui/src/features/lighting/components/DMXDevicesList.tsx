@@ -124,6 +124,11 @@ const normalizeCues = (input: any[]): SceneCueEntry[] => {
                     .map((entry: any) => ({
                         id: typeof entry?.id === "string" ? entry.id.trim() : "",
                         value: Number(entry?.value ?? entry?.val ?? entry?.v),
+                        deviceIds: Array.isArray(entry?.deviceIds)
+                            ? entry.deviceIds.map((id: any) => String(id))
+                            : Array.isArray(entry?.device_ids)
+                                ? entry.device_ids.map((id: any) => String(id))
+                                : undefined,
                     }))
                     .filter((entry: any) => entry.id && Number.isFinite(entry.value))
                 : [];

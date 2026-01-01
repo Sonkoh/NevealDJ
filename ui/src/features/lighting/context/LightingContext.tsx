@@ -23,6 +23,7 @@ type DevicesScenesContextType = {
 export type SceneCueChannel = {
   id: string;
   value: number;
+  deviceIds?: string[];
 };
 
 export type SceneCueDmx = {
