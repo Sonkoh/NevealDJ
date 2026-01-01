@@ -89,8 +89,8 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                     <i className="pi pi-window-maximize text-gray-800 text-[.8em]"></i>
                 </button>
                 {/* Close */}
-                <button className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer" title={"Close Window"}>
-                    <i className="pi pi-times text-gray-800 text-[.8em]"></i>
+                <button className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 text-gray-800 hover:bg-red-950 hover:text-red-800 hover:border-red-800 cursor-pointer transition-colors" title={"Close Window"}>
+                    <i className="pi pi-times text-[.8em]"></i>
                 </button>
             </div>
         </div>
@@ -98,3 +98,4 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
 }
 
 export default TopBar;
+ 

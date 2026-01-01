@@ -1,6 +1,9 @@
 - Generate automatic DMX Codes
-- Carpetas Nodes
 - Guias mejoradas que pongan los devices en los truses
+- resizable nodes
+- Top Buttons
+- que las carpetas se puedan cerrar
+- binds
 
 devices:
     parlantes

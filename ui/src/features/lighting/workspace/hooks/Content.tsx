@@ -149,6 +149,8 @@ const CanvasDeviceRenderer = memo(
                 : 0;
         const pos = getDevicePosition(device);
         if (type === "PAR_LED") {
+            const canRotate =
+                typeof device.rotable === "boolean" ? device.rotable : true;
             const beamHeightRaw = Number((device as any).beam_height);
             const beamHeight = clamp(
                 Number.isFinite(beamHeightRaw) ? beamHeightRaw : PAR_LED_BEAM_HEIGHT_DEFAULT,
@@ -168,7 +170,7 @@ const CanvasDeviceRenderer = memo(
                     }}
                 >
                     <div className="relative flex flex-col items-center gap-1 select-none">
-                        {selected && !multiSelected && device.rotable ? (
+                        {selected && !multiSelected && canRotate ? (
                             <div
                                 data-rotate-handle
                                 className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
@@ -205,6 +207,10 @@ const CanvasDeviceRenderer = memo(
             );
         }
         if (type === "TRUSS") {
+            const canResize =
+                typeof device.resizable === "boolean" ? device.resizable : true;
+            const canRotate =
+                typeof device.rotable === "boolean" ? device.rotable : true;
             const width = getDecorationWidth(device);
             return (
                 <div
@@ -221,7 +227,7 @@ const CanvasDeviceRenderer = memo(
                     }}
                 >
                     <div className="relative h-full w-full">
-                        {selected && !multiSelected && device.resizable ? (
+                        {selected && !multiSelected && canResize ? (
                             <>
                                 <div
                                     data-resize-edge="left"
@@ -233,7 +239,7 @@ const CanvasDeviceRenderer = memo(
                                 />
                             </>
                         ) : null}
-                        {selected && !multiSelected && device.rotable ? (
+                        {selected && !multiSelected && canRotate ? (
                             <div
                                 data-rotate-handle
                                 className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
@@ -245,6 +251,8 @@ const CanvasDeviceRenderer = memo(
             );
         }
         if (type === "STAGE") {
+            const canResize =
+                typeof device.resizable === "boolean" ? device.resizable : true;
             const width = getDecorationWidth(device);
             const height = getStageHeight(device, width);
             return (
@@ -262,7 +270,7 @@ const CanvasDeviceRenderer = memo(
                     }}
                 >
                     <div className="relative h-full w-full">
-                        {selected && !multiSelected && device.resizable ? (
+                        {selected && !multiSelected && canResize ? (
                             <>
                                 <div
                                     data-resize-edge="left"

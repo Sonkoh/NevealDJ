@@ -50,6 +50,9 @@ type ResizeState = {
     edge: "left" | "right" | "top" | "bottom";
     sizeKey: "width" | "height";
     pointerId: number;
+    lastSizePx?: number;
+    lastCenterX?: number;
+    lastCenterY?: number;
 };
 
 type RotationState = {
@@ -60,6 +63,7 @@ type RotationState = {
     initialRotation: number;
     stepDeg: number;
     pointerId: number;
+    lastRotation?: number;
 };
 
 type BeamState = {
@@ -70,6 +74,7 @@ type BeamState = {
     axisY: number;
     startHeight: number;
     pointerId: number;
+    lastHeight?: number;
 };
 
 type GuidePending = {
@@ -151,8 +156,20 @@ const isDecorationDevice = (device: any) => {
     const type = getDecorationTypeId(device);
     return type === "TRUSS" || type === "STAGE";
 };
-const isResizableDevice = (device: any) => Boolean(device?.resizable);
-const isRotatableDevice = (device: any) => Boolean(device?.rotable);
+const getDeviceTypeId = (device: any) => {
+    const raw = device?.ID ?? device?.device_type ?? device?.deviceType ?? device?.type ?? device?.kind;
+    return raw == null ? "" : String(raw).toUpperCase();
+};
+const isResizableDevice = (device: any) => {
+    if (typeof device?.resizable === "boolean") return device.resizable;
+    const type = getDeviceTypeId(device);
+    return type === "TRUSS" || type === "STAGE" || type === "SCENARY";
+};
+const isRotatableDevice = (device: any) => {
+    if (typeof device?.rotable === "boolean") return device.rotable;
+    const type = getDeviceTypeId(device);
+    return type === "TRUSS" || type === "PAR_LED" || type === "BEAM";
+};
 const EMPTY_GUIDES = { x: [], y: [], diagonals: [] };
 
 const getDeviceBounds = (
@@ -308,6 +325,56 @@ const applyDevicePositionStyles = (
         window.dispatchEvent(
             new CustomEvent("lighting:workspace-drag", {
                 detail: { positions },
+            }),
+        );
+    }
+};
+
+const applyDeviceResizePreview = (
+    stage: HTMLElement,
+    id: string,
+    position: { x: number; y: number },
+    size?: { width?: number; height?: number },
+) => {
+    if (!id) return;
+    const el = stage.querySelector(`[data-device-id="${id}"]`) as HTMLElement | null;
+    if (el) {
+        if (Number.isFinite(position.x)) el.style.left = `${position.x}px`;
+        if (Number.isFinite(position.y)) el.style.top = `${position.y}px`;
+        if (size && Number.isFinite(Number(size.width))) {
+            el.style.width = `${Number(size.width)}px`;
+        }
+        if (size && Number.isFinite(Number(size.height))) {
+            el.style.height = `${Number(size.height)}px`;
+        }
+    }
+    if (typeof window !== "undefined") {
+        const sizes = size ? { [id]: size } : null;
+        window.dispatchEvent(
+            new CustomEvent("lighting:workspace-drag", {
+                detail: { positions: { [id]: position }, sizes },
+            }),
+        );
+    }
+};
+
+const applyDeviceRotationPreview = (id: string, rotation: number) => {
+    if (!id) return;
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(
+            new CustomEvent("lighting:workspace-drag", {
+                detail: { rotations: { [id]: rotation } },
+            }),
+        );
+    }
+};
+
+const applyDeviceBeamPreview = (id: string, beamHeight: number) => {
+    if (!id) return;
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(
+            new CustomEvent("lighting:workspace-drag", {
+                detail: { beamHeights: { [id]: beamHeight } },
             }),
         );
     }
@@ -883,6 +950,7 @@ function Drag() {
                         ? Math.round(rawRotation / rotation.stepDeg) * rotation.stepDeg
                         : rawRotation;
                 const nextRotation = ((snapped % 360) + 360) % 360;
+                rotation.lastRotation = nextRotation;
                 setDevices((prev) =>
                     prev.map((device: any) => {
                         if (String(device.id) !== String(rotation.id)) return device;
@@ -893,6 +961,7 @@ function Drag() {
                         return { ...device, rotation: nextRotation };
                     }),
                 );
+                applyDeviceRotationPreview(String(rotation.id), nextRotation);
                 return;
             }
             const beam = beamRef.current;
@@ -916,6 +985,7 @@ function Drag() {
                     PAR_LED_BEAM_HEIGHT_MIN,
                     PAR_LED_BEAM_HEIGHT_MAX,
                 );
+                beam.lastHeight = nextHeight;
                 setDevices((prev) =>
                     prev.map((device: any) => {
                         if (String(device.id) !== String(beam.id)) return device;
@@ -926,6 +996,7 @@ function Drag() {
                         return { ...device, beam_height: nextHeight };
                     }),
                 );
+                applyDeviceBeamPreview(String(beam.id), nextHeight);
                 return;
             }
             const resize = resizeRef.current;
@@ -957,6 +1028,33 @@ function Drag() {
                 const newCenterPxY = resize.anchorPxY + resize.axisSin * halfPx * direction;
                 const newCenterX = clamp(newCenterPxX, MIN_POS, MAX_POS);
                 const newCenterY = clamp(newCenterPxY, MIN_POS, MAX_POS);
+                resize.lastSizePx = snappedSizePx;
+                resize.lastCenterX = newCenterX;
+                resize.lastCenterY = newCenterY;
+                if (stage) {
+                    const device = devicesRef.current.find(
+                        (d: any) => String(d.id) === String(resize.id),
+                    );
+                    if (device) {
+                        const nextPos = { x: newCenterX, y: newCenterY };
+                        const widthBase = Number.isFinite(Number(device.width))
+                            ? Number(device.width)
+                            : DEFAULT_TRUSS_WIDTH_PX;
+                        const nextWidth =
+                            resize.sizeKey === "width" ? snappedSizePx : widthBase;
+                        const type = getDecorationTypeId(device);
+                        const nextHeight =
+                            resize.sizeKey === "height"
+                                ? snappedSizePx
+                                : type === "STAGE"
+                                    ? getDecorationHeight(device, nextWidth)
+                                    : undefined;
+                        applyDeviceResizePreview(stage, String(resize.id), nextPos, {
+                            width: nextWidth,
+                            height: nextHeight,
+                        });
+                    }
+                }
                 setDevices((prev) =>
                     prev.map((device: any) => {
                         if (String(device.id) !== String(resize.id)) return device;
@@ -1059,20 +1157,44 @@ function Drag() {
                         // ignore release errors
                     }
                 }
+                const finalRotation =
+                    Number.isFinite(Number(rotation.lastRotation))
+                        ? Number(rotation.lastRotation)
+                        : Number.isFinite(Number(rotation.initialRotation))
+                            ? Number(rotation.initialRotation)
+                            : 0;
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        if (String(device.id) !== String(rotation.id)) return device;
+                        if (device && typeof device.render === "function") {
+                            device.rotation = finalRotation;
+                            return device;
+                        }
+                        return { ...device, rotation: finalRotation };
+                    }),
+                );
+                devicesRef.current.forEach((device: any) => {
+                    if (String(device?.id ?? "") !== String(rotation.id)) return;
+                    device.rotation = finalRotation;
+                });
+                window.dispatchEvent(
+                    new CustomEvent("lighting:workspace-drag", {
+                        detail: { rotations: null },
+                    }),
+                );
                 const path = scenePathRef.current ?? undefined;
                 if (path) {
                     const rotatedDevice = devicesRef.current.find(
                         (device: any) => String(device.id) === String(rotation.id),
                     );
                     if (rotatedDevice && !isDecorationDevice(rotatedDevice)) {
-                        const rotationValue = Number(rotatedDevice.rotation);
-                        if (Number.isFinite(rotationValue)) {
+                        if (Number.isFinite(finalRotation)) {
                             try {
                                 const api = (window as any).nevealdj;
                                 const result = api?.setLightingDeviceMeta?.({
                                     path,
                                     deviceId: String(rotatedDevice.id),
-                                    rotation: rotationValue,
+                                    rotation: finalRotation,
                                 });
                                 result?.catch?.((err: any) =>
                                     console.warn("[Drag] failed to persist device rotation", err),
@@ -1113,20 +1235,44 @@ function Drag() {
                         // ignore release errors
                     }
                 }
+                window.dispatchEvent(
+                    new CustomEvent("lighting:workspace-drag", {
+                        detail: { beamHeights: null },
+                    }),
+                );
+                const finalHeight =
+                    Number.isFinite(Number(beam.lastHeight))
+                        ? Number(beam.lastHeight)
+                        : Number.isFinite(Number(beam.startHeight))
+                            ? Number(beam.startHeight)
+                            : PAR_LED_BEAM_HEIGHT_DEFAULT;
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        if (String(device.id) !== String(beam.id)) return device;
+                        if (device && typeof device.render === "function") {
+                            device.beam_height = finalHeight;
+                            return device;
+                        }
+                        return { ...device, beam_height: finalHeight };
+                    }),
+                );
+                devicesRef.current.forEach((device: any) => {
+                    if (String(device?.id ?? "") !== String(beam.id)) return;
+                    device.beam_height = finalHeight;
+                });
                 const path = scenePathRef.current ?? undefined;
                 if (path) {
                     const beamDevice = devicesRef.current.find(
                         (device: any) => String(device.id) === String(beam.id),
                     );
                     if (beamDevice && !isDecorationDevice(beamDevice)) {
-                        const beamHeight = Number(beamDevice.beam_height);
-                        if (Number.isFinite(beamHeight)) {
+                        if (Number.isFinite(finalHeight)) {
                             try {
                                 const api = (window as any).nevealdj;
                                 const result = api?.setLightingDeviceMeta?.({
                                     path,
                                     deviceId: String(beamDevice.id),
-                                    beamHeight,
+                                    beamHeight: finalHeight,
                                 });
                                 result?.catch?.((err: any) =>
                                     console.warn("[Drag] failed to persist beam height", err),
@@ -1143,6 +1289,11 @@ function Drag() {
             if (resize) {
                 if (event.pointerId !== resize.pointerId) return;
                 resizeRef.current = null;
+                window.dispatchEvent(
+                    new CustomEvent("lighting:workspace-drag", {
+                        detail: { positions: null, sizes: null },
+                    }),
+                );
                 setAlignmentGuides(EMPTY_GUIDES);
                 const stage = stageRef.current;
                 if (stage) {
@@ -1151,6 +1302,51 @@ function Drag() {
                     } catch (err) {
                         // ignore release errors
                     }
+                }
+                const direction = resize.edge === "left" || resize.edge === "top" ? -1 : 1;
+                const finalSizePx = Number.isFinite(Number(resize.lastSizePx))
+                    ? Number(resize.lastSizePx)
+                    : resize.startSizePx;
+                const halfPx = finalSizePx / 2;
+                const finalCenterX = Number.isFinite(Number(resize.lastCenterX))
+                    ? Number(resize.lastCenterX)
+                    : clamp(resize.anchorPxX + resize.axisCos * halfPx * direction, MIN_POS, MAX_POS);
+                const finalCenterY = Number.isFinite(Number(resize.lastCenterY))
+                    ? Number(resize.lastCenterY)
+                    : clamp(resize.anchorPxY + resize.axisSin * halfPx * direction, MIN_POS, MAX_POS);
+                const nextPos = { x: finalCenterX, y: finalCenterY };
+                devicesRef.current.forEach((device: any) => {
+                    if (String(device?.id ?? "") !== String(resize.id)) return;
+                    device.position = nextPos;
+                    if (resize.sizeKey === "width") {
+                        device.width = finalSizePx;
+                    } else {
+                        device.height = finalSizePx;
+                    }
+                });
+                setDevices((prev) =>
+                    prev.map((device: any) => {
+                        if (String(device.id) !== String(resize.id)) return device;
+                        if (device && typeof device.render === "function") {
+                            device.position = nextPos;
+                            if (resize.sizeKey === "width") {
+                                device.width = finalSizePx;
+                            } else {
+                                device.height = finalSizePx;
+                            }
+                            return device;
+                        }
+                        return resize.sizeKey === "width"
+                            ? { ...device, position: nextPos, width: finalSizePx }
+                            : { ...device, position: nextPos, height: finalSizePx };
+                    }),
+                );
+                if (typeof window !== "undefined") {
+                    window.dispatchEvent(
+                        new CustomEvent("lighting:workspace-drag", {
+                            detail: { positions: null, sizes: null },
+                        }),
+                    );
                 }
                 const path = scenePathRef.current ?? undefined;
                 if (path) {

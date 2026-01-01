@@ -22,7 +22,13 @@ type CanvasDevices = {
     idType: Map<string, "STAGE" | "TRUSS" | "PAR_LED">;
 };
 
-type DragOverrideEvent = CustomEvent<{ positions?: Record<string, Position> | null }>;
+type SizeOverride = { width?: number; height?: number };
+type DragOverrideEvent = CustomEvent<{
+    positions?: Record<string, Position> | null;
+    sizes?: Record<string, SizeOverride> | null;
+    rotations?: Record<string, number> | null;
+    beamHeights?: Record<string, number> | null;
+}>;
 
 const TRUSS_RENDER_HEIGHT = 24;
 const LENS_SIZE = 48;
@@ -226,10 +232,17 @@ const drawTruss = (
     position: Position,
     selected: boolean,
     trussImage: HTMLImageElement | null,
+    widthOverride?: number,
+    rotationOverride?: number,
 ) => {
-    const width = getDecorationWidth(device);
+    const width = Number.isFinite(widthOverride) ? widthOverride : getDecorationWidth(device);
     const height = TRUSS_RENDER_HEIGHT;
-    const rotation = Number.isFinite(Number(device.rotation)) ? Number(device.rotation) : 0;
+    const rotation =
+        Number.isFinite(rotationOverride)
+            ? rotationOverride
+            : Number.isFinite(Number(device.rotation))
+                ? Number(device.rotation)
+                : 0;
     const x = position.x;
     const y = position.y;
     const halfW = width / 2;
@@ -275,10 +288,18 @@ const drawStage = (
     ctx: CanvasRenderingContext2D,
     device: Device,
     position: Position,
+    widthOverride?: number,
+    heightOverride?: number,
+    rotationOverride?: number,
 ) => {
-    const width = getDecorationWidth(device);
-    const height = getStageHeight(device, width);
-    const rotation = Number.isFinite(Number(device.rotation)) ? Number(device.rotation) : 0;
+    const width = Number.isFinite(widthOverride) ? widthOverride : getDecorationWidth(device);
+    const height = Number.isFinite(heightOverride) ? heightOverride : getStageHeight(device, width);
+    const rotation =
+        Number.isFinite(rotationOverride)
+            ? rotationOverride
+            : Number.isFinite(Number(device.rotation))
+                ? Number(device.rotation)
+                : 0;
     const offset = Math.min(height, Math.floor(width / 2));
     const x = position.x;
     const y = position.y;
@@ -313,9 +334,18 @@ const drawParLed = (
     hovered: boolean,
     parLedIcon: HTMLImageElement | null,
     timestampMs: number,
+    rotationOverride?: number,
+    beamHeightOverride?: number,
 ) => {
-    const rotation = Number.isFinite(Number(device.rotation)) ? Number(device.rotation) : 0;
-    const beamHeightRaw = Number(device.beam_height);
+    const rotation =
+        Number.isFinite(rotationOverride)
+            ? rotationOverride
+            : Number.isFinite(Number(device.rotation))
+                ? Number(device.rotation)
+                : 0;
+    const beamHeightRaw = Number.isFinite(beamHeightOverride)
+        ? Number(beamHeightOverride)
+        : Number(device.beam_height);
     const beamHeight = clamp(
         Number.isFinite(beamHeightRaw) ? beamHeightRaw : PAR_LED_BEAM_HEIGHT_DEFAULT,
         PAR_LED_BEAM_HEIGHT_MIN,
@@ -374,6 +404,9 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
     const devicesRef = useRef<CanvasDevices>(buildCanvasDeviceLists([]));
     const selectedRef = useRef<Set<string>>(selectedIdSet);
     const dragOverridesRef = useRef<Record<string, Position> | null>(null);
+    const sizeOverridesRef = useRef<Record<string, SizeOverride> | null>(null);
+    const rotationOverridesRef = useRef<Record<string, number> | null>(null);
+    const beamOverridesRef = useRef<Record<string, number> | null>(null);
     const hoveredIdRef = useRef<string | null>(null);
     const panRef = useRef(pan);
     const zoomRef = useRef(zoom);
@@ -415,6 +448,9 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
             const { stage, truss, parLed } = devicesRef.current;
             const selected = selectedRef.current;
             const overrides = dragOverridesRef.current;
+            const sizeOverrides = sizeOverridesRef.current;
+            const rotationOverrides = rotationOverridesRef.current;
+            const beamOverrides = beamOverridesRef.current;
             const hoveredId = hoveredIdRef.current;
             const parLedIcon = assetsRef.current.parLedIcon;
             const trussImage = assetsRef.current.truss;
@@ -423,13 +459,28 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
             stage.forEach((device) => {
                 const id = String(device.id);
                 const position = overrides?.[id] ?? getDevicePosition(device);
-                drawStage(ctx, device, position);
+                const size = sizeOverrides?.[id];
+                const widthOverride = size?.width;
+                const heightOverride = size?.height;
+                const rotationOverride = rotationOverrides?.[id];
+                drawStage(ctx, device, position, widthOverride, heightOverride, rotationOverride);
             });
 
             truss.forEach((device) => {
                 const id = String(device.id);
                 const position = overrides?.[id] ?? getDevicePosition(device);
-                drawTruss(ctx, device, position, selected.has(id), trussImage);
+                const size = sizeOverrides?.[id];
+                const widthOverride = size?.width;
+                const rotationOverride = rotationOverrides?.[id];
+                drawTruss(
+                    ctx,
+                    device,
+                    position,
+                    selected.has(id),
+                    trussImage,
+                    widthOverride,
+                    rotationOverride,
+                );
             });
 
             parLed.forEach((device) => {
@@ -437,7 +488,19 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
                 const position = overrides?.[id] ?? getDevicePosition(device);
                 const selectedLed = selected.has(id);
                 const hovered = hoveredId === id;
-                drawParLed(ctx, device, position, selectedLed, hovered, parLedIcon, timestamp);
+                const rotationOverride = rotationOverrides?.[id];
+                const beamOverride = beamOverrides?.[id];
+                drawParLed(
+                    ctx,
+                    device,
+                    position,
+                    selectedLed,
+                    hovered,
+                    parLedIcon,
+                    timestamp,
+                    rotationOverride,
+                    beamOverride,
+                );
                 const strobeValue = getChannelValue(device, "CH_STROBE", 0);
                 if (strobeValue > 0) {
                     animatingRef.current = true;
@@ -495,10 +558,35 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
     useEffect(() => {
         const handleDrag = (event: Event) => {
             const detail = (event as DragOverrideEvent).detail;
-            if (!detail || !detail.positions || Object.keys(detail.positions).length === 0) {
-                dragOverridesRef.current = null;
-            } else {
-                dragOverridesRef.current = detail.positions ?? null;
+            if (detail) {
+                if ("positions" in detail) {
+                    if (!detail.positions || Object.keys(detail.positions).length === 0) {
+                        dragOverridesRef.current = null;
+                    } else {
+                        dragOverridesRef.current = detail.positions ?? null;
+                    }
+                }
+                if ("sizes" in detail) {
+                    if (!detail.sizes || Object.keys(detail.sizes).length === 0) {
+                        sizeOverridesRef.current = null;
+                    } else {
+                        sizeOverridesRef.current = detail.sizes ?? null;
+                    }
+                }
+                if ("rotations" in detail) {
+                    if (!detail.rotations || Object.keys(detail.rotations).length === 0) {
+                        rotationOverridesRef.current = null;
+                    } else {
+                        rotationOverridesRef.current = detail.rotations ?? null;
+                    }
+                }
+                if ("beamHeights" in detail) {
+                    if (!detail.beamHeights || Object.keys(detail.beamHeights).length === 0) {
+                        beamOverridesRef.current = null;
+                    } else {
+                        beamOverridesRef.current = detail.beamHeights ?? null;
+                    }
+                }
             }
             scheduleDraw();
         };

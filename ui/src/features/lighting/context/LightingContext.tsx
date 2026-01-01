@@ -181,7 +181,6 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const setDmxValue = useCallback((channel: number, raw: number) => {
-    console.log(raw)
     const result = setDmxValueInStore(channel, raw);
     if (!result) return;
     pendingDmxRef.current.set(result.channel, result.value);
