@@ -324,6 +324,12 @@ function Node({ node, style, dragHandle, channelDigits, placeholder }: NodeRende
                 color: isDevice ? (node.data.enabled ? undefined : "var(--color-gray-500)") : undefined,
             }}
             ref={dragRef}
+            onClick={node.handleClick}
+            onDoubleClick={(event) => {
+                if (!isFolder) return;
+                event.preventDefault();
+                node.toggle();
+            }}
             data-tree-node-id={node.data.id}
             data-tree-node-kind={isFolder ? "folder" : isRoot ? "root" : "device"}
             data-selected={highlight ? "true" : undefined}
@@ -336,7 +342,13 @@ function Node({ node, style, dragHandle, channelDigits, placeholder }: NodeRende
                 </b>
                 : isFolder ? (
                     <div className="px-1 flex items-center gap-1 text-gray-300">
-                        <i className={`pi ${node.isOpen ? "pi-folder-open" : "pi-folder"} text-gray-500`}></i>
+                        <i
+                            className={`pi ${node.isOpen ? "pi-folder-open" : "pi-folder"} text-gray-500 cursor-pointer`}
+                            onClick={(event) => {
+                                event.stopPropagation();
+                                node.toggle();
+                            }}
+                        ></i>
                         {nameField}
                     </div>
                 ) : (

@@ -3,12 +3,15 @@
 - resizable nodes
 - Top Buttons
 - que las carpetas se puedan cerrar
+
+
+Config: 
 - binds
+- aceleracion por software
 
 devices:
     parlantes
 
 
 optimizacion:
-- canvas
 - tauri
