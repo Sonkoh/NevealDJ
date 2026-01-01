@@ -28,6 +28,8 @@ type DeviceDragState = {
     ids: string[];
     idSet: Set<string>;
     origins: Record<string, { x: number; y: number }>;
+    anchorId: string;
+    anchorOrigin: { x: number; y: number };
     startX: number;
     startY: number;
     pointerId: number;
@@ -729,10 +731,14 @@ function Drag() {
                     if (el) elements.set(id, el);
                 });
                 const sizeById = buildSizeCache(devicesRef.current, elementMap, zoomRef.current);
+                const anchorId = String(deviceId);
+                const anchorOrigin = origins[anchorId] ?? { x: 0, y: 0 };
                 deviceDragRef.current = {
                     ids,
                     idSet,
                     origins,
+                    anchorId,
+                    anchorOrigin,
                     startX: mapped.x,
                     startY: mapped.y,
                     pointerId: event.pointerId,
@@ -981,14 +987,19 @@ function Drag() {
                 const dxPx = mapped.x - deviceDrag.startX;
                 const dyPx = mapped.y - deviceDrag.startY;
                 const step = MOVE_STEP_PX;
-                const snappedDx = step > 0 ? Math.round(dxPx / step) * step : dxPx;
-                const snappedDy = step > 0 ? Math.round(dyPx / step) * step : dyPx;
+                const anchor = deviceDrag.anchorOrigin;
+                const anchorRawX = anchor.x + dxPx;
+                const anchorRawY = anchor.y + dyPx;
+                const snappedAnchorX = step > 0 ? Math.round(anchorRawX / step) * step : anchorRawX;
+                const snappedAnchorY = step > 0 ? Math.round(anchorRawY / step) * step : anchorRawY;
+                const deltaX = snappedAnchorX - anchor.x;
+                const deltaY = snappedAnchorY - anchor.y;
                 const nextPositions: Record<string, { x: number; y: number }> = {};
                 for (const id of deviceDrag.ids) {
                     const origin = deviceDrag.origins[id];
                     if (!origin) continue;
-                    const rawX = origin.x + snappedDx;
-                    const rawY = origin.y + snappedDy;
+                    const rawX = origin.x + deltaX;
+                    const rawY = origin.y + deltaY;
                     nextPositions[id] = {
                         x: clamp(rawX, MIN_POS, MAX_POS),
                         y: clamp(rawY, MIN_POS, MAX_POS),

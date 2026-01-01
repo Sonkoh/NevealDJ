@@ -4,7 +4,7 @@ import { useLightingContext, type SceneCueEntry } from "../context/LightingConte
 import type { RefObject } from "react";
 import { notifyError } from "../../../shared/utils/notifications";
 import type Device from "../workspace/devices/Device";
-import { DEFAULT_TRUSS_WIDTH_PX } from "../workspace/constants";
+import { DEFAULT_TRUSS_WIDTH_PX, MOVE_STEP_PX } from "../workspace/constants";
 import { normalizeSceneDeviceTypes, type DeviceTypeEntry } from "../workspace/devices/deviceTypes";
 import { useI18n } from "../../../i18n";
 
@@ -22,6 +22,12 @@ const normalizeTypeId = (val: any): string | undefined => {
         .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
         .replace(/[\s-]+/g, "_")
         .toUpperCase();
+};
+
+const snapToGrid = (value: number, step = MOVE_STEP_PX) => {
+    if (!Number.isFinite(value)) return 0;
+    if (!Number.isFinite(step) || step <= 0) return value;
+    return Math.round(value / step) * step;
 };
 
 const normalizeDevices = (
@@ -49,10 +55,14 @@ const normalizeDevices = (
         const device_type = normalizeTypeId(
             typeEntry?.deviceId ?? raw?.device_type ?? raw?.deviceType ?? raw?.type,
         );
-        const position =
+        const rawPos =
             raw && typeof raw.position === "object" && raw.position !== null
                 ? raw.position
                 : { x: raw?.x ?? 50, y: raw?.y ?? 50 };
+        const position = {
+            x: snapToGrid(Number(rawPos?.x ?? 50)),
+            y: snapToGrid(Number(rawPos?.y ?? 50)),
+        };
         const positionIndex =
             typeof raw?.position === "number" && Number.isFinite(raw.position) ? raw.position : raw?.positionIndex;
         const { x: _x, y: _y, position: _position, ...rest } = raw;
@@ -95,8 +105,8 @@ const normalizeDecorations = (input: any[], fallbackLabel: string): any[] => {
             typeof raw?.label === "string" && raw.label.trim()
                 ? raw.label.trim()
                 : fallbackLabel;
-        const x = Number.isFinite(raw?.x) ? raw.x : 50;
-        const y = Number.isFinite(raw?.y) ? raw.y : 50;
+        const x = snapToGrid(Number.isFinite(raw?.x) ? raw.x : 50);
+        const y = snapToGrid(Number.isFinite(raw?.y) ? raw.y : 50);
         const width = Number.isFinite(raw?.width) ? raw.width : DEFAULT_TRUSS_WIDTH_PX;
         const height = Number.isFinite(raw?.height) ? raw.height : undefined;
         const rotation = Number.isFinite(raw?.rotation) ? raw.rotation : 0;
