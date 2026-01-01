@@ -5,7 +5,7 @@ import DMXDeviceInspector from './components/DMXDeviceInspector';
 import { useI18n } from '../../i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
 import { useLightingContext } from './context/LightingContext';
-import { notifyError } from '../../shared/utils/notifications';
+import { notifyError, notifySuccess } from '../../shared/utils/notifications';
 import DMXView from './components/DMXView';
 import DMXChannelsView from './components/DMXChannelsView';
 import PaletteBar from './workspace/PaletteBar';
@@ -48,6 +48,7 @@ function LightingMode() {
     setSelectedScene,
     devices,
     deviceTypes,
+    setDevices,
     selectedDeviceIds,
     cues,
     setCues,
@@ -64,6 +65,8 @@ function LightingMode() {
   } = useLightingContext();
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
   const [showConfigDevicesWindow, setShowConfigDevicesWindow] = useState<boolean>(false);
+  const [showAutoAssignModal, setShowAutoAssignModal] = useState<boolean>(false);
+  const [autoAssigning, setAutoAssigning] = useState<boolean>(false);
   const [activeBottomTab, setActiveBottomTab] = useState<"dmx" | "channels">("dmx");
   const [isCueRecording, setIsCueRecording] = useState<boolean>(false);
   const [cueRecordMode, setCueRecordMode] = useState<"dmx" | "channels">("dmx");
@@ -104,6 +107,88 @@ function LightingMode() {
       }
     },
   });
+
+  const getActiveScenePath = useCallback(() => {
+    const path = configScenePath ?? selectedScene;
+    if (!path || path === "none") return null;
+    return path;
+  }, [configScenePath, selectedScene]);
+
+  const handleAutoAssignConfirm = useCallback(async () => {
+    const path = getActiveScenePath();
+    if (!path) {
+      notifyError(t("lighting.error.noSceneActive"), "lighting");
+      return;
+    }
+    if (autoAssigning) return;
+    setAutoAssigning(true);
+    try {
+      const typeById = new Map<string, any>();
+      deviceTypes.forEach((entry) => {
+        if (entry?.id) typeById.set(String(entry.id), entry);
+      });
+      const sortedDevices = devices
+        .filter((device: any) => device && device.device !== false)
+        .slice()
+        .sort((a: any, b: any) => {
+          const aIndex = Number.isFinite(a?.positionIndex) ? a.positionIndex : Number.POSITIVE_INFINITY;
+          const bIndex = Number.isFinite(b?.positionIndex) ? b.positionIndex : Number.POSITIVE_INFINITY;
+          if (aIndex === bIndex) {
+            return String(a?.name ?? "").localeCompare(String(b?.name ?? ""));
+          }
+          return aIndex - bIndex;
+        });
+      let nextChannel = 0;
+      const assignedById = new Map<string, number>();
+      sortedDevices.forEach((device: any) => {
+        const typeEntry = typeById.get(String(device?.device_type_id ?? device?.deviceTypeId ?? ""));
+        const rawCount =
+          typeEntry?.channelCount ??
+          (Array.isArray(typeEntry?.config) ? typeEntry.config.length : undefined) ??
+          (Array.isArray(device?.channels) ? device.channels.length : undefined) ??
+          1;
+        const count = Math.min(32, Math.max(1, Math.round(Number(rawCount))));
+        assignedById.set(String(device.id), nextChannel);
+        nextChannel += count;
+      });
+      setDevices((prev) =>
+        prev.map((device: any) => {
+          const id = String(device?.id ?? "");
+          if (!assignedById.has(id)) return device;
+          const assigned_channel = assignedById.get(id) ?? 0;
+          if (device && typeof device.render === "function") {
+            device.assigned_channel = assigned_channel;
+            return device;
+          }
+          return { ...device, assigned_channel };
+        }),
+      );
+      const api = (window as any).nevealdj;
+      if (!api?.setLightingDeviceChannel) {
+        notifyError(t("lighting.error.apiUnavailable"), "lighting");
+        return;
+      }
+      const results = await Promise.allSettled(
+        Array.from(assignedById.entries()).map(([deviceId, channel]) =>
+          api.setLightingDeviceChannel({ path, deviceId, channel }),
+        ),
+      );
+      const failed = results.some((res) => res.status === "rejected");
+      if (failed) {
+        notifyError(t("lighting.autoAssign.failed"), "lighting");
+      } else {
+        notifySuccess(t("lighting.autoAssign.success"), "lighting");
+      }
+      assignedById.forEach((channel, deviceId) => {
+        window.dispatchEvent(
+          new CustomEvent("dmx-device-updated", { detail: { deviceId, channel } }),
+        );
+      });
+      setShowAutoAssignModal(false);
+    } finally {
+      setAutoAssigning(false);
+    }
+  }, [autoAssigning, configScenePath, deviceTypes, devices, getActiveScenePath, selectedScene, setDevices, t]);
 
   const loadScenes = async () => {
     try {
@@ -751,7 +836,11 @@ function LightingMode() {
             <div className="module flex justify-between items-center px-1 min-h-7">
               <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
               <div className="flex gap-1">
-                <button type="button" className="px-2 h-5 flex items-center text-[.6em] font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors bg-gray-800 hover:bg-gray-700 text-gray-400">
+                <button
+                  type="button"
+                  onClick={() => setShowAutoAssignModal(true)}
+                  className="px-2 h-5 flex items-center text-[.6em] font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors bg-gray-800 hover:bg-gray-700 text-gray-400"
+                >
                   <span className="flex items-center gap-1">Auto</span>
                 </button>
                 <button
@@ -1012,6 +1101,37 @@ function LightingMode() {
           containerRef={layoutRef}
           onClose={() => setShowConfigDevicesWindow(false)}
         />
+      )}
+      {showAutoAssignModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
+            <h4 className="text-lg font-semibold mb-3">{t("lighting.autoAssign.title", "Regenerate DMX")}</h4>
+            <p className="text-sm text-neutral-300 mb-4">
+              {t(
+                "lighting.autoAssign.body",
+                "Regenerate DMX channels based on each device type channel count? This will overwrite current addresses.",
+              )}
+            </p>
+            <div className="flex justify-end gap-2 mt-2">
+              <button
+                type="button"
+                onClick={() => setShowAutoAssignModal(false)}
+                className="px-3 py-2 rounded border border-neutral-600 bg-neutral-800 hover:bg-neutral-700 cursor-pointer"
+                disabled={autoAssigning}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={handleAutoAssignConfirm}
+                className="px-3 py-2 rounded bg-amber-500 text-black font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                disabled={autoAssigning}
+              >
+                {autoAssigning ? t("common.saving") : t("common.save")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       <main className='module-1 justify-end'>
         <main className="flex-row w-full">
