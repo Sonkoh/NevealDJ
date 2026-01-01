@@ -71,8 +71,9 @@ export default function SelectionSquare() {
         if (!stage) return;
 
         const handlePointerDown = (event: PointerEvent) => {
-            if (event.button !== 2) return;
-            if (event.altKey || event.metaKey || event.ctrlKey) return;
+            const isRightClick = event.button === 2 || (event.button === 0 && event.ctrlKey);
+            if (!isRightClick) return;
+            if (event.altKey || event.metaKey) return;
             // Allow selection square to start on any device so lights and trusses can be selected together.
             const point = getPoint(event.clientX, event.clientY);
             if (!point) return;

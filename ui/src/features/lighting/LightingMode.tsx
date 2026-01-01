@@ -1138,6 +1138,19 @@ function LightingMode() {
           <main className='w-full'>
             <div className="module flex justify-between items-center px-1 min-h-7">
               <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
+              <div className="flex gap-1 items-center">
+                <div className='border-gray-700 border-solid border rounded flex bg-gray-800 h-5'>
+                  <button className="border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
+                    <i className="pi pi-angle-left text-gray-500 text-[.8em]"></i>
+                  </button>
+                  <button className="border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
+                    <i className="pi pi-angle-right text-gray-500 text-[.8em]"></i>
+                  </button>
+                </div>
+                <button className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
+                  <i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i>
+                </button>
+              </div>
             </div>
             <div className="module-1">
               <main className="grid grid-cols-3">

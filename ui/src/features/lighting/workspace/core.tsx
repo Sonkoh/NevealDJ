@@ -44,6 +44,8 @@ function Workspace() {
     const {
         devices,
         setDevices,
+        setSelectedDeviceIds,
+        setActiveDeviceId,
         selectedDeviceIds,
         selectedScene,
         configScenePath,
@@ -68,6 +70,53 @@ function Workspace() {
         () => new Set(selectedDeviceIds.map((id) => String(id))),
         [selectedDeviceIds],
     );
+    const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        const target = event.target as HTMLElement | null;
+        if (!target) return;
+        if (
+            target.closest("[data-device-id]") ||
+            target.closest("[data-rotate-handle]") ||
+            target.closest("[data-resize-edge]") ||
+            target.closest("[data-beam-handle]") ||
+            target.closest("button, input, textarea, select, [data-drag-ignore]")
+        ) {
+            return;
+        }
+        if (selectedDeviceIds.length) {
+            setSelectedDeviceIds([]);
+            setActiveDeviceId(null);
+        }
+        try {
+            stageRef.current?.focus();
+        } catch (err) {
+            // ignore focus errors
+        }
+    };
+
+    const handleStagePointerDownCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        const target = event.target as HTMLElement | null;
+        if (!target) return;
+        try {
+            stageRef.current?.focus();
+        } catch (err) {
+            // ignore focus errors
+        }
+        if (
+            target.closest("[data-device-id]") ||
+            target.closest("[data-rotate-handle]") ||
+            target.closest("[data-resize-edge]") ||
+            target.closest("[data-beam-handle]") ||
+            target.closest("button, input, textarea, select, [data-drag-ignore]")
+        ) {
+            return;
+        }
+        if (selectedDeviceIds.length) {
+            setSelectedDeviceIds([]);
+            setActiveDeviceId(null);
+        }
+    };
 
     useEffect(() => {
         const scenePath =
@@ -276,6 +325,8 @@ function Workspace() {
             ref={stageRef as any}
             className="h-full relative module-1 overflow-hidden focus:outline-none"
             tabIndex={0}
+            onPointerDownCapture={handleStagePointerDownCapture}
+            onPointerDown={handleStagePointerDown}
             onDragOver={(event) => {
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
