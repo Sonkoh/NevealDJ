@@ -5,7 +5,7 @@ import { Channels } from "./Channel";
 import { PALETTE } from "../constants";
 import { nextId } from "../helpers";
 
-export type DeviceTypeEntry = DeviceType & { id: string; deviceId: string };
+export type DeviceTypeEntry = DeviceType & { id: string; deviceId: string; channelCount?: number };
 
 const DEFAULT_DEVICE_TYPE_ID =
     String(PALETTE.find((entry) => (entry as any).device !== false)?.ID ?? "").trim() || "CUSTOM";
@@ -84,21 +84,32 @@ export const normalizeSceneDeviceTypes = (input: any[]): DeviceTypeEntry[] => {
         const config = rawConfig
             .map(normalizeChannel)
             .filter((channel): channel is Channel => Boolean(channel));
-        next.push({ id, name, device, config, deviceId });
+        const rawCount = Number(raw?.channel_count ?? raw?.channelCount ?? raw?.channels);
+        const channelCount = Number.isFinite(rawCount)
+            ? Math.min(32, Math.max(1, Math.round(rawCount)))
+            : config.length || 18;
+        next.push({ id, name, device, config, deviceId, channelCount });
     });
     return next;
 };
 
 export const serializeSceneDeviceTypes = (input: DeviceTypeEntry[]) =>
-    input.map((entry) => ({
-        id: entry.id,
-        name: entry.name,
-        device: entry.deviceId,
-        config: entry.config
-            .filter((channel) => channel.id !== Channels.None.id)
-            .map((channel) => ({
-                id: channel.id,
-                name: "",
-                description: "",
-            })),
-    }));
+    input.map((entry) => {
+        const rawCount =
+            entry.channelCount ??
+            (Array.isArray(entry.config) ? entry.config.length : undefined) ??
+            18;
+        const channel_count = Math.min(32, Math.max(1, Math.round(Number(rawCount))));
+        return {
+            id: entry.id,
+            name: entry.name,
+            device: entry.deviceId,
+            channel_count,
+            config: entry.config
+                .map((channel) => ({
+                    id: channel.id,
+                    name: "",
+                    description: "",
+                })),
+        };
+    });

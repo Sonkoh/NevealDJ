@@ -56,6 +56,13 @@ pub struct SceneDeviceType {
     pub device: String,
     #[serde(
         default,
+        skip_serializing_if = "Option::is_none",
+        rename = "channel_count",
+        alias = "channelCount"
+    )]
+    pub channel_count: Option<u32>,
+    #[serde(
+        default,
         deserialize_with = "deserialize_scene_device_type_channels",
         serialize_with = "serialize_scene_device_type_channels"
     )]
@@ -111,7 +118,7 @@ where
     let ids: Vec<String> = channels
         .iter()
         .map(|channel| channel.id.trim())
-        .filter(|id| !id.is_empty() && *id != "CH_NONE")
+        .filter(|id| !id.is_empty())
         .map(|id| id.to_string())
         .collect();
     ids.serialize(serializer)

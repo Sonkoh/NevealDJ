@@ -128,6 +128,7 @@ export interface SceneDeviceType {
   id: string
   name: string
   device: string
+  channelCount?: number
   config: Array<SceneDeviceTypeChannel>
 }
 

@@ -13,7 +13,7 @@ import {
 import { Channels, type Channel } from "../workspace/devices/Channel";
 import DMXChannel from "./DMXChannel";
 import { useI18n } from "../../../i18n";
-import { notifyError } from "../../../shared/utils/notifications";
+import { notifyError, notifySuccess } from "../../../shared/utils/notifications";
 
 type Props = {
     containerRef: RefObject<HTMLElement>;
@@ -53,6 +53,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
     const [draftDeviceId, setDraftDeviceId] = useState("");
     const [draftConfig, setDraftConfig] = useState<Channel[]>([]);
     const [draftType, setDraftType] = useState<DeviceTypeEntry | null>(null);
+    const [draftChannelCount, setDraftChannelCount] = useState<number>(18);
     const { t } = useI18n();
     const scenePath =
         configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
@@ -177,8 +178,11 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
         return !deviceTypes.some((entry) => entry.id === selectedType.id);
     }, [deviceTypes, selectedType]);
 
-    const buildConfigArray = useCallback((input: Channel[] | undefined) => {
-        const result: Channel[] = Array.from({ length: 18 }, () => Channels.None);
+    const buildConfigArray = useCallback((input: Channel[] | undefined, size = 18) => {
+        const length = Number.isFinite(size)
+            ? Math.min(32, Math.max(1, Math.floor(size)))
+            : 18;
+        const result: Channel[] = Array.from({ length }, () => Channels.None);
         (input ?? []).forEach((channel, idx) => {
             if (idx < 0 || idx >= result.length) return;
             result[idx] = channel ?? Channels.None;
@@ -194,13 +198,34 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
         return selectedType?.device ?? Device;
     }, [draftDeviceId, selectedType]);
 
+    const requiredChannelCount = useMemo(() => {
+        const required = activeDevice?.SUPPORT?.filter(([, requiredFlag]) => requiredFlag) ?? [];
+        return required.length;
+    }, [activeDevice]);
+    const displayChannelCount = useMemo(() => {
+        const base = Number.isFinite(draftChannelCount) ? Math.round(draftChannelCount) : 18;
+        return Math.min(32, Math.max(requiredChannelCount, base));
+    }, [draftChannelCount, requiredChannelCount]);
+
     const isDirty = useMemo(() => {
         if (!selectedType) return false;
         if (isDraftType) return true;
         const trimmedName = nameDraft.trim();
         if (trimmedName && trimmedName !== selectedType.name) return true;
         if (draftDeviceId.trim() && draftDeviceId.trim() !== selectedType.deviceId) return true;
-        const baseConfig = buildConfigArray(selectedType.config);
+        const baseCount = Math.min(
+            32,
+            Math.max(
+                requiredChannelCount,
+                Number.isFinite(Number(selectedType.channelCount))
+                    ? Math.round(Number(selectedType.channelCount))
+                    : Array.isArray(selectedType.config)
+                        ? selectedType.config.length
+                        : 18,
+            ),
+        );
+        if (Math.round(Number(draftChannelCount)) !== baseCount) return true;
+        const baseConfig = buildConfigArray(selectedType.config, baseCount);
         for (let i = 0; i < baseConfig.length; i += 1) {
             const baseId = baseConfig[i]?.id ?? Channels.None.id;
             const draftId = (draftConfig[i]?.id ?? Channels.None.id) || Channels.None.id;
@@ -210,8 +235,10 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
     }, [buildConfigArray, draftConfig, draftDeviceId, isDraftType, nameDraft, selectedType]);
 
     const configByIndex = useMemo(() => {
-        return draftConfig.length ? draftConfig : buildConfigArray(selectedType?.config);
-    }, [buildConfigArray, draftConfig, selectedType]);
+        return draftConfig.length
+            ? buildConfigArray(draftConfig, displayChannelCount)
+            : buildConfigArray(selectedType?.config, displayChannelCount);
+    }, [buildConfigArray, draftConfig, displayChannelCount, selectedType]);
 
     const buildDeviceChannels = useCallback((config: Channel[]) => (
         config.map((channel, idx) => ({
@@ -271,20 +298,32 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             return;
         }
         const selectionChanged = lastSelectedTypeRef.current !== selectedType.id;
-        if (selectionChanged || !isDirty) {
+        if (selectionChanged) {
             setNameDraft(selectedType.name);
             setDraftDeviceId(selectedType.deviceId);
-            setDraftConfig(buildConfigArray(selectedType.config));
+            const baseCount = Math.min(
+                32,
+                Math.max(
+                    requiredChannelCount,
+                    Number.isFinite(Number(selectedType.channelCount))
+                        ? Math.round(Number(selectedType.channelCount))
+                        : Array.isArray(selectedType.config)
+                            ? selectedType.config.length
+                            : 18,
+                ),
+            );
+            setDraftChannelCount(baseCount);
+            setDraftConfig(buildConfigArray(selectedType.config, baseCount));
         }
         lastSelectedTypeRef.current = selectedType.id;
-    }, [buildConfigArray, isDirty, selectedType]);
+    }, [buildConfigArray, requiredChannelCount, selectedType]);
 
     const persistDeviceTypes = async (nextList: DeviceTypeEntry[]) => {
         if (!scenePath) return;
         const api = (window as any).nevealdj;
         if (!api?.setLightingDeviceTypes) {
             console.warn("[ConfigDevicesWindow] setLightingDeviceTypes not available");
-            return;
+            return false;
         }
         try {
             const scene = await api.setLightingDeviceTypes({
@@ -297,8 +336,11 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                     ? scene.deviceTypes
                     : [];
             setDeviceTypes(normalizeSceneDeviceTypes(rawTypes));
+            return true;
         } catch (err) {
             console.warn("[ConfigDevicesWindow] failed to persist device types", err);
+            notifyError(t("lighting.deviceTypes.saveFailed"), "lighting");
+            return false;
         }
     };
 
@@ -316,12 +358,21 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             suffix += 1;
             name = `${baseName} ${suffix}`;
         }
-        const nextEntry: DeviceTypeEntry = { id: nextId(), name, device, config: [], deviceId };
+        const baseCount = Math.max(requiredChannelCount, 18);
+        const nextEntry: DeviceTypeEntry = {
+            id: nextId(),
+            name,
+            device,
+            config: [],
+            deviceId,
+            channelCount: baseCount,
+        };
         setDraftType(nextEntry);
         setSelectedTypeId(nextEntry.id);
         setNameDraft(nextEntry.name);
         setDraftDeviceId(nextEntry.deviceId);
-        setDraftConfig(buildConfigArray(nextEntry.config));
+        setDraftChannelCount(baseCount);
+        setDraftConfig(buildConfigArray(nextEntry.config, baseCount));
     };
 
     const handleNameBlur = async () => {
@@ -371,7 +422,17 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
         const nextId = value.trim();
         if (!nextId || nextId === draftDeviceId) return;
         setDraftDeviceId(nextId);
-        setDraftConfig(buildConfigArray([]));
+        const baseCount = Math.max(requiredChannelCount, 18);
+        setDraftChannelCount(baseCount);
+        setDraftConfig(buildConfigArray([], baseCount));
+    };
+
+    const handleChannelCountChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const raw = Number(event.target.value);
+        if (!Number.isFinite(raw)) return;
+        const nextCount = Math.min(32, Math.max(requiredChannelCount, Math.round(raw)));
+        setDraftChannelCount(nextCount);
+        setDraftConfig((prev) => buildConfigArray(prev, nextCount));
     };
 
     const handleDeleteDeviceType = async () => {
@@ -407,17 +468,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             notifyError(t("lighting.deviceTypes.deviceRequired"), "lighting");
             return;
         }
-        const required = (activeDevice?.SUPPORT ?? []).filter(([, requiredFlag]) => requiredFlag);
-        const selectedIds = new Set(
-            configByIndex
-                .map((channel) => channel?.id)
-                .filter((id): id is string => Boolean(id && id !== Channels.None.id)),
-        );
-        const missing = required.filter(([channel]) => !selectedIds.has(channel.id));
-        if (missing.length) {
-            notifyError(t("lighting.deviceTypes.missingRequiredChannels"), "lighting");
-            return;
-        }
+        // Allow saving with CH_NONE in any slot, even if supported channels are missing.
         const nextDevice = paletteById.get(nextDeviceId) ?? Device;
         const updatedEntry: DeviceTypeEntry = {
             id: selectedType.id,
@@ -425,6 +476,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             device: nextDevice,
             deviceId: nextDeviceId,
             config: configByIndex,
+            channelCount: Math.min(32, Math.max(requiredChannelCount, draftChannelCount)),
         };
         const nextList = isDraftType
             ? [...deviceTypes, updatedEntry]
@@ -433,7 +485,14 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             );
         setDeviceTypes(nextList);
         setDraftType(null);
-        await persistDeviceTypes(nextList);
+        const saved = await persistDeviceTypes(nextList);
+        if (saved) {
+            notifySuccess(t("lighting.deviceTypes.saved"), "lighting");
+        }
+        setNameDraft(updatedEntry.name);
+        setDraftDeviceId(updatedEntry.deviceId);
+        setDraftChannelCount(updatedEntry.channelCount ?? displayChannelCount);
+        setDraftConfig(buildConfigArray(updatedEntry.config, updatedEntry.channelCount ?? displayChannelCount));
         const nextChannels = buildDeviceChannels(configByIndex);
         setDevices((prev) =>
             prev.map((device) => {
@@ -513,21 +572,24 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                                     />
                                     <div className="flex gap-1">
                                         <button
-                                            className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                                            className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-red-950 hover:text-red-800 hover:border-red-800 transition-colors cursor-pointer'
                                             onClick={() => void handleDeleteDeviceType()}
                                         >
                                             <i className="pi pi-trash text-gray-500 text-[.8em]"></i>
                                         </button>
                                         <button
-                                            className={`border-gray-700 border-solid border rounded size-5 flex items-center justify-center cursor-pointer ${isDirty ? "bg-gray-500 text-gray-800" : "bg-gray-800 hover:bg-gray-700 text-gray-500"}`}
+                                            className={`border-solid border rounded size-5 flex items-center justify-center cursor-pointer transition-colors ${isDirty
+                                                ? "bg-amber-900 border-amber-800 text-amber-700 hover:bg-amber-800 hover:text-amber-600 hover:border-amber-700"
+                                                : "bg-gray-800 border-gray-700 text-gray-500 hover:bg-gray-700"
+                                                }`}
                                             onClick={() => void handleSave()}
                                         >
-                                            <i className="pi pi-save text-[.8em]"></i>
+                                            <i className="pi pi-save text-[.8em] text-inherit"></i>
                                         </button>
                                     </div>
                                 </div>
                             </div>
-                            <div className="module p-1">
+                            <div className="module p-1 space-y-2">
                                 <label
                                     htmlFor="device-type-name"
                                     className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
@@ -561,11 +623,28 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                             <div className="module-1 p-2 min-h-auto">
                                 <p className="text-gray-500 text-[.8em]">{t(activeDevice?.DESCRIPTION ?? "") ?? ""}</p>
                             </div>
+                            <div className="module-1 p-2">
+                                <div className="flex items-center gap-2 text-xs text-gray-500">
+                                    <span className="min-w-[80px]">{t("lighting.deviceTypes.channelCount", "Channels")}</span>
+                                    <input
+                                        type="range"
+                                        min={Math.max(1, requiredChannelCount)}
+                                        max={32}
+                                        value={displayChannelCount}
+                                        onChange={handleChannelCountChange}
+                                        className="flex-1"
+                                        disabled={!selectedType}
+                                    />
+                                    <span className="w-8 text-right text-gray-400">
+                                        {displayChannelCount}
+                                    </span>
+                                </div>
+                            </div>
                             <div
                                 className="module-1 h-full p-2 overflow-y-scroll"
                                 onWheel={(event) => event.stopPropagation()}
                             >
-                                {[...Array(18)].map((_, idx) => {
+                                {Array.from({ length: displayChannelCount }).map((_, idx) => {
                                     const selectedId = configByIndex[idx]?.id ?? Channels.None.id;
                                     return (
                                         <div className="py-1 border-b border-[#31363c]">
@@ -585,7 +664,7 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
                                                         }}
                                                         disabled={!selectedType}
                                                     >
-                                        <option value={Channels.None.id}>{t("lighting.channelName.ch_none")}</option>
+                                                        <option value={Channels.None.id}>{t("lighting.channelName.ch_none")}</option>
                                                         {activeDevice?.SUPPORT.map((sp, optionIdx) => {
                                                             const optionId = sp[0].id;
                                                             const optionLabel = t(sp[0].name, sp[0].name);

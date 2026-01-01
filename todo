@@ -16,3 +16,7 @@ devices:
 
 optimizacion:
 - tauri
+
+
+Fix: 
+- Al añadir un nuevo stage, que cierre el configdevice
