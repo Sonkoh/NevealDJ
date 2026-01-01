@@ -266,17 +266,33 @@ function LightingMode() {
   const canConfigureDevices = Boolean(configScenePath) && !configError;
   const cueScenePath =
     configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+  const [cuePage, setCuePage] = useState(0);
+  const cuePageSize = 17;
+  const cueTotal = 85;
+  const cueMaxPage = Math.max(0, Math.ceil(cueTotal / cuePageSize) - 1);
   const cueSlots = useMemo(() => {
     try {
-      return Array.from({ length: 17 }, (_, idx) => {
-        const id = `C${idx + 1}`;
+      const start = cuePage * cuePageSize;
+      return Array.from({ length: cuePageSize }, (_, idx) => {
+        const number = start + idx + 1;
+        const id = `C${number}`;
         return { id, name: id };
-      });
+      }).filter((slot) => Number(slot.id.slice(1)) <= cueTotal);
     } catch (err) {
       console.error("useMemo(cueSlots) error:", err, { selectedScene, scenesCount: Array.isArray(scenes) ? scenes.length : null });
       return [] as Array<{ id: string; name: string }>;
     }
+  }, [cuePage, cuePageSize, cueTotal, selectedScene, scenes]);
+  const handleCuePagePrev = useCallback(() => {
+    setCuePage((prev) => Math.max(0, prev - 1));
   }, []);
+  const handleCuePageNext = useCallback(() => {
+    setCuePage((prev) => Math.min(cueMaxPage, prev + 1));
+  }, [cueMaxPage]);
+
+  useEffect(() => {
+    setCuePage((prev) => Math.max(0, Math.min(cueMaxPage, prev)));
+  }, [cueMaxPage]);
   const cueById = useMemo(() => {
     try {
       const map = new Map<string, typeof cues[number]>();
@@ -1140,10 +1156,18 @@ function LightingMode() {
               <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
               <div className="flex gap-1 items-center">
                 <div className='border-gray-700 border-solid border rounded flex bg-gray-800 h-5'>
-                  <button className="border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
+                  <button
+                    className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage === 0 ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
+                    onClick={handleCuePagePrev}
+                    disabled={cuePage === 0}
+                  >
                     <i className="pi pi-angle-left text-gray-500 text-[.8em]"></i>
                   </button>
-                  <button className="border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
+                  <button
+                    className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage >= cueMaxPage ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
+                    onClick={handleCuePageNext}
+                    disabled={cuePage >= cueMaxPage}
+                  >
                     <i className="pi pi-angle-right text-gray-500 text-[.8em]"></i>
                   </button>
                 </div>
