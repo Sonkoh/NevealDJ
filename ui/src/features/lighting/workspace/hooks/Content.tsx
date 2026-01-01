@@ -4,6 +4,13 @@ import type Device from "../devices/Device";
 import { useLightingContext } from "../../context/LightingContext";
 import { useWorkspaceViewContext } from "../../context/WorkspaceViewContext";
 import { useI18n } from "../../../../i18n";
+import { clamp } from "../helpers";
+import {
+    DEFAULT_TRUSS_WIDTH_PX,
+    PAR_LED_BEAM_HEIGHT_DEFAULT,
+    PAR_LED_BEAM_HEIGHT_MAX,
+    PAR_LED_BEAM_HEIGHT_MIN,
+} from "../constants";
 
 const normalizeNumber = (value: unknown, fallback = 0) => {
     const num = Number(value);
@@ -30,6 +37,16 @@ const buildChannelSignature = (device: any) => {
         channelParts.push(name ? `${key}:${name}` : String(key));
     });
     return channelParts.join(",");
+};
+
+const getDeviceTypeId = (device: any) => {
+    const raw = device?.ID ?? device?.device_type ?? device?.deviceType ?? device?.type ?? device?.kind;
+    return raw == null ? "" : String(raw).toUpperCase();
+};
+
+const isCanvasDevice = (device: any) => {
+    const type = getDeviceTypeId(device);
+    return type === "PAR_LED" || type === "TRUSS" || type === "STAGE";
 };
 
 const buildRenderSignature = (
@@ -77,14 +94,21 @@ const buildRenderSignature = (
 const isDecoration = (device: any) => {
     if (!device) return false;
     if (device.device === false) return true;
-    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+    const type = getDeviceTypeId(device);
     return type === "TRUSS" || type === "STAGE";
 };
 
-const isStage = (device: any) => {
-    if (!device) return false;
-    const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-    return type === "STAGE";
+const isStage = (device: any) => getDeviceTypeId(device) === "STAGE";
+
+const getDecorationWidth = (device: any) => {
+    const width = normalizeNumber(device?.width, DEFAULT_TRUSS_WIDTH_PX);
+    return width > 0 ? width : DEFAULT_TRUSS_WIDTH_PX;
+};
+
+const getStageHeight = (device: any, width: number) => {
+    const height = normalizeNumber(device?.height, 0);
+    if (height > 0) return height;
+    return Math.max(40, Math.round(width * 0.3));
 };
 
 type DeviceRendererProps = {
@@ -105,6 +129,156 @@ const DeviceRenderer = memo(
         }
         if (!device.enabled) return null;
         return device.render(t);
+    },
+    (prev, next) => prev.renderSig === next.renderSig,
+);
+
+const CanvasDeviceRenderer = memo(
+    function CanvasDeviceRenderer({ device, selected, multiSelected, t }: DeviceRendererProps) {
+        if (device.selected !== selected) {
+            device.selected = selected;
+        }
+        if (device.multiSelected !== multiSelected) {
+            device.multiSelected = multiSelected;
+        }
+        if (!device.enabled) return null;
+        const type = getDeviceTypeId(device);
+        const rotation =
+            typeof device.rotation === "number" && Number.isFinite(device.rotation)
+                ? device.rotation
+                : 0;
+        const pos = getDevicePosition(device);
+        if (type === "PAR_LED") {
+            const beamHeightRaw = Number((device as any).beam_height);
+            const beamHeight = clamp(
+                Number.isFinite(beamHeightRaw) ? beamHeightRaw : PAR_LED_BEAM_HEIGHT_DEFAULT,
+                PAR_LED_BEAM_HEIGHT_MIN,
+                PAR_LED_BEAM_HEIGHT_MAX,
+            );
+            const beamOffsetPx = beamHeight * 0.04;
+            return (
+                <div
+                    key={device.id}
+                    data-device-id={device.id}
+                    className="absolute cursor-grab active:cursor-grabbing"
+                    style={{
+                        left: `${pos.x}px`,
+                        top: `${pos.y}px`,
+                        transform: "translate(-50%, -50%)",
+                    }}
+                >
+                    <div className="relative flex flex-col items-center gap-1 select-none">
+                        {selected && !multiSelected && device.rotable ? (
+                            <div
+                                data-rotate-handle
+                                className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
+                                title={t("lighting.handle.rotate", "Rotate")}
+                            />
+                        ) : null}
+                        <div
+                            className="relative flex flex-col items-center gap-1"
+                            style={{ transform: `rotate(${rotation}deg)` }}
+                        >
+                            <div className="relative flex flex-col items-center gap-1">
+                                <div className="size-12 rounded-full opacity-0" />
+                            </div>
+                            {selected && !multiSelected ? (
+                                <div
+                                    data-beam-handle
+                                    className="absolute z-10 h-3 w-3 rounded-full bg-amber-300 border border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.6)] cursor-ns-resize"
+                                    style={{
+                                        left: "50%",
+                                        top: `calc(32% - ${beamOffsetPx}px)`,
+                                        transform: "translate(-50%, -50%)",
+                                    }}
+                                    title={t("lighting.handle.beamRange", "Beam range")}
+                                />
+                            ) : null}
+                        </div>
+                        <div
+                            className={`${selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}
+                        >
+                            <span>{device.name}</span>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+        if (type === "TRUSS") {
+            const width = getDecorationWidth(device);
+            return (
+                <div
+                    key={device.id}
+                    data-device-id={device.id}
+                    data-device-kind="decoration"
+                    className="absolute cursor-grab active:cursor-grabbing"
+                    style={{
+                        left: `${pos.x}px`,
+                        top: `${pos.y}px`,
+                        transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+                        width: `${width}px`,
+                        height: 24,
+                    }}
+                >
+                    <div className="relative h-full w-full">
+                        {selected && !multiSelected && device.resizable ? (
+                            <>
+                                <div
+                                    data-resize-edge="left"
+                                    className="absolute top-1/2 -left-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
+                                />
+                                <div
+                                    data-resize-edge="right"
+                                    className="absolute top-1/2 -right-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
+                                />
+                            </>
+                        ) : null}
+                        {selected && !multiSelected && device.rotable ? (
+                            <div
+                                data-rotate-handle
+                                className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
+                                title={t("lighting.handle.rotate", "Rotate")}
+                            />
+                        ) : null}
+                    </div>
+                </div>
+            );
+        }
+        if (type === "STAGE") {
+            const width = getDecorationWidth(device);
+            const height = getStageHeight(device, width);
+            return (
+                <div
+                    key={device.id}
+                    data-device-id={device.id}
+                    data-device-kind="decoration"
+                    className="absolute cursor-grab active:cursor-grabbing"
+                    style={{
+                        left: `${pos.x}px`,
+                        top: `${pos.y}px`,
+                        transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+                        width: `${width}px`,
+                        height: `${height}px`,
+                    }}
+                >
+                    <div className="relative h-full w-full">
+                        {selected && !multiSelected && device.resizable ? (
+                            <>
+                                <div
+                                    data-resize-edge="left"
+                                    className="absolute top-1/2 -left-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
+                                />
+                                <div
+                                    data-resize-edge="right"
+                                    className="absolute top-1/2 -right-2 -translate-y-1/2 h-4 w-4 rounded-full bg-amber-400 border border-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.7)] cursor-ew-resize"
+                                />
+                            </>
+                        ) : null}
+                    </div>
+                </div>
+            );
+        }
+        return null;
     },
     (prev, next) => prev.renderSig === next.renderSig,
 );
@@ -153,6 +327,18 @@ const DevicesLayer = memo(
                 locale,
             );
             const key = id || `device-${index}`;
+            if (isCanvasDevice(device)) {
+                return (
+                    <CanvasDeviceRenderer
+                        key={key}
+                        device={device}
+                        selected={selected}
+                        multiSelected={deviceMultiSelected}
+                        renderSig={renderSig}
+                        t={t}
+                    />
+                );
+            }
             return (
                 <DeviceRenderer
                     key={key}

@@ -304,6 +304,13 @@ const applyDevicePositionStyles = (
         el.style.left = `${pos.x}px`;
         el.style.top = `${pos.y}px`;
     }
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(
+            new CustomEvent("lighting:workspace-drag", {
+                detail: { positions },
+            }),
+        );
+    }
 };
 const toDecorationLayout = (device: any, fallbackLabel: string) => {
     const pos =
@@ -1167,6 +1174,11 @@ function Drag() {
             if (deviceDrag) {
                 if (event.pointerId !== deviceDrag.pointerId) return;
                 deviceDragRef.current = null;
+                window.dispatchEvent(
+                    new CustomEvent("lighting:workspace-drag", {
+                        detail: { positions: null },
+                    }),
+                );
                 resetDraggingCursor();
                 if (guideRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
                     cancelAnimationFrame(guideRafRef.current);

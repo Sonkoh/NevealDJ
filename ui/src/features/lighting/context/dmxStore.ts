@@ -4,6 +4,7 @@ type Listener = () => void;
 
 const channelListeners = new Map<number, Set<Listener>>();
 const dmxValues: Record<number, number> = {};
+const universeListeners = new Set<Listener>();
 
 const clampByte = (value: number) => {
   const n = Math.round(Number(value));
@@ -15,6 +16,10 @@ const notifyChannel = (channel: number) => {
   const listeners = channelListeners.get(channel);
   if (!listeners) return;
   listeners.forEach((listener) => listener());
+};
+
+const notifyUniverse = () => {
+  universeListeners.forEach((listener) => listener());
 };
 
 const setCssVar = (channel: number, value: number) => {
@@ -38,6 +43,7 @@ export const setDmxValueInStore = (channel: number, raw: number) => {
   dmxValues[idx] = value;
   setCssVar(idx, value);
   notifyChannel(idx);
+  notifyUniverse();
   return { channel: idx, value, changed: true };
 };
 
@@ -54,6 +60,7 @@ export const setDmxUniverseInStore = (universe: ArrayLike<number>) => {
   }
   if (changedChannels.length) {
     changedChannels.forEach((channel) => notifyChannel(channel));
+    notifyUniverse();
   }
 };
 
@@ -83,6 +90,13 @@ export const subscribeDmxChannels = (channels: number[], listener: Listener) => 
   const unsubs = channels.map((channel) => subscribeDmxChannel(channel, listener));
   return () => {
     unsubs.forEach((unsub) => unsub());
+  };
+};
+
+export const subscribeDmxUniverse = (listener: Listener) => {
+  universeListeners.add(listener);
+  return () => {
+    universeListeners.delete(listener);
   };
 };
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, type DragEvent } from "react";
 import Background from "./hooks/Background";
 import Content from "./hooks/Content";
+import CanvasLayer from "./hooks/CanvasLayer";
 import Drag from "./hooks/Drag";
 import { useLightingContext } from "../context/LightingContext";
 import { useWorkspaceViewContext } from "../context/WorkspaceViewContext";
@@ -42,6 +43,7 @@ function Workspace() {
     const {
         devices,
         setDevices,
+        selectedDeviceIds,
         selectedScene,
         configScenePath,
         sceneLayoutUnit,
@@ -52,6 +54,10 @@ function Workspace() {
     const { Controls, stageRef, zoom, pan } = useWorkspaceViewContext();
     const migratedSceneRef = useRef<string | null>(null);
     const seededSceneRef = useRef<string | null>(null);
+    const selectedIdSet = useMemo(
+        () => new Set(selectedDeviceIds.map((id) => String(id))),
+        [selectedDeviceIds],
+    );
 
     useEffect(() => {
         const scenePath =
@@ -267,6 +273,7 @@ function Workspace() {
             onDrop={handleDrop}
         >
             <Background />
+            <CanvasLayer devices={devices} selectedIdSet={selectedIdSet} />
             <Content devices={devices} />
             <Controls />
             <Drag />

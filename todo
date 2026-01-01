@@ -1,16 +1,8 @@
-optimizacion codigo
-
-al salirse que se guarde en el json la ultima posicion en el escenario
-
-poder modificar el alcance de las par led
-
-truses mantengan tamaño hasta cuando hago resize de la ventana
-
-reducir consumo (lag)
-
+- Generate automatic DMX Codes
+- Emerald Cues
+- Carpetas Nodes
 
 devices:
-    piso
     parlantes
 
 
