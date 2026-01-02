@@ -82,6 +82,8 @@
   "lighting.zoom.reset": "Reset zoom",
   "lighting.handle.rotate": "Rotate",
   "lighting.handle.beamRange": "Beam range",
+  "lighting.workspace.lightsDim": "Dim devices",
+  "lighting.workspace.lightsOn": "Show devices",
   "lighting.folders.create": "Create folder",
   "lighting.folders.defaultName": "Folder {index}",
   "lighting.error.sceneLoadFailed": "Could not load the scene.",

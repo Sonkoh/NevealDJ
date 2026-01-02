@@ -62,6 +62,8 @@ function Workspace() {
         zoomOut,
         zoomReset,
         interactionLocked,
+        lightsDimmed,
+        toggleLightsDim,
         toggleInteractionLock,
     } = useWorkspaceViewContext();
     const migratedSceneRef = useRef<string | null>(null);
@@ -334,10 +336,15 @@ function Workspace() {
             onDrop={handleDrop}
         >
             <Background />
+            <div
+                className={`absolute inset-0 pointer-events-none transition-opacity duration-150 ${lightsDimmed ? "opacity-80 bg-black" : "opacity-0"}`}
+            />
             <CanvasLayer devices={devices} selectedIdSet={selectedIdSet} />
-            <Content devices={devices} />
+            <Content devices={devices} lightsDimmed={lightsDimmed} />
             <ZoomControls
                 locked={interactionLocked}
+                lightsDimmed={lightsDimmed}
+                onToggleLights={toggleLightsDim}
                 onToggleLock={toggleInteractionLock}
                 onZoomIn={zoomIn}
                 onZoomOut={zoomOut}

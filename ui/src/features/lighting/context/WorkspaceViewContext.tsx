@@ -14,6 +14,9 @@ type WorkspaceViewContextType = {
   interactionLocked: boolean;
   setInteractionLocked: (locked: boolean) => void;
   toggleInteractionLock: () => void;
+  lightsDimmed: boolean;
+  setLightsDimmed: (dimmed: boolean) => void;
+  toggleLightsDim: () => void;
 };
 
 const WorkspaceViewContext = createContext<WorkspaceViewContextType | null>(null);
@@ -32,6 +35,9 @@ export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => 
     interactionLocked,
     setInteractionLocked,
     toggleInteractionLock,
+    lightsDimmed,
+    setLightsDimmed,
+    toggleLightsDim,
   } = useZoom(stageRef);
 
   const value = useMemo(
@@ -48,6 +54,9 @@ export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => 
       interactionLocked,
       setInteractionLocked,
       toggleInteractionLock,
+      lightsDimmed,
+      setLightsDimmed,
+      toggleLightsDim,
     }),
     [
       pan,
@@ -61,6 +70,9 @@ export const WorkspaceViewProvider = ({ children }: { children: ReactNode }) => 
       interactionLocked,
       setInteractionLocked,
       toggleInteractionLock,
+      lightsDimmed,
+      setLightsDimmed,
+      toggleLightsDim,
     ],
   );
 

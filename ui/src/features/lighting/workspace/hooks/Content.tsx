@@ -134,7 +134,7 @@ const DeviceRenderer = memo(
 );
 
 const CanvasDeviceRenderer = memo(
-    function CanvasDeviceRenderer({ device, selected, multiSelected, t }: DeviceRendererProps) {
+    function CanvasDeviceRenderer({ device, selected, multiSelected, t, lightsDimmed }: DeviceRendererProps & { lightsDimmed?: boolean }) {
         if (device.selected !== selected) {
             device.selected = selected;
         }
@@ -143,6 +143,8 @@ const CanvasDeviceRenderer = memo(
         }
         if (!device.enabled) return null;
         const type = getDeviceTypeId(device);
+        const isDecoration = type === "TRUSS" || type === "STAGE";
+        const dimStyle = lightsDimmed && isDecoration ? { opacity: 0.2 } : undefined;
         const rotation =
             typeof device.rotation === "number" && Number.isFinite(device.rotation)
                 ? device.rotation
@@ -167,6 +169,7 @@ const CanvasDeviceRenderer = memo(
                         left: `${pos.x}px`,
                         top: `${pos.y}px`,
                         transform: "translate(-50%, -50%)",
+                        ...dimStyle,
                     }}
                 >
                     <div className="relative flex flex-col items-center gap-1 select-none">
@@ -224,6 +227,7 @@ const CanvasDeviceRenderer = memo(
                         transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
                         width: `${width}px`,
                         height: 24,
+                        ...dimStyle,
                     }}
                 >
                     <div className="relative h-full w-full">
@@ -267,6 +271,7 @@ const CanvasDeviceRenderer = memo(
                         transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
                         width: `${width}px`,
                         height: `${height}px`,
+                        ...dimStyle,
                     }}
                 >
                     <div className="relative h-full w-full">
@@ -297,10 +302,11 @@ type DevicesLayerProps = {
     multiSelected: boolean;
     t: (key: string, fallback?: string) => string;
     locale: string;
+    lightsDimmed?: boolean;
 };
 
 const DevicesLayer = memo(
-    function DevicesLayer({ devices, selectedIdSet, multiSelected, t, locale }: DevicesLayerProps) {
+    function DevicesLayer({ devices, selectedIdSet, multiSelected, t, locale, lightsDimmed }: DevicesLayerProps & { lightsDimmed?: boolean }) {
         const { scenaries, decorations, normalDevices } = useMemo(() => {
             const nextScenaries: Device[] = [];
             const nextDecorations: Device[] = [];
@@ -344,6 +350,7 @@ const DevicesLayer = memo(
                         multiSelected={deviceMultiSelected}
                         renderSig={renderSig}
                         t={t}
+                        lightsDimmed={lightsDimmed}
                     />
                 );
             }
@@ -376,7 +383,7 @@ const DevicesLayer = memo(
         prev.multiSelected === next.multiSelected,
 );
 
-function Content({ devices }: { devices: Device[] }) {
+function Content({ devices, lightsDimmed = false }: { devices: Device[]; lightsDimmed?: boolean }) {
     const { t, language } = useI18n();
     const { pan, zoom } = useWorkspaceViewContext();
     const { selectedDeviceIds } = useLightingContext();
@@ -407,6 +414,7 @@ function Content({ devices }: { devices: Device[] }) {
                 multiSelected={multiSelected}
                 t={t}
                 locale={language}
+                lightsDimmed={lightsDimmed}
             />
         </div>
     );

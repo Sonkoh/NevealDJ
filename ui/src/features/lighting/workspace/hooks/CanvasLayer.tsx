@@ -234,6 +234,8 @@ const drawTruss = (
     trussImage: HTMLImageElement | null,
     widthOverride?: number,
     rotationOverride?: number,
+    bodyAlpha: number = 1,
+    shadowOnly: boolean = false,
 ) => {
     const width = Number.isFinite(widthOverride) ? widthOverride : getDecorationWidth(device);
     const height = TRUSS_RENDER_HEIGHT;
@@ -249,17 +251,22 @@ const drawTruss = (
     const halfH = height / 2;
 
     ctx.save();
+    ctx.globalAlpha = bodyAlpha;
     ctx.translate(x, y);
     ctx.rotate(toRadians(rotation));
 
     const shadow = selected
         ? { color: "rgba(255,255,255,0.3)", blur: 12, offsetX: 0, offsetY: 0 }
-        : { color: "rgba(0,0,0,0.45)", blur: 16, offsetX: 0, offsetY: 6 };
+        : { color: "rgba(0,0,0,0.6)", blur: 18, offsetX: 0, offsetY: 8 };
     withShadow(ctx, shadow, () => {
-        ctx.fillStyle = "rgba(0,0,0,0.01)";
+        ctx.fillStyle = shadowOnly ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.01)";
         roundRectPath(ctx, -halfW, -halfH, width, height, 4);
         ctx.fill();
     });
+    if (shadowOnly) {
+        ctx.restore();
+        return;
+    }
 
     roundRectPath(ctx, -halfW, -halfH, width, height, 4);
     ctx.clip();
@@ -291,6 +298,8 @@ const drawStage = (
     widthOverride?: number,
     heightOverride?: number,
     rotationOverride?: number,
+    bodyAlpha: number = 1,
+    shadowOnly: boolean = false,
 ) => {
     const width = Number.isFinite(widthOverride) ? widthOverride : getDecorationWidth(device);
     const height = Number.isFinite(heightOverride) ? heightOverride : getStageHeight(device, width);
@@ -307,6 +316,7 @@ const drawStage = (
     const y0 = -height / 2;
 
     ctx.save();
+    ctx.globalAlpha = bodyAlpha;
     ctx.translate(x, y);
     ctx.rotate(toRadians(rotation));
     ctx.beginPath();
@@ -315,6 +325,17 @@ const drawStage = (
     ctx.lineTo(x0 + width, y0 + height);
     ctx.lineTo(x0, y0 + height);
     ctx.closePath();
+    if (shadowOnly) {
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.7)";
+        ctx.shadowBlur = 20;
+        ctx.shadowOffsetY = 10;
+        ctx.fillStyle = "rgba(0,0,0,0.18)";
+        ctx.fill();
+        ctx.restore();
+        ctx.restore();
+        return;
+    }
     const gradient = ctx.createLinearGradient(0, y0, 0, y0 + height);
     gradient.addColorStop(0, "#3a4048");
     gradient.addColorStop(1, "#23272e");
@@ -336,6 +357,7 @@ const drawParLed = (
     timestampMs: number,
     rotationOverride?: number,
     beamHeightOverride?: number,
+    bodyAlpha: number = 1,
 ) => {
     const rotation =
         Number.isFinite(rotationOverride)
@@ -369,12 +391,15 @@ const drawParLed = (
     const shadow = selected
         ? { color: "rgba(255,255,255,0.3)", blur: 12, offsetX: 0, offsetY: 0 }
         : { color: "rgba(0,0,0,0.45)", blur: 16, offsetX: 0, offsetY: 6 };
+    ctx.save();
+    ctx.globalAlpha = bodyAlpha;
     withShadow(ctx, shadow, () => {
         ctx.fillStyle = housingColor;
         ctx.beginPath();
         ctx.arc(0, 0, LENS_RADIUS, 0, Math.PI * 2);
         ctx.fill();
     });
+    ctx.restore();
 
     ctx.save();
     ctx.fillStyle = colorToRgba(lensColor);
@@ -384,6 +409,7 @@ const drawParLed = (
     ctx.restore();
 
     ctx.save();
+    ctx.globalAlpha = bodyAlpha;
     ctx.strokeStyle = COLOR_GRAY_800;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -392,14 +418,17 @@ const drawParLed = (
     ctx.restore();
 
     if (parLedIcon && parLedIcon.complete) {
+        ctx.save();
+        ctx.globalAlpha = bodyAlpha;
         ctx.drawImage(parLedIcon, -LENS_RADIUS, -LENS_RADIUS, LENS_SIZE, LENS_SIZE);
+        ctx.restore();
     }
 
     ctx.restore();
 };
 
 function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedIdSet: Set<string> }) {
-    const { stageRef, zoom, pan } = useWorkspaceViewContext();
+    const { stageRef, zoom, pan, lightsDimmed } = useWorkspaceViewContext();
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const devicesRef = useRef<CanvasDevices>(buildCanvasDeviceLists([]));
     const selectedRef = useRef<Set<string>>(selectedIdSet);
@@ -410,6 +439,7 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
     const hoveredIdRef = useRef<string | null>(null);
     const panRef = useRef(pan);
     const zoomRef = useRef(zoom);
+    const lightsDimmedRef = useRef(lightsDimmed);
     const rafRef = useRef<number | null>(null);
     const assetsRef = useRef<{ parLedIcon: HTMLImageElement | null; truss: HTMLImageElement | null }>({
         parLedIcon: null,
@@ -456,6 +486,10 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
             const trussImage = assetsRef.current.truss;
             animatingRef.current = false;
 
+            const dimmed = lightsDimmedRef.current;
+            const deviceBodyAlpha = 1;
+            const decorationBodyAlpha = dimmed ? 0.2 : 1;
+
             stage.forEach((device) => {
                 const id = String(device.id);
                 const position = overrides?.[id] ?? getDevicePosition(device);
@@ -463,7 +497,16 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
                 const widthOverride = size?.width;
                 const heightOverride = size?.height;
                 const rotationOverride = rotationOverrides?.[id];
-                drawStage(ctx, device, position, widthOverride, heightOverride, rotationOverride);
+                drawStage(
+                    ctx,
+                    device,
+                    position,
+                    widthOverride,
+                    heightOverride,
+                    rotationOverride,
+                    decorationBodyAlpha,
+                    false,
+                );
             });
 
             truss.forEach((device) => {
@@ -480,6 +523,8 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
                     trussImage,
                     widthOverride,
                     rotationOverride,
+                    decorationBodyAlpha,
+                    false,
                 );
             });
 
@@ -500,6 +545,7 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
                     timestamp,
                     rotationOverride,
                     beamOverride,
+                    deviceBodyAlpha,
                 );
                 const strobeValue = getChannelValue(device, "CH_STROBE", 0);
                 if (strobeValue > 0) {
@@ -517,6 +563,11 @@ function CanvasLayer({ devices, selectedIdSet }: { devices: Device[]; selectedId
         devicesRef.current = buildCanvasDeviceLists(devices);
         scheduleDraw();
     }, [devices, scheduleDraw]);
+
+    useEffect(() => {
+        lightsDimmedRef.current = lightsDimmed;
+        scheduleDraw();
+    }, [lightsDimmed, scheduleDraw]);
 
     useEffect(() => {
         selectedRef.current = selectedIdSet;

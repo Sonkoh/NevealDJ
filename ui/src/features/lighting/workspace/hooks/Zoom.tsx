@@ -14,7 +14,9 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 type ZoomControlsProps = {
     locked: boolean;
+    lightsDimmed: boolean;
     onToggleLock: () => void;
+    onToggleLights: () => void;
     onZoomIn: () => void;
     onZoomOut: () => void;
     onZoomReset: () => void;
@@ -22,7 +24,9 @@ type ZoomControlsProps = {
 
 export const ZoomControls = memo(function ZoomControls({
     locked,
+    lightsDimmed,
     onToggleLock,
+    onToggleLights,
     onZoomIn,
     onZoomOut,
     onZoomReset,
@@ -30,6 +34,20 @@ export const ZoomControls = memo(function ZoomControls({
     const { t } = useI18n();
     return (
         <div className="absolute right-3 bottom-3 flex flex-col gap-1">
+            <button
+                onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleLights();
+                }}
+                className={`h-7 w-7 rounded border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer text-sm ${lightsDimmed ? "text-amber-300" : ""}`}
+                title={
+                    lightsDimmed
+                        ? t("lighting.workspace.lightsOn", "Show devices")
+                        : t("lighting.workspace.lightsDim", "Dim devices")
+                }
+            >
+                <i className={`pi pi-lightbulb text-[.8em]`}></i>
+            </button>
             <button
                 onClick={(e) => {
                     e.stopPropagation();
@@ -79,9 +97,14 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
     const [zoom, setZoom] = useState<number>(1);
     const [pan, setPanState] = useState<Pan>({ x: 0, y: 0 });
     const [interactionLocked, setInteractionLocked] = useState<boolean>(false);
+    const [lightsDimmed, setLightsDimmed] = useState<boolean>(false);
 
     const toggleInteractionLock = useCallback(() => {
         setInteractionLocked((prev) => !prev);
+    }, []);
+
+    const toggleLightsDim = useCallback(() => {
+        setLightsDimmed((prev) => !prev);
     }, []);
 
     const setPan = useCallback((next: Pan) => {
@@ -151,6 +174,15 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
         };
     }, [interactionLocked, stageRef]);
 
+    useEffect(() => {
+        const stage = stageRef.current;
+        if (!stage) return;
+        stage.setAttribute("data-lights-dimmed", lightsDimmed ? "true" : "false");
+        return () => {
+            stage.removeAttribute("data-lights-dimmed");
+        };
+    }, [lightsDimmed, stageRef]);
+
     return {
         zoom,
         pan,
@@ -163,5 +195,8 @@ export function useZoom(stageRef: RefObject<HTMLElement>) {
         interactionLocked,
         setInteractionLocked,
         toggleInteractionLock,
+        lightsDimmed,
+        setLightsDimmed,
+        toggleLightsDim,
     };
 }
