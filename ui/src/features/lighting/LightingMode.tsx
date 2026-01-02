@@ -84,6 +84,7 @@ function LightingMode() {
   const cueTransitionRef = useRef<number | null>(null);
   const cueModeWarnedRef = useRef<boolean>(false);
   const layoutRef = useRef<HTMLElement>(null);
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const {
     sceneName,
     setSceneName,
@@ -292,8 +293,8 @@ function LightingMode() {
   const cueScenePath =
     configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
   const [cuePage, setCuePage] = useState(0);
-  const cuePageSize = 17;
-  const cueTotal = 85;
+  const cuePageSize = 20;
+  const cueTotal = 100;
   const cueMaxPage = Math.max(0, Math.ceil(cueTotal / cuePageSize) - 1);
   const cueSlots = useMemo(() => {
     try {
@@ -424,6 +425,12 @@ function LightingMode() {
     const n = Math.round(Number(value));
     if (!Number.isFinite(n)) return 0;
     return Math.min(255, Math.max(0, n));
+  }, []);
+
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
   }, []);
 
   const selectedDeviceIdSet = useMemo(() => {
@@ -906,74 +913,67 @@ function LightingMode() {
   );
 
   return (
-    <main ref={layoutRef} className="grid grid-cols-[300px_1fr_300px] h-full relative">
-      <main className='grid grid-rows-[auto_1fr]'>
-        <main>
-          <div className="module flex justify-between items-center px-1 min-h-7">
-            <p className="text-sm text-gray-400 font-bold">{t("lighting.palette.addDevice")}</p>
-            {canConfigureDevices ? (
-              <button
-                className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
-                onClick={() => setShowConfigDevicesWindow(true)}
-              >
-                <i className="pi pi-ellipsis-h text-gray-500 text-[.8em]"></i>
-              </button>
-            ) : null}
-          </div>
-          <div className="module p-1">
-            {deviceTypes ?
-              <>
-                <b className="text-gray-500 text-sm">{t("lighting.palette.yours")}</b>
-                <PaletteBar palette={deviceTypes} />
-                <b className="text-gray-500 text-sm">{t("lighting.palette.others")}</b>
-              </>
-              : <></>
-            }
-
-            <PaletteBar palette={[Truss, Stage]} />
-          </div>
-        </main>
-        <main className='h-full'>
-          <main className="overflow-hidden flex flex-col h-full">
+    <main ref={layoutRef} className="grid grid-rows-[1fr_300px] h-full">
+      <main className="grid grid-cols-[300px_1fr_300px] h-full relative">
+        <main className='grid grid-rows-[auto_1fr]'>
+          <main>
             <div className="module flex justify-between items-center px-1 min-h-7">
-              <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
-              <div className="flex gap-1">
+              <p className="text-sm text-gray-400 font-bold">{t("lighting.palette.addDevice")}</p>
+              {canConfigureDevices ? (
                 <button
-                  type="button"
-                  onClick={() => setShowAutoAssignModal(true)}
-                  className="px-2 h-5 flex items-center text-[.6em] font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors bg-gray-800 hover:bg-gray-700 text-gray-400"
+                  className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
+                  onClick={() => setShowConfigDevicesWindow(true)}
                 >
-                  <span className="flex items-center gap-1">Auto</span>
+                  <i className="pi pi-ellipsis-h text-gray-500 text-[.8em]"></i>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.dispatchEvent(new CustomEvent("lighting:create-folder"));
-                  }}
-                  className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer"
-                  title={t("lighting.folders.create", "Create folder")}
-                >
-                  <i className="pi pi-folder-plus text-gray-500 text-[.8em]"></i>
-                </button>
-              </div>
+              ) : null}
             </div>
-            <div className="module-1 h-full">
-              <DMXDevicesList
-                refreshToken={devicesRefresh}
-                onSceneError={handleSceneError}
-              />
+            <div className="module p-1">
+              {deviceTypes ?
+                <>
+                  <b className="text-gray-500 text-sm">{t("lighting.palette.yours")}</b>
+                  <PaletteBar palette={deviceTypes} />
+                  <b className="text-gray-500 text-sm">{t("lighting.palette.others")}</b>
+                </>
+                : <></>
+              }
+
+              <PaletteBar palette={[Truss, Stage]} />
             </div>
           </main>
-          <main className="overflow-scroll grid h-full module-1">
-            {Boolean(configScenePath) && !configError && activeDevice ? (
-              <div className="h-full overflow-hidden space-y-2">
-                <DMXDeviceInspector device={activeDevice} onChannelChange={recordChannelForDevice} />
+          <main className='h-full'>
+            <main className="overflow-hidden flex flex-col h-full">
+              <div className="module flex justify-between items-center px-1 min-h-7">
+                <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAutoAssignModal(true)}
+                    className="px-2 h-5 flex items-center text-[.6em] font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors bg-gray-800 hover:bg-gray-700 text-gray-400"
+                  >
+                    <span className="flex items-center gap-1">Auto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.dispatchEvent(new CustomEvent("lighting:create-folder"));
+                    }}
+                    className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer"
+                    title={t("lighting.folders.create", "Create folder")}
+                  >
+                    <i className="pi pi-folder-plus text-gray-500 text-[.8em]"></i>
+                  </button>
+                </div>
               </div>
-            ) : null}
+              <div className="module-1 h-full">
+                <DMXDevicesList
+                  refreshToken={devicesRefresh}
+                  onSceneError={handleSceneError}
+                />
+              </div>
+            </main>
           </main>
         </main>
-      </main>
-      <main className="grid grid-rows-[1fr_300px] h-full">
         <main>
           {showCreator && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
@@ -1109,244 +1109,273 @@ function LightingMode() {
             </div>
           </main>
         </main>
-        <main className='overflow-hidden'>
-          <main className="flex flex-row module-1 justify-between">
-            <main className="flex flex-row module-1">
-              <button
-                type="button"
-                onClick={() => setActiveBottomTab("dmx")}
-                className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "dmx"
-                  ? "border-emerald-400 text-emerald-200"
-                  : "border-transparent text-gray-500 hover:text-gray-300"}`}
-              >
-                {t("lighting.tab.dmx")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveBottomTab("channels")}
-                className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "channels"
-                  ? "border-emerald-400 text-emerald-200"
-                  : "border-transparent text-gray-500 hover:text-gray-300"}`}
-              >
-                {t("lighting.tab.channels")}
-              </button>
-            </main>
-            <main className="flex flex-row module-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeBottomTab === "dmx") {
-                    setDmxPage((prev) => Math.max(0, prev - 1));
-                  } else {
-                    setChannelsPage((prev) => Math.max(0, prev - 1));
-                  }
-                }}
-                disabled={activeBottomTab === "dmx" ? dmxPage === 0 : channelsPage === 0}
-                className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
-                title={t("common.prev", "Prev")}
-              >
-                <i className="pi pi-angle-left"></i>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeBottomTab === "dmx") {
-                    setDmxPage((prev) => Math.min(dmxMaxPage, prev + 1));
-                  } else {
-                    setChannelsPage((prev) => Math.min(channelsMaxPage, prev + 1));
-                  }
-                }}
-                disabled={activeBottomTab === "dmx" ? dmxPage >= dmxMaxPage : channelsPage >= channelsMaxPage}
-                className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
-                title={t("common.next", "Next")}
-              >
-                <i className="pi pi-angle-right"></i>
-              </button>
-              <button
-                type="button"
-                onClick={toggleCueRecording}
-                className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${isCueRecording
-                  ? "border-red-400 text-red-200"
-                  : "border-transparent text-gray-500 hover:text-gray-300"}`}
-                title={isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
-              >
-                <i className={`pi ${isCueRecording ? "pi-stop" : "pi-circle-fill"} text-red-400`}></i>
-                <span className="ml-2">
-                  {isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
-                </span>
-              </button>
-            </main>
-          </main>
-          {activeBottomTab === "dmx" ? (
-            <DMXView
-              range={Array.from({ length: PAGE_SIZE }, (_, idx) => dmxPage * PAGE_SIZE + idx)}
-              recording={isCueRecording}
-              highlightedChannels={changedDmxChannels}
-              onChannelChange={recordDmxChange}
-              onChannelToggle={toggleDmxRecord}
-            />
-          ) : (
-            <DMXChannelsView
-              recording={isCueRecording}
-              highlightedChannelIds={highlightedChannelIds}
-              onChannelChange={recordChannelIdChange}
-              onChannelToggle={toggleChannelIdRecord}
-              page={channelsPage}
-              pageSize={PAGE_SIZE}
-              onTotalChange={setChannelsTotal}
-            />
-          )}
-        </main>
-      </main>
-      {showConfigDevicesWindow && (
-        <ConfigDevicesWindow
-          containerRef={layoutRef}
-          onClose={() => setShowConfigDevicesWindow(false)}
-        />
-      )}
-      {showAutoAssignModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
-            <h4 className="text-lg font-semibold mb-3">{t("lighting.autoAssign.title", "Regenerate DMX")}</h4>
-            <p className="text-sm text-neutral-300 mb-4">
-              {t(
-                "lighting.autoAssign.body",
-                "Regenerate DMX channels based on each device type channel count? This will overwrite current addresses.",
-              )}
-            </p>
-            <div className="flex justify-end gap-2 mt-2">
-              <button
-                type="button"
-                onClick={() => setShowAutoAssignModal(false)}
-                className="px-3 py-2 rounded border border-neutral-600 bg-neutral-800 hover:bg-neutral-700 cursor-pointer"
-                disabled={autoAssigning}
-              >
-                {t("common.cancel")}
-              </button>
-              <button
-                type="button"
-                onClick={handleAutoAssignConfirm}
-                className="px-3 py-2 rounded bg-amber-500 text-black font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
-                disabled={autoAssigning}
-              >
-                {autoAssigning ? t("common.saving") : t("common.save")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      <main className='module-1 justify-end'>
-        <main className="flex-row w-full">
-          <main className='w-full'>
-            <div className="module flex justify-between items-center px-1 min-h-7">
-              <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
-              <div className="flex gap-1 items-center">
-                <div className='border-gray-700 border-solid border rounded flex bg-gray-800 h-5'>
-                  <button
-                    className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage === 0 ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
-                    onClick={handleCuePagePrev}
-                    disabled={cuePage === 0}
-                  >
-                    <i className="pi pi-angle-left text-gray-500 text-[.8em]"></i>
-                  </button>
-                  <button
-                    className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage >= cueMaxPage ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
-                    onClick={handleCuePageNext}
-                    disabled={cuePage >= cueMaxPage}
-                  >
-                    <i className="pi pi-angle-right text-gray-500 text-[.8em]"></i>
-                  </button>
-                </div>
-                <button className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
-                  <i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i>
+        {showConfigDevicesWindow && (
+          <ConfigDevicesWindow
+            containerRef={layoutRef}
+            onClose={() => setShowConfigDevicesWindow(false)}
+          />
+        )}
+        {showAutoAssignModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+            <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
+              <h4 className="text-lg font-semibold mb-3">{t("lighting.autoAssign.title", "Regenerate DMX")}</h4>
+              <p className="text-sm text-neutral-300 mb-4">
+                {t(
+                  "lighting.autoAssign.body",
+                  "Regenerate DMX channels based on each device type channel count? This will overwrite current addresses.",
+                )}
+              </p>
+              <div className="flex justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAutoAssignModal(false)}
+                  className="px-3 py-2 rounded border border-neutral-600 bg-neutral-800 hover:bg-neutral-700 cursor-pointer"
+                  disabled={autoAssigning}
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAutoAssignConfirm}
+                  className="px-3 py-2 rounded bg-amber-500 text-black font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                  disabled={autoAssigning}
+                >
+                  {autoAssigning ? t("common.saving") : t("common.save")}
                 </button>
               </div>
             </div>
-            <div className="module-1">
-              <main className="grid grid-cols-3">
-                <div
-                  className="module-1 flex-1 cursor-pointer px-2 pt-2 bg-red-500/10"
-                  onClick={handleResetCue}
-                  title="RESET"
-                >
-                  <div className="h-px w-full bg-red-300/80"></div>
-                  <div className="flex justify-between py-1 text-[.8em] items-center">
-                    <i className="pi pi-refresh text-[.8em] text-red-300"></i>
-                    <div>RESET</div>
-                  </div>
+          </div>
+        )}
+        {/* RIGHT BAR */}
+        <main className='h-full'>
+          {/* INSPECTOR */}
+          <main className="overflow-scroll grid h-full module-1">
+            {Boolean(configScenePath) && !configError && activeDevice ? (
+              <div className="h-full overflow-hidden space-y-2">
+                <DMXDeviceInspector device={activeDevice} onChannelChange={recordChannelForDevice} />
+              </div>
+            ) : (
+              <main className="grid grid-rows-[28px_1fr] h-full overflow-hidden">
+                <div className="module flex justify-between items-center px-1 min-h-7">
+                  <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
                 </div>
-                {cueSlots.map((slot) => {
-                  const cue = cueById.get(slot.id) ?? null;
-                  const isSet = cueIsSet(cue);
-                  const highlight = isCueRecording && !isSet;
-                  const canDelete = shiftHeld && isSet;
-                  const label = cue?.name ?? slot.name;
-                  const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
-                    ? canDelete
-                      ? "bg-red-500/15"
-                      : "bg-emerald-500/10"
-                    : highlight
-                      ? "bg-emerald-500/10"
-                      : ""}`;
-                  const lineClass = isSet
-                    ? canDelete
-                      ? "bg-red-300/80"
-                      : "bg-emerald-300/80"
-                    : highlight
-                      ? "bg-amber-300/80 cue-blink-bg"
-                      : "bg-white/40";
-                  const iconClass = isSet
-                    ? canDelete
-                      ? "text-red-300"
-                      : "text-emerald-300"
-                    : highlight
-                      ? "text-amber-300 cue-blink-text"
-                      : "text-gray-400";
-                  return (
-                    <div
-                      className={cellClass}
-                      key={slot.id}
-                      onClick={(event) => handleCueClick(slot.id, event)}
-                      title="Shift + Click para borrar."
-                    >
-                      <div className={`h-px w-full ${lineClass}`}></div>
-                      <div className="flex justify-between py-1 text-[.8em] items-center">
-                        <i className={`pi pi-play text-[.8em] ${iconClass}`}></i>
-                        <div>{label}</div>
-                      </div>
-                    </div>
-                  );
-                })}
+                <div className="module-1 h-full"></div>
               </main>
-            </div>
-          </main>
-          <main>
-            <div className="module flex items-center justify-center min-h-7">
-              <p className="text-sm text-gray-400 font-bold">Smooth</p>
-            </div>
-            <div className="module-1 h-full py-2 flex flex-col">
-              <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 m-2 mt-0">
-                <input
-                  type="text"
-                  value={smoothDisplay}
-                  readOnly
-                  tabIndex={-1}
-                  className="border-0 bg-transparent w-[5.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
-                />
-              </span>
-              <Fader
-                value={cueSmoothMs}
-                min={0}
-                max={1000}
-                style={{ height: "100%", maxHeight: "100%", margin: "0" }}
-                ticks={10}
-                onChange={handleSmoothChange}
-                progressive={true}
-                className='m-auto flex w-full'
-              />
-            </div>
+            )}
           </main>
         </main>
+      </main>
+      {/* BOTTOM */}
+      <main className="grid grid-cols-2">
+        <main className='grid grid-cols-[300px_auto]'>
+          {/* CUES */}
+          <main className="flex-row w-full">
+            <main className='w-full'>
+              <div className="module flex justify-between items-center px-1 min-h-7">
+                <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
+                <div className="flex gap-1 items-center">
+                  <div className='border-gray-700 border-solid border rounded flex bg-gray-800 h-5'>
+                    <button
+                      className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage === 0 ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
+                      onClick={handleCuePagePrev}
+                      disabled={cuePage === 0}
+                    >
+                      <i className="pi pi-angle-left text-gray-500 text-[.8em]"></i>
+                    </button>
+                    <button
+                      className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage >= cueMaxPage ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
+                      onClick={handleCuePageNext}
+                      disabled={cuePage >= cueMaxPage}
+                    >
+                      <i className="pi pi-angle-right text-gray-500 text-[.8em]"></i>
+                    </button>
+                  </div>
+                  <button className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
+                    <i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i>
+                  </button>
+                </div>
+              </div>
+              <div className="module-1 h-full">
+                <main className="grid grid-cols-3 h-full">
+                  <div
+                    className="module-1 flex-1 cursor-pointer px-2 pt-2 bg-red-500/10"
+                    onClick={handleResetCue}
+                    title="RESET"
+                  >
+                    <div className="h-px w-full bg-red-300/80"></div>
+                    <div className="flex justify-between py-1 text-[.8em] items-center">
+                      <i className="pi pi-refresh text-[.8em] text-red-300"></i>
+                      <div>RESET</div>
+                    </div>
+                  </div>
+                  {cueSlots.map((slot) => {
+                    const cue = cueById.get(slot.id) ?? null;
+                    const isSet = cueIsSet(cue);
+                    const highlight = isCueRecording && !isSet;
+                    const canDelete = shiftHeld && isSet;
+                    const label = cue?.name ?? slot.name;
+                    const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
+                      ? canDelete
+                        ? "bg-red-500/15"
+                        : "bg-emerald-500/10"
+                      : highlight
+                        ? "bg-emerald-500/10"
+                        : ""}`;
+                    const lineClass = isSet
+                      ? canDelete
+                        ? "bg-red-300/80"
+                        : "bg-emerald-300/80"
+                      : highlight
+                        ? "bg-amber-300/80 cue-blink-bg"
+                        : "bg-white/40";
+                    const iconClass = isSet
+                      ? canDelete
+                        ? "text-red-300"
+                        : "text-emerald-300"
+                      : highlight
+                        ? "text-amber-300 cue-blink-text"
+                        : "text-gray-400";
+                    return (
+                      <div
+                        className={cellClass}
+                        key={slot.id}
+                        onClick={(event) => handleCueClick(slot.id, event)}
+                        title="Shift + Click para borrar."
+                      >
+                        <div className={`h-px w-full ${lineClass}`}></div>
+                        <div className="flex justify-between py-1 text-[.8em] items-center">
+                          <i className={`pi pi-play text-[.8em] ${iconClass}`}></i>
+                          <div>{label}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </main>
+              </div>
+            </main>
+            <main>
+              <div className="module flex items-center justify-center min-h-7">
+                <p className="text-sm text-gray-400 font-bold">Smooth</p>
+              </div>
+              <div className="module-1 h-full py-2 flex flex-col">
+                <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 m-2 mt-0">
+                  <input
+                    type="text"
+                    value={smoothDisplay}
+                    readOnly
+                    tabIndex={-1}
+                    className="border-0 bg-transparent w-[5.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
+                  />
+                </span>
+                <Fader
+                  value={cueSmoothMs}
+                  min={0}
+                  max={1000}
+                  style={{ height: "100%", maxHeight: "100%", margin: "0" }}
+                  ticks={10}
+                  onChange={handleSmoothChange}
+                  progressive={true}
+                  className='m-auto flex w-full'
+                />
+              </div>
+            </main>
+          </main>
+          {/* DMX */}
+          <main className='overflow-hidden'>
+            <main className="flex flex-row module-1 justify-between">
+              <main className="flex flex-row module-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveBottomTab("dmx")}
+                  className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "dmx"
+                    ? "border-emerald-400 text-emerald-200"
+                    : "border-transparent text-gray-500 hover:text-gray-300"}`}
+                >
+                  {t("lighting.tab.dmx")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveBottomTab("channels")}
+                  className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "channels"
+                    ? "border-emerald-400 text-emerald-200"
+                    : "border-transparent text-gray-500 hover:text-gray-300"}`}
+                >
+                  {windowWidth >= 1200 ? (
+                    <span>{t("lighting.tab.channels")}
+                    </span>
+                  ) : <i className='pi pi-sliders-v' />}
+                </button>
+              </main>
+              <main className="flex flex-row module-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeBottomTab === "dmx") {
+                      setDmxPage((prev) => Math.max(0, prev - 1));
+                    } else {
+                      setChannelsPage((prev) => Math.max(0, prev - 1));
+                    }
+                  }}
+                  disabled={activeBottomTab === "dmx" ? dmxPage === 0 : channelsPage === 0}
+                  className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
+                  title={t("common.prev", "Prev")}
+                >
+                  <i className="pi pi-angle-left"></i>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeBottomTab === "dmx") {
+                      setDmxPage((prev) => Math.min(dmxMaxPage, prev + 1));
+                    } else {
+                      setChannelsPage((prev) => Math.min(channelsMaxPage, prev + 1));
+                    }
+                  }}
+                  disabled={activeBottomTab === "dmx" ? dmxPage >= dmxMaxPage : channelsPage >= channelsMaxPage}
+                  className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
+                  title={t("common.next", "Next")}
+                >
+                  <i className="pi pi-angle-right"></i>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleCueRecording}
+                  className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${isCueRecording
+                    ? "border-red-400 text-red-200"
+                    : "border-transparent text-gray-500 hover:text-gray-300"}`}
+                  title={isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
+                >
+                  <i className={`pi ${isCueRecording ? "pi-stop" : "pi-circle-fill"} text-red-400`}></i>
+                  {windowWidth >= 1150 ? (
+                    <span className="ml-2">
+                      {isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
+                    </span>
+                  ) : null}
+                </button>
+              </main>
+            </main>
+            {activeBottomTab === "dmx" ? (
+              <DMXView
+                range={Array.from({ length: PAGE_SIZE }, (_, idx) => dmxPage * PAGE_SIZE + idx)}
+                recording={isCueRecording}
+                highlightedChannels={changedDmxChannels}
+                onChannelChange={recordDmxChange}
+                onChannelToggle={toggleDmxRecord}
+              />
+            ) : (
+              <DMXChannelsView
+                recording={isCueRecording}
+                highlightedChannelIds={highlightedChannelIds}
+                onChannelChange={recordChannelIdChange}
+                onChannelToggle={toggleChannelIdRecord}
+                page={channelsPage}
+                pageSize={PAGE_SIZE}
+                onTotalChange={setChannelsTotal}
+              />
+            )}
+          </main>
+        </main>
+        <div className="module-1">...</div>
       </main>
     </main>
   );
