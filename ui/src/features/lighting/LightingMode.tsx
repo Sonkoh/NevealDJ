@@ -190,7 +190,7 @@ function LightingMode() {
     }
   }, [autoAssigning, configScenePath, deviceTypes, devices, getActiveScenePath, selectedScene, setDevices, t]);
 
-  const loadScenes = async () => {
+  const loadScenes = useCallback(async () => {
     try {
       const [list, dir] = await Promise.all([
         (window as any).nevealdj?.listLightingScenes?.(),
@@ -205,7 +205,7 @@ function LightingMode() {
     } catch (error) {
       console.warn("lighting scene list failed", error);
     }
-  };
+  }, [setScenes, setScenesDir]);
 
   useEffect(() => {
     let mounted = true;
@@ -238,7 +238,30 @@ function LightingMode() {
 
   useEffect(() => {
     loadScenes();
-  }, []);
+  }, [loadScenes]);
+
+  useEffect(() => {
+    const handleOpenScene = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const pathValue =
+        detail && typeof detail.path === "string" && detail.path.trim() ? detail.path.trim() : null;
+      if (!pathValue) return;
+      setConfigError(false);
+      setConfigScenePath(pathValue);
+      setSelectedScene(pathValue);
+      loadScenes();
+      (window as any).nevealdj?.setActiveLightingScene?.(pathValue)?.catch?.((err: any) =>
+        console.warn("lighting set active failed", err),
+      );
+      (window as any).nevealdj?.setConfig?.({ lighting: { path: pathValue } })?.catch?.((err: any) => {
+        console.warn("lighting config update failed", err);
+      });
+    };
+    window.addEventListener("nevealdj:open-scene", handleOpenScene as EventListener);
+    return () => {
+      window.removeEventListener("nevealdj:open-scene", handleOpenScene as EventListener);
+    };
+  }, [loadScenes]);
 
   const handleSceneError = (raw: unknown) => {
     const message =

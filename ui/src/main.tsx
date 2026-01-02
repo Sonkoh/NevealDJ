@@ -43,6 +43,28 @@ const App = () => {
     })();
   }, []);
 
+  useEffect(() => {
+    const bridge = (window as any).nevealdj;
+    if (!bridge?.onOpenFile) return;
+    const unsubscribe = bridge.onOpenFile((filePath: string) => {
+      if (typeof filePath !== "string" || !filePath.trim()) return;
+      const pathValue = filePath.trim();
+      setMode("lighting");
+      bridge?.setActiveLightingScene?.(pathValue)?.catch?.((err: any) =>
+        console.warn("lighting set active failed", err),
+      );
+      bridge?.setConfig?.({ lighting: { path: pathValue } })?.catch?.((err: any) => {
+        console.warn("lighting config update failed", err);
+      });
+      window.dispatchEvent(
+        new CustomEvent("nevealdj:open-scene", { detail: { path: pathValue } }),
+      );
+    });
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, []);
+
   if (isDeckOnlyView) {
     document.title = `${t('app.name')} - ${t('deck.label')} ${deckId}`;
   } else {

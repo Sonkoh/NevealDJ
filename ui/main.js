@@ -3,6 +3,43 @@ const path = require('node:path');
 const { loadConfig, loadLocale, defaults: DEFAULTS, configPath } = require('./config');
 const fs = require('node:fs');
 
+const isSceneFilePath = (filePath) => {
+  if (!filePath || typeof filePath !== 'string') return false;
+  const lower = filePath.toLowerCase();
+  return (
+    lower.endsWith('.nveal') ||
+    lower.endsWith('.nveal.json') ||
+    lower.endsWith('.nval') ||
+    lower.endsWith('.nval.json')
+  );
+};
+
+const extractScenePathFromArgs = (args) => {
+  if (!Array.isArray(args)) return null;
+  for (const arg of args) {
+    if (!arg || typeof arg !== 'string') continue;
+    if (arg.startsWith('-')) continue;
+    if (isSceneFilePath(arg)) return arg;
+  }
+  return null;
+};
+
+let mainWindow = null;
+let pendingOpenScenePath = null;
+
+const dispatchOpenScene = (filePath) => {
+  if (!isSceneFilePath(filePath)) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    pendingOpenScenePath = filePath;
+    return;
+  }
+  if (mainWindow.webContents.isLoading()) {
+    pendingOpenScenePath = filePath;
+    return;
+  }
+  mainWindow.webContents.send('app:open-file', filePath);
+};
+
 const loadAppStrings = () => {
   try {
     const config = loadConfig();
@@ -48,6 +85,13 @@ function createWindow() {
   } catch (error) {
     console.warn('[main] Failed to disable fullscreen', error);
   }
+  win.webContents.on('did-finish-load', () => {
+    if (pendingOpenScenePath) {
+      const filePath = pendingOpenScenePath;
+      pendingOpenScenePath = null;
+      dispatchOpenScene(filePath);
+    }
+  });
   const emitWindowState = () => {
     win.webContents.send("window:state", {
       isMaximized: win.isMaximized(),
@@ -62,6 +106,7 @@ function createWindow() {
   win.on("enter-full-screen", emitWindowState);
   win.on("leave-full-screen", emitWindowState);
   win.on("ready-to-show", emitWindowState);
+  mainWindow = win;
 }
 
 function createDeckWindow(payload, sender) {
@@ -106,8 +151,34 @@ function createDeckWindow(payload, sender) {
   });
 }
 
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const filePath = extractScenePathFromArgs(argv);
+    if (filePath) {
+      dispatchOpenScene(filePath);
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  if (!isSceneFilePath(filePath)) return;
+  dispatchOpenScene(filePath);
+});
+
 app.whenReady().then(() => {
   createWindow();
+  const bootScene = extractScenePathFromArgs(process.argv);
+  if (bootScene) {
+    dispatchOpenScene(bootScene);
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -33,6 +33,10 @@ echo "==> Building sound_engine (release)…"
 cd "$ROOT_DIR/sound_engine"
 npm run build
 
+echo "==> Building lighting_engine (release)…"
+cd "$ROOT_DIR/lighting_engine"
+npm run build
+
 echo "==> Building UI (vite)…"
 cd "$ROOT_DIR/ui"
 npm install
@@ -56,6 +60,13 @@ rsync -a "$ROOT_DIR/sound_engine/" "$STAGE_DIR/sound_engine/" \
   --exclude ".git" \
   --exclude ".DS_Store"
 
+# Copy lighting_engine (native addon + js wrapper), exclude build artifacts
+rsync -a "$ROOT_DIR/lighting_engine/" "$STAGE_DIR/lighting_engine/" \
+  --exclude "target" \
+  --exclude "node_modules" \
+  --exclude ".git" \
+  --exclude ".DS_Store"
+
 # Ensure package.json has a main entrypoint
 UI_PKG="$ROOT_DIR/ui/package.json"
 if [ -f "$UI_PKG" ]; then
@@ -66,6 +77,7 @@ fi
 ENDPOINTS="$STAGE_DIR/endpoints.js"
 if [ -f "$ENDPOINTS" ]; then
   perl -pi -e "s#\\.\\.\\/sound_engine#\\.\\/sound_engine#g" "$ENDPOINTS"
+  perl -pi -e "s#\\.\\.\\/lighting_engine#\\.\\/lighting_engine#g" "$ENDPOINTS"
 fi
 
 echo "==> Packaging Electron app..."

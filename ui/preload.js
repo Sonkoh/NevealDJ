@@ -15,6 +15,13 @@ contextBridge.exposeInMainWorld('nevealdj', {
       ipcRenderer.removeListener('window:state', listener);
     };
   },
+  onOpenFile: (callback) => {
+    const listener = (_event, filePath) => callback(filePath);
+    ipcRenderer.on('app:open-file', listener);
+    return () => {
+      ipcRenderer.removeListener('app:open-file', listener);
+    };
+  },
   getDecks: () => ipcRenderer.invoke('engine:get-decks'),
   getState: () => ipcRenderer.invoke('engine:get-state'),
   getDeck: (deckId) => ipcRenderer.invoke('engine:get-deck', deckId),

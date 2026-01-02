@@ -19,6 +19,10 @@ REM ===== build sound_engine =====
 cd /d "%ROOT%\sound_engine" || goto error
 npm run build || goto error
 
+REM ===== build lighting_engine =====
+cd /d "%ROOT%\lighting_engine" || goto error
+npm run build || goto error
+
 REM ===== build ui =====
 cd /d "%ROOT%\ui" || goto error
 npm install || goto error
@@ -28,6 +32,7 @@ REM ===== stage files =====
 mkdir "%STAGE%\dist"
 xcopy "%ROOT%\ui\dist\*" "%STAGE%\dist\" /E /I /Y || goto error
 xcopy "%ROOT%\sound_engine\*" "%STAGE%\sound_engine\" /E /I /Y || goto error
+xcopy "%ROOT%\lighting_engine\*" "%STAGE%\lighting_engine\" /E /I /Y || goto error
 
 REM ===== package =====
 cd /d "%STAGE%" || goto error
