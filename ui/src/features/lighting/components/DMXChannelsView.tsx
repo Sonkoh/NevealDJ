@@ -367,7 +367,6 @@ export default function DMXChannelsView({
           }
           return (
             <div key={item.groups.map((group) => group.id).join("-")} className="flex flex-col">
-              <ColorGroupStrip red={red} green={green} blue={blue} onChange={handleGroupChange} />
               <div className="flex flex-row h-full">
                 {item.groups.map((group) => (
                   <ChannelGroupStrip
@@ -381,6 +380,7 @@ export default function DMXChannelsView({
                   />
                 ))}
               </div>
+              <ColorGroupStrip red={red} green={green} blue={blue} onChange={handleGroupChange} />
             </div>
           );
         }

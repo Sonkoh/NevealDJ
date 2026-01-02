@@ -156,6 +156,7 @@ const isDecorationDevice = (device: any) => {
     const type = getDecorationTypeId(device);
     return type === "TRUSS" || type === "STAGE";
 };
+const isTrussDevice = (device: any) => getDecorationTypeId(device) === "TRUSS";
 const getDeviceTypeId = (device: any) => {
     const raw = device?.ID ?? device?.device_type ?? device?.deviceType ?? device?.type ?? device?.kind;
     return raw == null ? "" : String(raw).toUpperCase();
@@ -224,6 +225,39 @@ const getDeviceBounds = (
         centerPxX: centerX,
         centerPxY: centerY,
     };
+};
+
+const getTrussSnapPosition = (
+    position: { x: number; y: number },
+    trusses: any[],
+    thresholdPx: number,
+) => {
+    let best: { x: number; y: number; distance: number } | null = null;
+    trusses.forEach((truss) => {
+        if (!truss) return;
+        const centerX = Number(truss?.position?.x ?? truss?.x ?? 0);
+        const centerY = Number(truss?.position?.y ?? truss?.y ?? 0);
+        const width = Number.isFinite(Number(truss?.width)) ? Number(truss.width) : DEFAULT_TRUSS_WIDTH_PX;
+        const rotation = Number.isFinite(Number(truss?.rotation)) ? Number(truss.rotation) : 0;
+        const angle = (rotation * Math.PI) / 180;
+        const ux = Math.cos(angle);
+        const uy = Math.sin(angle);
+        const px = -Math.sin(angle);
+        const py = Math.cos(angle);
+        const dx = position.x - centerX;
+        const dy = position.y - centerY;
+        const along = dx * ux + dy * uy;
+        const perp = dx * px + dy * py;
+        if (Math.abs(along) > width / 2 + thresholdPx) return;
+        const distance = Math.abs(perp);
+        if (distance > thresholdPx) return;
+        const snappedX = centerX + ux * along;
+        const snappedY = centerY + uy * along;
+        if (!best || distance < best.distance) {
+            best = { x: snappedX, y: snappedY, distance };
+        }
+    });
+    return best ? { x: best.x, y: best.y } : null;
 };
 
 const computeGuides = (
@@ -1109,6 +1143,30 @@ function Drag() {
                         x: clamp(rawX, MIN_POS, MAX_POS),
                         y: clamp(rawY, MIN_POS, MAX_POS),
                     };
+                }
+                const anchorDevice = devicesRef.current.find(
+                    (device: any) => String(device?.id ?? "") === String(deviceDrag.anchorId),
+                );
+                if (anchorDevice && !isDecorationDevice(anchorDevice)) {
+                    const trusses = devicesRef.current.filter((device: any) => isTrussDevice(device));
+                    if (trusses.length) {
+                        const anchorPos = nextPositions[deviceDrag.anchorId];
+                        if (anchorPos) {
+                            const snapped = getTrussSnapPosition(anchorPos, trusses, TRUSS_HEIGHT * 0.75);
+                            if (snapped) {
+                                const snapDx = snapped.x - anchorPos.x;
+                                const snapDy = snapped.y - anchorPos.y;
+                                deviceDrag.ids.forEach((id) => {
+                                    const pos = nextPositions[id];
+                                    if (!pos) return;
+                                    nextPositions[id] = {
+                                        x: clamp(pos.x + snapDx, MIN_POS, MAX_POS),
+                                        y: clamp(pos.y + snapDy, MIN_POS, MAX_POS),
+                                    };
+                                });
+                            }
+                        }
+                    }
                 }
                 deviceDrag.lastPositions = nextPositions;
                 applyDevicePositionStyles(stage, nextPositions, deviceDrag.elements);
