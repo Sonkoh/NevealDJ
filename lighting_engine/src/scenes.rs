@@ -287,6 +287,16 @@ pub fn delete_device_from_scene(path: Option<String>, device_id: String) -> anyh
         if parsed.devices.len() == before {
             anyhow::bail!("Device {} not found in scene", device_id);
         }
+        parsed.cues.retain_mut(|cue| {
+            cue.channels.retain_mut(|channel| {
+                if channel.device_ids.is_empty() {
+                    return true;
+                }
+                channel.device_ids.retain(|id| id != &device_id);
+                !channel.device_ids.is_empty()
+            });
+            !(cue.channels.is_empty() && cue.dmx.is_empty())
+        });
         Ok(())
     })
 }
