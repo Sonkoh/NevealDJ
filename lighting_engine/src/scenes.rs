@@ -508,6 +508,25 @@ fn scene_cache_key(path: &Path) -> String {
 fn load_scene_file(path: &Path) -> anyhow::Result<SceneFile> {
     let raw = fs::read_to_string(path)
         .with_context(|| format!("Reading scene {}", path.display()))?;
+    if raw.trim().is_empty() {
+        let fallback_name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("scene")
+            .to_string();
+        return Ok(SceneFile {
+            name: fallback_name,
+            created_at: now_iso(),
+            layout_unit: Some("px".to_string()),
+            cue_smooth_ms: Some(0),
+            next_device_index: default_device_index(),
+            device_types: Vec::new(),
+            device_folders: Vec::new(),
+            devices: Vec::new(),
+            cues: Vec::new(),
+            trusses: Vec::new(),
+        });
+    }
     let parsed: SceneFile = serde_json::from_str(&raw)?;
     Ok(parsed)
 }

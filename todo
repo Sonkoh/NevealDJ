@@ -1,11 +1,10 @@
--5- Guias mejoradas que pongan los devices en los truses
 - resizable panels
 - abrir en otra ventana
 
 
 Config: 
 - binds
-- aceleracion por software
+- aceleracion por hardware
 
 devices:
     parlantes

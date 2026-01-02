@@ -9,6 +9,7 @@ import { useDmxValue } from "../context/dmxStore";
 
 type Props = {
   device: Device | null;
+  onChannelChange?: (deviceId: string, channelId: string, value: number) => void;
 };
 
 const sanitizeChannelDigits = (raw: string) => raw.replace(/\D/g, "").slice(-3);
@@ -97,7 +98,7 @@ function ChannelFader({
   );
 }
 
-function DMXDeviceInspector({ device }: Props) {
+function DMXDeviceInspector({ device, onChannelChange }: Props) {
   const { configScenePath, configError, setDevices, setDmxValue, deviceTypes } = useLightingContext();
   if (!configScenePath || configError || !device || (device as any).device === false) {
     return null;
@@ -374,7 +375,13 @@ function DMXDeviceInspector({ device }: Props) {
                           </div>
                           <ChannelFader
                             channel={channelKey + device.assigned_channel}
-                            onChange={setDmxValue}
+                            onChange={(channel, value) => {
+                              setDmxValue(channel, value);
+                              const deviceId = String((device as any)?.id ?? "");
+                              if (deviceId && channelId) {
+                                onChannelChange?.(deviceId, channelId, value);
+                              }
+                            }}
                           />
                         </div>
                         <p className="text-gray-500 relative -top-2">{desc}</p>

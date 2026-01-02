@@ -14,7 +14,6 @@ import Truss from './workspace/devices/Truss';
 import ConfigDevicesWindow from './components/ConfigDevicesWindow';
 import Fader from '../../shared/components/Fader';
 import { getDmxValue } from './context/dmxStore';
-import DMXChannel from './components/DMXChannel';
 import Stage from './workspace/devices/Stage';
 
 class SceneErrorBoundary extends React.Component<
@@ -75,10 +74,13 @@ function LightingMode() {
   const [channelsPage, setChannelsPage] = useState<number>(0);
   const [channelsTotal, setChannelsTotal] = useState<number>(0);
   const [changedDmxChannels, setChangedDmxChannels] = useState<Set<number>>(new Set());
-  const [changedChannelIds, setChangedChannelIds] = useState<Set<string>>(new Set());
+  const [changedChannelsByDevice, setChangedChannelsByDevice] = useState<Map<string, Set<string>>>(
+    new Map(),
+  );
   const recordedDmxRef = useRef<Map<number, number>>(new Map());
-  const recordedChannelRef = useRef<Map<string, number>>(new Map());
-  const recordedChannelDevicesRef = useRef<Map<string, string[]>>(new Map());
+  const recordedChannelRef = useRef<Map<string, { id: string; value: number; deviceIds: string[] }>>(
+    new Map(),
+  );
   const cueTransitionRef = useRef<number | null>(null);
   const cueModeWarnedRef = useRef<boolean>(false);
   const layoutRef = useRef<HTMLElement>(null);
@@ -363,9 +365,8 @@ function LightingMode() {
   const resetCueRecording = useCallback(() => {
     recordedDmxRef.current.clear();
     recordedChannelRef.current.clear();
-    recordedChannelDevicesRef.current.clear();
     setChangedDmxChannels(new Set());
-    setChangedChannelIds(new Set());
+    setChangedChannelsByDevice(new Map());
     cueModeWarnedRef.current = false;
   }, []);
 
@@ -434,17 +435,19 @@ function LightingMode() {
     }
   }, [selectedDeviceIds]);
 
+  const recordingDeviceIdSet = selectedDeviceIdSet;
+
   const selectedChannelSets = useMemo(() => {
     try {
       const dmxChannels = new Set<number>();
       const channelIds = new Set<string>();
-      if (!selectedDeviceIdSet.size) {
+      if (!recordingDeviceIdSet.size) {
         return { dmxChannels, channelIds };
       }
 
       devices.forEach((device: any) => {
         const id = String(device?.id ?? "");
-        if (!id || !selectedDeviceIdSet.has(id)) return;
+        if (!id || !recordingDeviceIdSet.has(id)) return;
         if (device?.device === false) return;
         const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
         if (type === "TRUSS") return;
@@ -480,7 +483,47 @@ function LightingMode() {
       console.error("useMemo(selectedChannelSets) error:", err, { devicesLength: Array.isArray(devices) ? devices.length : null, deviceTypesLength: Array.isArray(deviceTypes) ? deviceTypes.length : null });
       return { dmxChannels: new Set<number>(), channelIds: new Set<string>() };
     }
-  }, [devices, deviceTypes, selectedDeviceIdSet]);
+  }, [devices, deviceTypes, recordingDeviceIdSet]);
+
+  const updateChangedChannelByDevice = useCallback(
+    (deviceId: string, channelId: string, recorded: boolean) => {
+      setChangedChannelsByDevice((prev) => {
+        const id = String(deviceId);
+        const next = new Map(prev);
+        const current = next.get(id) ?? new Set<string>();
+        const updated = new Set(current);
+        if (recorded) {
+          if (updated.has(channelId)) return prev;
+          updated.add(channelId);
+        } else {
+          if (!updated.has(channelId)) return prev;
+          updated.delete(channelId);
+        }
+        if (updated.size) {
+          next.set(id, updated);
+        } else {
+          next.delete(id);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const highlightedChannelIds = useMemo(() => {
+    const ids = Array.from(selectedDeviceIdSet.values());
+    if (!ids.length) return new Set<string>();
+    const sets = ids.map((id) => changedChannelsByDevice.get(id) ?? new Set<string>());
+    if (!sets.length) return new Set<string>();
+    const [first, ...rest] = sets;
+    const intersection = new Set<string>(first);
+    rest.forEach((set) => {
+      Array.from(intersection.values()).forEach((entry) => {
+        if (!set.has(entry)) intersection.delete(entry);
+      });
+    });
+    return intersection;
+  }, [changedChannelsByDevice, selectedDeviceIdSet]);
 
   const recordDmxChange = useCallback(
     (channel: number, raw: number) => {
@@ -554,28 +597,51 @@ function LightingMode() {
         return;
       }
       if (cueRecordMode !== "channels") return;
-      if (!selectedDeviceIdSet.size) return;
+      if (!recordingDeviceIdSet.size) return;
       const id = channelId.trim();
       if (!id) return;
       if (!selectedChannelSets.channelIds.has(id)) return;
       const value = clampByte(raw);
-      recordedChannelRef.current.set(id, value);
-      recordedChannelDevicesRef.current.set(id, Array.from(selectedDeviceIdSet.values()));
-      setChangedChannelIds((prev) => {
-        if (prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.add(id);
-        return next;
+      const deviceIds = Array.from(recordingDeviceIdSet.values()).map((entry) => String(entry));
+      deviceIds.forEach((deviceId) => {
+        const key = `${id}::${deviceId}`;
+        recordedChannelRef.current.set(key, { id, value, deviceIds: [deviceId] });
+        updateChangedChannelByDevice(deviceId, id, true);
       });
     },
     [
       clampByte,
       cueRecordMode,
       isCueRecording,
+      recordingDeviceIdSet,
       selectedChannelSets.channelIds,
-      selectedDeviceIdSet,
       t,
+      updateChangedChannelByDevice,
     ],
+  );
+
+  const recordChannelForDevice = useCallback(
+    (deviceId: string, channelId: string, raw: number) => {
+      if (!isCueRecording) return;
+      if (cueRecordMode === "dmx") {
+        if (!cueModeWarnedRef.current) {
+          notifyError(t("lighting.cues.modeLocked", "Solo puedes grabar DMX en este modo."));
+          cueModeWarnedRef.current = true;
+        }
+        return;
+      }
+      if (cueRecordMode !== "channels") return;
+      const id = channelId.trim();
+      if (!id || id === "CH_NONE") return;
+      const device = String(deviceId ?? "");
+      if (!device) return;
+      if (!recordingDeviceIdSet.has(device)) return;
+      const value = clampByte(raw);
+      const key = `${id}::${device}`;
+      recordedChannelRef.current.set(key, { id, value, deviceIds: [device] });
+      updateChangedChannelByDevice(device, id, true);
+    },
+    [clampByte, cueRecordMode, isCueRecording, recordingDeviceIdSet, t, updateChangedChannelByDevice],
   );
 
   const toggleChannelIdRecord = useCallback(
@@ -589,38 +655,36 @@ function LightingMode() {
         return;
       }
       if (cueRecordMode !== "channels") return;
-      if (!selectedDeviceIdSet.size) return;
+      if (!recordingDeviceIdSet.size) return;
       const id = channelId.trim();
       if (!id) return;
       if (!selectedChannelSets.channelIds.has(id)) return;
-      if (recordedChannelRef.current.has(id)) {
-        recordedChannelRef.current.delete(id);
-        recordedChannelDevicesRef.current.delete(id);
-        setChangedChannelIds((prev) => {
-          if (!prev.has(id)) return prev;
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
+      const deviceIds = Array.from(recordingDeviceIdSet.values()).map((entry) => String(entry));
+      const keys = deviceIds.map((deviceId) => `${id}::${deviceId}`);
+      const allRecorded = keys.every((key) => recordedChannelRef.current.has(key));
+      if (allRecorded) {
+        deviceIds.forEach((deviceId) => {
+          const key = `${id}::${deviceId}`;
+          recordedChannelRef.current.delete(key);
+          updateChangedChannelByDevice(deviceId, id, false);
         });
         return;
       }
       const value = clampByte(raw);
-      recordedChannelRef.current.set(id, value);
-      recordedChannelDevicesRef.current.set(id, Array.from(selectedDeviceIdSet.values()));
-      setChangedChannelIds((prev) => {
-        if (prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.add(id);
-        return next;
+      deviceIds.forEach((deviceId) => {
+        const key = `${id}::${deviceId}`;
+        recordedChannelRef.current.set(key, { id, value, deviceIds: [deviceId] });
+        updateChangedChannelByDevice(deviceId, id, true);
       });
     },
     [
       clampByte,
       cueRecordMode,
       isCueRecording,
+      recordingDeviceIdSet,
       selectedChannelSets.channelIds,
-      selectedDeviceIdSet,
       t,
+      updateChangedChannelByDevice,
     ],
   );
 
@@ -804,12 +868,11 @@ function LightingMode() {
             : [];
         const channels =
           cueRecordMode === "channels"
-            ? Array.from(recordedChannelRef.current.entries()).map(([cid, value]) => {
-              const deviceIds = recordedChannelDevicesRef.current.get(cid);
-              return deviceIds && deviceIds.length
-                ? { id: cid, value, deviceIds }
-                : { id: cid, value };
-            })
+            ? Array.from(recordedChannelRef.current.values()).map(({ id: cid, value, deviceIds }) => ({
+              id: cid,
+              value,
+              deviceIds,
+            }))
             : [];
         if (!dmx.length && !channels.length) return;
         const nextCue = {
@@ -904,7 +967,7 @@ function LightingMode() {
           <main className="overflow-scroll grid h-full module-1">
             {Boolean(configScenePath) && !configError && activeDevice ? (
               <div className="h-full overflow-hidden space-y-2">
-                <DMXDeviceInspector device={activeDevice} />
+                <DMXDeviceInspector device={activeDevice} onChannelChange={recordChannelForDevice} />
               </div>
             ) : null}
           </main>
@@ -1125,7 +1188,7 @@ function LightingMode() {
           ) : (
             <DMXChannelsView
               recording={isCueRecording}
-              highlightedChannelIds={changedChannelIds}
+              highlightedChannelIds={highlightedChannelIds}
               onChannelChange={recordChannelIdChange}
               onChannelToggle={toggleChannelIdRecord}
               page={channelsPage}
