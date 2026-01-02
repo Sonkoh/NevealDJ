@@ -6,6 +6,61 @@ import Fader from "../../../shared/components/Fader";
 import { Channels } from "../workspace/devices/Channel";
 import DMXChannel from "./DMXChannel";
 
+const clampByte = (value: number) => {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(255, Math.round(value)));
+};
+
+const toHexByte = (value: number) => clampByte(value).toString(16).padStart(2, "0");
+
+const rgbToHex = (r: number, g: number, b: number) =>
+  `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
+
+const parseRgbValue = (raw: unknown, fallback: { r: number; g: number; b: number }) => {
+  if (raw && typeof raw === "object") {
+    const r = (raw as any).r;
+    const g = (raw as any).g;
+    const b = (raw as any).b;
+    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+      return { r: clampByte(r), g: clampByte(g), b: clampByte(b) };
+    }
+  }
+  if (typeof raw === "string") {
+    const value = raw.trim();
+    if (!value) return fallback;
+    const rgbMatches = value.match(/\d+/g);
+    if (rgbMatches && rgbMatches.length >= 3) {
+      const [r, g, b] = rgbMatches.map((entry) => Number(entry));
+      return { r: clampByte(r), g: clampByte(g), b: clampByte(b) };
+    }
+    const hex = value.startsWith("#") ? value.slice(1) : value;
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      return { r: clampByte(r), g: clampByte(g), b: clampByte(b) };
+    }
+    if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+      const r = parseInt(hex[0] + hex[0], 16);
+      const g = parseInt(hex[1] + hex[1], 16);
+      const b = parseInt(hex[2] + hex[2], 16);
+      return { r: clampByte(r), g: clampByte(g), b: clampByte(b) };
+    }
+    if (value.includes(",")) {
+      const [r, g, b] = value.split(",").map((entry) => Number(entry));
+      return { r: clampByte(r), g: clampByte(g), b: clampByte(b) };
+    }
+  }
+  if (typeof raw === "number") {
+    const r = (raw >> 16) & 0xff;
+    const g = (raw >> 8) & 0xff;
+    const b = raw & 0xff;
+    return { r: clampByte(r), g: clampByte(g), b: clampByte(b) };
+  }
+  return fallback;
+};
+
+
 const isDecorationDevice = (device: any) => {
   if (!device) return false;
   if (device.device === false) return true;
@@ -103,6 +158,42 @@ function ChannelGroupStrip({
         />
       </div>
     </main>
+  );
+}
+
+function ColorGroupStrip({
+  red,
+  green,
+  blue,
+  onChange,
+}: {
+  red: ChannelGroup;
+  green: ChannelGroup;
+  blue: ChannelGroup;
+  onChange: (id: string, channels: number[], value: number) => void;
+}) {
+  const redValue = useDmxGroupValue(red.channels);
+  const greenValue = useDmxGroupValue(green.channels);
+  const blueValue = useDmxGroupValue(blue.channels);
+  const colorHex = rgbToHex(redValue, greenValue, blueValue);
+  return (
+    <div className="module p-1 cursor-grab active:cursor-grabbing">
+      <input
+        type="color"
+        value={colorHex}
+        onChange={(event) => {
+          const parsed = parseRgbValue(event.target.value, {
+            r: redValue,
+            g: greenValue,
+            b: blueValue,
+          });
+          onChange(red.id, red.channels, parsed.r);
+          onChange(green.id, green.channels, parsed.g);
+          onChange(blue.id, blue.channels, parsed.b);
+        }}
+        className="w-full h-6 bg-transparent border-0 cursor-pointer"
+      />
+    </div>
   );
 }
 
@@ -227,20 +318,84 @@ export default function DMXChannelsView({
   const safePage = Math.max(0, Math.min(maxPage, Math.floor(page)));
   const start = safePage * safePageSize;
   const pageGroups = channelGroups.slice(start, start + safePageSize);
+  const colorGroupStartIndex = (() => {
+    for (let idx = 0; idx <= pageGroups.length - 3; idx += 1) {
+      if (
+        pageGroups[idx]?.id === "CH_RED" &&
+        pageGroups[idx + 1]?.id === "CH_GREEN" &&
+        pageGroups[idx + 2]?.id === "CH_BLUE"
+      ) {
+        return idx;
+      }
+    }
+    return -1;
+  })();
+
+  const renderItems: Array<
+    | { kind: "group"; group: ChannelGroup }
+    | { kind: "color"; groups: ChannelGroup[] }
+  > = [];
+  for (let idx = 0; idx < pageGroups.length; idx += 1) {
+    if (idx === colorGroupStartIndex) {
+      renderItems.push({
+        kind: "color",
+        groups: pageGroups.slice(idx, idx + 3),
+      });
+      idx += 2;
+      continue;
+    }
+    renderItems.push({ kind: "group", group: pageGroups[idx] });
+  }
 
   return (
     <main className="flex flex-row h-full max-w-[calc(100vw-301px)] overflow-x-scroll">
-      {pageGroups.map((group) => (
-        <ChannelGroupStrip
-          key={group.id}
-          id={group.id}
-          channels={group.channels}
-          onChange={(value) => handleGroupChange(group.id, group.channels, value)}
-          onToggle={handleGroupToggle}
-          recording={recording}
-          isChanged={highlightedChannelIds?.has(group.id)}
-        />
-      ))}
+      {renderItems.map((item) => {
+        if (item.kind === "color") {
+          const [red, green, blue] = item.groups;
+          if (!red || !green || !blue) {
+            return item.groups.map((group) => (
+              <ChannelGroupStrip
+                key={group.id}
+                id={group.id}
+                channels={group.channels}
+                onChange={(value) => handleGroupChange(group.id, group.channels, value)}
+                onToggle={handleGroupToggle}
+                recording={recording}
+                isChanged={highlightedChannelIds?.has(group.id)}
+              />
+            ));
+          }
+          return (
+            <div key={item.groups.map((group) => group.id).join("-")} className="flex flex-col">
+              <ColorGroupStrip red={red} green={green} blue={blue} onChange={handleGroupChange} />
+              <div className="flex flex-row h-full">
+                {item.groups.map((group) => (
+                  <ChannelGroupStrip
+                    key={group.id}
+                    id={group.id}
+                    channels={group.channels}
+                    onChange={(value) => handleGroupChange(group.id, group.channels, value)}
+                    onToggle={handleGroupToggle}
+                    recording={recording}
+                    isChanged={highlightedChannelIds?.has(group.id)}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        }
+        return (
+          <ChannelGroupStrip
+            key={item.group.id}
+            id={item.group.id}
+            channels={item.group.channels}
+            onChange={(value) => handleGroupChange(item.group.id, item.group.channels, value)}
+            onToggle={handleGroupToggle}
+            recording={recording}
+            isChanged={highlightedChannelIds?.has(item.group.id)}
+          />
+        );
+      })}
       <div className="module-1 w-full"></div>
     </main>
   );
