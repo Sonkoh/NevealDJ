@@ -92,11 +92,15 @@ main {
 }
 
 @keyframes cue-blink {
-  5%, 45%
-  {
+
+  5%,
+  45% {
     opacity: .7;
   }
-  0%, 50%, 100% {
+
+  0%,
+  50%,
+  100% {
     opacity: 0.35;
   }
 }
@@ -120,8 +124,22 @@ main {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .cue-blink-bg,
   .cue-blink-text {
     animation: none;
   }
+}
+
+.timeline-editor {
+  background-color: transparent !important;
+}
+
+.timeline-editor-cursor {
+  border-left: 1px solid var(--color-emerald-200) !important;
+  border-right: 1px solid var(--color-emerald-200) !important;
+}
+
+.timeline-editor-cursor-top path {
+  fill: var(--color-emerald-200) !important;
 }

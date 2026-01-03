@@ -1394,7 +1394,7 @@ function LightingMode() {
             )}
           </main>
         </main>
-        <div className="module-1">
+        <div className="module-1 h-full">
           <DMXTimeline />
         </div>
       </main>
