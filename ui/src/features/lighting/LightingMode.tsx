@@ -15,6 +15,7 @@ import ConfigDevicesWindow from './components/ConfigDevicesWindow';
 import Fader from '../../shared/components/Fader';
 import { getDmxValue } from './context/dmxStore';
 import Stage from './workspace/devices/Stage';
+import DMXTimeline from './components/DMXTimeline';
 
 class SceneErrorBoundary extends React.Component<
   { onError: (error: Error) => void; children: React.ReactNode },
@@ -1393,7 +1394,9 @@ function LightingMode() {
             )}
           </main>
         </main>
-        <div className="module-1">...</div>
+        <div className="module-1">
+          <DMXTimeline />
+        </div>
       </main>
     </main>
   );
