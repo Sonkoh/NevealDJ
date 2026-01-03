@@ -1301,7 +1301,7 @@ function LightingMode() {
           </main>
           {/* DMX */}
           <main className='overflow-hidden'>
-            <main className="flex flex-row module-1 justify-between">
+            <main className="flex flex-row module-1 justify-between min-h-[30px]">
               <main className="flex flex-row module-1">
                 <button
                   type="button"
