@@ -84,6 +84,9 @@ function LightingMode() {
   );
   const cueTransitionRef = useRef<number | null>(null);
   const cueModeWarnedRef = useRef<boolean>(false);
+  const timelineRecordChannelRef = useRef<
+    ((channelId: string, raw: number, deviceId?: string) => void) | null
+  >(null);
   const layoutRef = useRef<HTMLElement>(null);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const {
@@ -372,24 +375,28 @@ function LightingMode() {
     cueModeWarnedRef.current = false;
   }, []);
 
-  const stopCueRecording = useCallback(() => {
-    setIsCueRecording(false);
-    resetCueRecording();
-  }, [resetCueRecording]);
+  const stopCueRecording = useCallback(
+    (reset = false) => {
+      setIsCueRecording(false);
+      if (reset) {
+        resetCueRecording();
+      }
+    },
+    [resetCueRecording],
+  );
 
   const toggleCueRecording = useCallback(() => {
     setIsCueRecording((prev) => {
       const next = !prev;
-      resetCueRecording();
       if (next) {
         setCueRecordMode("channels");
       }
       return next;
     });
-  }, [resetCueRecording]);
+  }, []);
 
   useEffect(() => {
-    stopCueRecording();
+    stopCueRecording(true);
   }, [cueScenePath, stopCueRecording]);
 
   useEffect(() => {
@@ -533,6 +540,48 @@ function LightingMode() {
     return intersection;
   }, [changedChannelsByDevice, selectedDeviceIdSet]);
 
+  const resolveChannelTargets = useCallback(
+    (channelId: string, deviceFilter?: Set<string>) => {
+      const targets = new Set<number>();
+      const id = channelId.trim();
+      if (!id) return targets;
+      devices.forEach((device: any) => {
+        if (!device) return;
+        if (deviceFilter && !deviceFilter.has(String(device?.id ?? ""))) return;
+        if (device.device === false) return;
+        const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
+        if (type === "TRUSS") return;
+        const typeEntryId = device?.device_type_id ?? device?.deviceTypeId ?? null;
+        const typeEntry = typeEntryId
+          ? deviceTypes.find((entry) => entry.id === typeEntryId)
+          : undefined;
+        const channels =
+          typeEntry?.config?.length
+            ? typeEntry.config.map((channel, idx) => ({
+              key: idx,
+              name: channel.id,
+            }))
+            : Array.isArray(device?.channels)
+              ? device.channels
+              : [];
+        const baseRaw = device?.assigned_channel ?? device?.assignedChannel ?? 0;
+        const base = Number(baseRaw);
+        if (!Number.isFinite(base)) return;
+        channels.forEach((ch: any, idx: number) => {
+          const name = typeof ch?.name === "string" ? ch.name : "";
+          if (!name || name !== id) return;
+          const key = typeof ch?.key === "number" ? ch.key : idx;
+          const channelNumber = base + key;
+          if (Number.isFinite(channelNumber)) {
+            targets.add(channelNumber);
+          }
+        });
+      });
+      return targets;
+    },
+    [devices, deviceTypes],
+  );
+
   const recordDmxChange = useCallback(
     () => {
       if (!isCueRecording) return;
@@ -557,6 +606,10 @@ function LightingMode() {
 
   const recordChannelIdChange = useCallback(
     (channelId: string, raw: number) => {
+      const id = channelId.trim();
+      if (!id) return;
+      const value = clampByte(raw);
+      timelineRecordChannelRef.current?.(id, raw);
       if (!isCueRecording) return;
       if (cueRecordMode === "dmx") {
         if (!cueModeWarnedRef.current) {
@@ -567,10 +620,7 @@ function LightingMode() {
       }
       if (cueRecordMode !== "channels") return;
       if (!recordingDeviceIdSet.size) return;
-      const id = channelId.trim();
-      if (!id) return;
       if (!selectedChannelSets.channelIds.has(id)) return;
-      const value = clampByte(raw);
       const deviceIds = Array.from(recordingDeviceIdSet.values()).map((entry) => String(entry));
       deviceIds.forEach((deviceId) => {
         const key = `${id}::${deviceId}`;
@@ -591,6 +641,12 @@ function LightingMode() {
 
   const recordChannelForDevice = useCallback(
     (deviceId: string, channelId: string, raw: number) => {
+      const id = channelId.trim();
+      if (!id || id === "CH_NONE") return;
+      const device = String(deviceId ?? "");
+      if (!device) return;
+      const value = clampByte(raw);
+      timelineRecordChannelRef.current?.(id, raw, device);
       if (!isCueRecording) return;
       if (cueRecordMode === "dmx") {
         if (!cueModeWarnedRef.current) {
@@ -600,17 +656,19 @@ function LightingMode() {
         return;
       }
       if (cueRecordMode !== "channels") return;
-      const id = channelId.trim();
-      if (!id || id === "CH_NONE") return;
-      const device = String(deviceId ?? "");
-      if (!device) return;
       if (!recordingDeviceIdSet.has(device)) return;
-      const value = clampByte(raw);
       const key = `${id}::${device}`;
       recordedChannelRef.current.set(key, { id, value, deviceIds: [device] });
       updateChangedChannelByDevice(device, id, true);
     },
-    [clampByte, cueRecordMode, isCueRecording, recordingDeviceIdSet, t, updateChangedChannelByDevice],
+    [
+      clampByte,
+      cueRecordMode,
+      isCueRecording,
+      recordingDeviceIdSet,
+      t,
+      updateChangedChannelByDevice,
+    ],
   );
 
   const toggleChannelIdRecord = useCallback(
@@ -657,48 +715,6 @@ function LightingMode() {
     ],
   );
 
-  const resolveChannelTargets = useCallback(
-    (channelId: string, deviceFilter?: Set<string>) => {
-      const targets = new Set<number>();
-      const id = channelId.trim();
-      if (!id) return targets;
-      devices.forEach((device: any) => {
-        if (!device) return;
-        if (deviceFilter && !deviceFilter.has(String(device?.id ?? ""))) return;
-        if (device.device === false) return;
-        const type = String(device.ID ?? device.device_type ?? device.deviceType ?? "").toUpperCase();
-        if (type === "TRUSS") return;
-        const typeEntryId = device?.device_type_id ?? device?.deviceTypeId ?? null;
-        const typeEntry = typeEntryId
-          ? deviceTypes.find((entry) => entry.id === typeEntryId)
-          : undefined;
-        const channels =
-          typeEntry?.config?.length
-            ? typeEntry.config.map((channel, idx) => ({
-              key: idx,
-              name: channel.id,
-            }))
-            : Array.isArray(device?.channels)
-              ? device.channels
-              : [];
-        const baseRaw = device?.assigned_channel ?? device?.assignedChannel ?? 0;
-        const base = Number(baseRaw);
-        if (!Number.isFinite(base)) return;
-        channels.forEach((ch: any, idx: number) => {
-          const name = typeof ch?.name === "string" ? ch.name : "";
-          if (!name || name !== id) return;
-          const key = typeof ch?.key === "number" ? ch.key : idx;
-          const channelNumber = base + key;
-          if (Number.isFinite(channelNumber)) {
-            targets.add(channelNumber);
-          }
-        });
-      });
-      return targets;
-    },
-    [devices, deviceTypes],
-  );
-
   const mapDmxRecordToChannels = useCallback(
     (entries: Array<[number, number]>) => {
       if (!entries.length) return [];
@@ -715,9 +731,9 @@ function LightingMode() {
         const channels =
           typeEntry?.config?.length
             ? typeEntry.config.map((channel, idx) => ({
-                key: idx,
-                name: channel.id,
-              }))
+              key: idx,
+              name: channel.id,
+            }))
             : Array.isArray(device?.channels)
               ? device.channels
               : [];
@@ -793,7 +809,7 @@ function LightingMode() {
     (event?: React.MouseEvent) => {
       event?.preventDefault();
       if (isCueRecording) {
-        stopCueRecording();
+        stopCueRecording(true);
       }
       const targets = new Map<number, number>();
       for (let i = 0; i < 512; i += 1) {
@@ -883,7 +899,7 @@ function LightingMode() {
         setCues(nextCues);
         void persistCues(nextCues);
         if (isCueRecording) {
-          stopCueRecording();
+          stopCueRecording(false);
         }
         return;
       }
@@ -911,7 +927,7 @@ function LightingMode() {
           : [...cues, nextCue];
         setCues(nextCues);
         void persistCues(nextCues);
-        stopCueRecording();
+        stopCueRecording(false);
         return;
       }
       if (!existing || !isSet) return;
@@ -1395,7 +1411,17 @@ function LightingMode() {
           </main>
         </main>
         <div className="module-1 h-full">
-          <DMXTimeline />
+          <DMXTimeline
+            recordingDeviceIds={recordingDeviceIdSet}
+            selectedChannelIds={selectedChannelSets.channelIds}
+            resolveChannelTargets={resolveChannelTargets}
+            setDmxValue={setDmxValue}
+            isCueRecording={isCueRecording}
+            stopCueRecording={stopCueRecording}
+            onProvideRecorder={(fn) => {
+              timelineRecordChannelRef.current = fn;
+            }}
+          />
         </div>
       </main>
     </main>

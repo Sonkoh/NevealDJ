@@ -1,0 +1,241 @@
+import React, { useCallback, useMemo, useRef, useState } from "react";
+
+export type AutomationPoint = {
+  id: string;
+  x: number;
+  y: number;
+};
+
+type AutomationClipsProps = {
+  value?: AutomationPoint[];
+  onChange?: (points: AutomationPoint[]) => void;
+  curve?: boolean;
+  minGap?: number;
+};
+
+const defaultPoints: AutomationPoint[] = [
+  { id: "start", x: 0, y: 1 },
+  { id: "end", x: 1, y: 1 },
+];
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+const toPath = (points: AutomationPoint[], width: number, height: number, padding: number, curve: boolean) => {
+  if (points.length === 0) return "";
+  const toX = (x: number) => padding + x * (width - padding * 2);
+  const toY = (y: number) => padding + (1 - y) * (height - padding * 2);
+  const sorted = [...points].sort((a, b) => a.x - b.x);
+  if (!curve || sorted.length < 3) {
+    return sorted
+      .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${toX(pt.x)} ${toY(pt.y)}`)
+      .join(" ");
+  }
+  const n = sorted.length;
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    const dx = sorted[i + 1].x - sorted[i].x || 1e-6;
+    d.push((sorted[i + 1].y - sorted[i].y) / dx);
+  }
+  const m: number[] = new Array(n).fill(0);
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i += 1) {
+    if (d[i - 1] * d[i] <= 0) {
+      m[i] = 0;
+    } else {
+      m[i] = (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]);
+    }
+  }
+  for (let i = 0; i < n - 1; i += 1) {
+    if (d[i] === 0) {
+      m[i] = 0;
+      m[i + 1] = 0;
+      continue;
+    }
+    const a = m[i] / d[i];
+    const b = m[i + 1] / d[i];
+    const sum = a * a + b * b;
+    if (sum > 9) {
+      const t = 3 / Math.sqrt(sum);
+      m[i] = t * a * d[i];
+      m[i + 1] = t * b * d[i];
+    }
+  }
+  const parts: string[] = [];
+  parts.push(`M ${toX(sorted[0].x)} ${toY(sorted[0].y)}`);
+  for (let i = 0; i < n - 1; i += 1) {
+    const p0 = sorted[i];
+    const p1 = sorted[i + 1];
+    const dx = p1.x - p0.x || 1e-6;
+    const c1x = p0.x + dx / 3;
+    const c1y = p0.y + (m[i] * dx) / 3;
+    const c2x = p1.x - dx / 3;
+    const c2y = p1.y - (m[i + 1] * dx) / 3;
+    parts.push(
+      `C ${toX(c1x)} ${toY(c1y)} ${toX(c2x)} ${toY(c2y)} ${toX(p1.x)} ${toY(p1.y)}`,
+    );
+  }
+  return parts.join(" ");
+};
+
+function AutomatizationClips({
+  value,
+  onChange,
+  curve = true,
+  minGap = 0.02,
+}: AutomationClipsProps) {
+  const [internalPoints, setInternalPoints] = useState<AutomationPoint[]>(defaultPoints);
+  const points = value ?? internalPoints;
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  const updatePoints = useCallback(
+    (next: AutomationPoint[]) => {
+      if (!value) {
+        setInternalPoints(next);
+      }
+      onChange?.(next);
+    },
+    [onChange, value],
+  );
+
+  const getNormalized = useCallback((event: React.MouseEvent | React.PointerEvent) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const x = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+    const y = clamp(1 - (event.clientY - rect.top) / rect.height, 0, 1);
+    return { x, y };
+  }, []);
+
+  const handleDoubleClick = useCallback(
+    (event: React.MouseEvent) => {
+      const normalized = getNormalized(event);
+      if (!normalized) return;
+      const sorted = [...points].sort((a, b) => a.x - b.x);
+      const idx = sorted.findIndex((pt) => Math.abs(pt.x - normalized.x) < minGap);
+      if (idx > 0 && idx < sorted.length - 1) {
+        const next = sorted.filter((pt) => pt.id !== sorted[idx].id);
+        updatePoints(next);
+        return;
+      }
+      const next = [...points, { id: `pt-${Date.now()}`, ...normalized }].sort((a, b) => a.x - b.x);
+      updatePoints(next);
+    },
+    [getNormalized, minGap, points, updatePoints],
+  );
+
+  const handlePointerDown = useCallback(
+    (event: React.PointerEvent, id: string) => {
+      event.stopPropagation();
+      setDraggingId(id);
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    },
+    [],
+  );
+
+  const handlePointerMove = useCallback(
+    (event: React.PointerEvent) => {
+      if (!draggingId) return;
+      const normalized = getNormalized(event);
+      if (!normalized) return;
+      const sorted = [...points].sort((a, b) => a.x - b.x);
+      const index = sorted.findIndex((pt) => pt.id === draggingId);
+      if (index < 0) return;
+      const prev = sorted[index - 1];
+      const next = sorted[index + 1];
+      const minX = prev ? prev.x + minGap : 0;
+      const maxX = next ? next.x - minGap : 1;
+      const nextPoint = {
+        ...sorted[index],
+        x: clamp(normalized.x, minX, maxX),
+        y: clamp(normalized.y, 0, 1),
+      };
+      const updated = sorted.map((pt) => (pt.id === draggingId ? nextPoint : pt));
+      updatePoints(updated);
+    },
+    [draggingId, getNormalized, minGap, points, updatePoints],
+  );
+
+  const handlePointerUp = useCallback(() => {
+    setDraggingId(null);
+  }, []);
+
+  const gridLines = useMemo(() => Array.from({ length: 11 }, (_, idx) => idx / 10), []);
+  const path = useMemo(() => toPath(points, 1000, 200, 12, curve), [curve, points]);
+
+  return (
+    <main
+      ref={containerRef}
+      className="module-1 w-full rounded border border-[#1d1d1d] resize-comp-auto-clip"
+      style={{ height: "100%" }}
+      onDoubleClick={handleDoubleClick}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerUp}
+    >
+      <div className="module cursor-grab active:cursor-grabbing flex justify-center items-center">
+        <i className="pi pi-ellipsis-h text-gray-500"></i>
+      </div>
+      <div
+        className="w-full h-full"
+        onMouseDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <svg viewBox="0 0 1000 200" preserveAspectRatio="none" className="w-full h-full">
+        <defs>
+          <linearGradient id="automation-fill" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
+            <stop offset="100%" stopColor="rgba(255,255,255,0.06)" />
+          </linearGradient>
+        </defs>
+        {gridLines.map((t) => (
+          <line
+            key={`v-${t}`}
+            x1={12 + t * (1000 - 24)}
+            x2={12 + t * (1000 - 24)}
+            y1={12}
+            y2={188}
+            stroke="rgba(255,255,255,0.06)"
+            strokeWidth="1"
+          />
+        ))}
+        {gridLines.map((t) => (
+          <line
+            key={`h-${t}`}
+            x1={12}
+            x2={988}
+            y1={12 + t * (200 - 24)}
+            y2={12 + t * (200 - 24)}
+            stroke="rgba(255,255,255,0.04)"
+            strokeWidth="1"
+          />
+        ))}
+        {path ? (
+          <>
+            <path
+              d={`${path} L 988 188 L 12 188 Z`}
+              fill="url(#automation-fill)"
+              stroke="none"
+            />
+            <path d={path} fill="none" stroke="#f4fff7" strokeWidth="2" />
+          </>
+        ) : null}
+        {points.map((pt) => (
+          <circle
+            key={pt.id}
+            cx={12 + pt.x * (1000 - 24)}
+            cy={12 + (1 - pt.y) * (200 - 24)}
+            r={7}
+            fill="#f4fff7"
+            stroke="#2a5c3b"
+            strokeWidth="2"
+            onPointerDown={(event) => handlePointerDown(event, pt.id)}
+          />
+        ))}
+        </svg>
+      </div>
+    </main>
+  );
+}
+
+export default AutomatizationClips;
