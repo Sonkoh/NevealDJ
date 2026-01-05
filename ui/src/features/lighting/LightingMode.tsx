@@ -92,6 +92,7 @@ function LightingMode() {
   const [timelineCueSnapshots, setTimelineCueSnapshots] = useState<Record<string, TimelineCueSnapshot>>({});
   const timelineCueSnapshotsRef = useRef<Record<string, TimelineCueSnapshot>>({});
   const [timelineCueProgress, setTimelineCueProgress] = useState<Record<string, { progress: number; playing: boolean }>>({});
+  const timelineCueLoopOverrideRef = useRef<Map<string, boolean>>(new Map());
   const layoutRef = useRef<HTMLElement>(null);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const {
@@ -364,7 +365,7 @@ function LightingMode() {
     [timelineCueSnapshots],
   );
 
-  const PAGE_SIZE = 32;
+  const PAGE_SIZE = 8;
   const dmxTotal = 512;
   const dmxMaxPage = Math.max(0, Math.ceil(dmxTotal / PAGE_SIZE) - 1);
   const channelsMaxPage = Math.max(0, Math.ceil(channelsTotal / PAGE_SIZE) - 1);
@@ -415,6 +416,7 @@ function LightingMode() {
       return next;
     });
   }, [stopCueRecording]);
+
 
   useEffect(() => {
     stopCueRecording(true);
@@ -969,63 +971,6 @@ function LightingMode() {
     [applyCueTargets, clampByte, recordCueToTimeline, resolveChannelTargets],
   );
 
-  const handleTimelineCuePointerDown = useCallback(
-    (cueId: string, event: React.PointerEvent) => {
-      if (event.button !== 0) return;
-      if (event.shiftKey) return;
-      if (isCueRecording || isTimelineCueRecording) return;
-      const snapshot = timelineCueSnapshotsRef.current[cueId];
-      if (!snapshot) return;
-      event.preventDefault();
-      const api = timelineCueApiRef.current;
-      if (api?.isRecording?.()) {
-        api.loadCueSnapshot(snapshot);
-        return;
-      }
-      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-      api?.cueKeyDown(cueId, snapshot);
-    },
-    [isCueRecording, isTimelineCueRecording],
-  );
-
-  const handleTimelineCuePointerUp = useCallback(
-    (cueId: string, event: React.PointerEvent) => {
-      if (event.button !== 0) return;
-      if (event.shiftKey) return;
-      if (isCueRecording || isTimelineCueRecording) return;
-      const snapshot = timelineCueSnapshotsRef.current[cueId];
-      if (!snapshot) return;
-      event.preventDefault();
-      const api = timelineCueApiRef.current;
-      if (api?.isRecording?.()) {
-        return;
-      }
-      (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
-      api?.cueKeyUp(cueId, snapshot);
-    },
-    [isCueRecording, isTimelineCueRecording],
-  );
-
-  const handleTimelineCueProgress = useCallback(
-    (cueId: string, progress: number, playing: boolean) => {
-      const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
-      setTimelineCueProgress((prev) => {
-        if (!playing) {
-          if (!prev[cueId]) return prev;
-          const next = { ...prev };
-          delete next[cueId];
-          return next;
-        }
-        const prevEntry = prev[cueId];
-        if (prevEntry && prevEntry.progress === clamped && prevEntry.playing === playing) {
-          return prev;
-        }
-        return { ...prev, [cueId]: { progress: clamped, playing } };
-      });
-    },
-    [],
-  );
-
   const normalizeCuesForSave = useCallback((items: typeof cues) => {
     return items.map((cue) => ({
       ...cue,
@@ -1055,6 +1000,118 @@ function LightingMode() {
       }
     },
     [cueScenePath, cueSmoothMs, normalizeCuesForSave],
+  );
+
+  const setTimelineCueLoop = useCallback(
+    (cueId: string, loop: boolean, persist = true) => {
+      setTimelineCueSnapshots((prev) => {
+        const current = prev[cueId];
+        if (!current || current.loop === loop) return prev;
+        return { ...prev, [cueId]: { ...current, loop } };
+      });
+      setCues((prevCues) => {
+        let changed = false;
+        const nextCues = prevCues.map((cue) => {
+          if (String(cue.id) !== cueId) return cue;
+          if (!cue.timeline) return cue;
+          if (cue.timeline.loop === loop) return cue;
+          changed = true;
+          return { ...cue, timeline: { ...cue.timeline, loop } };
+        });
+        if (persist && changed) {
+          void persistCues(nextCues);
+        }
+        return changed ? nextCues : prevCues;
+      });
+    },
+    [persistCues, setCues],
+  );
+
+  const handleTimelineCuePointerDown = useCallback(
+    (cueId: string, event: React.PointerEvent) => {
+      if (event.button !== 0) return;
+      if (event.shiftKey) return;
+      if (isCueRecording || isTimelineCueRecording) return;
+      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      if (!snapshot) return;
+      event.preventDefault();
+      const api = timelineCueApiRef.current;
+      if (event.ctrlKey) {
+        timelineCueLoopOverrideRef.current.set(cueId, true);
+      } else {
+        timelineCueLoopOverrideRef.current.delete(cueId);
+      }
+      if (api?.isRecording?.()) {
+        timelineCueLoopOverrideRef.current.delete(cueId);
+        api.loadCueSnapshot(snapshot);
+        return;
+      }
+      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+      api?.cueKeyDown(cueId, snapshot);
+    },
+    [isCueRecording, isTimelineCueRecording],
+  );
+
+  const handleTimelineCuePointerUp = useCallback(
+    (cueId: string, event: React.PointerEvent) => {
+      if (event.button !== 0) return;
+      if (event.shiftKey) return;
+      if (isCueRecording || isTimelineCueRecording) return;
+      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      if (!snapshot) return;
+      event.preventDefault();
+      const api = timelineCueApiRef.current;
+      if (api?.isRecording?.()) {
+        timelineCueLoopOverrideRef.current.delete(cueId);
+        return;
+      }
+      const loopOverride = timelineCueLoopOverrideRef.current.get(cueId) ?? false;
+      timelineCueLoopOverrideRef.current.delete(cueId);
+      const loopEnabled = loopOverride ? true : Boolean(snapshot.loop);
+      if (loopOverride) {
+        setTimelineCueLoop(cueId, true);
+      }
+      (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+      const playbackSnapshot = loopOverride ? { ...snapshot, loop: true } : snapshot;
+      api?.cueKeyUp(cueId, playbackSnapshot);
+      api?.setCueLoop(cueId, loopEnabled);
+    },
+    [isCueRecording, isTimelineCueRecording, setTimelineCueLoop],
+  );
+
+  const handleTimelineCueLoopClick = useCallback(
+    (event: React.MouseEvent, cueId: string) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      if (!snapshot) return;
+      const isPlaying = Boolean(timelineCueProgress[cueId]?.playing);
+      if (!isPlaying) return;
+      const nextLoop = !snapshot.loop;
+      setTimelineCueLoop(cueId, nextLoop);
+      timelineCueApiRef.current?.setCueLoop(cueId, nextLoop);
+    },
+    [setTimelineCueLoop, timelineCueProgress],
+  );
+
+  const handleTimelineCueProgress = useCallback(
+    (cueId: string, progress: number, playing: boolean) => {
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+      setTimelineCueProgress((prev) => {
+        if (!playing) {
+          if (!prev[cueId]) return prev;
+          const next = { ...prev };
+          delete next[cueId];
+          return next;
+        }
+        const prevEntry = prev[cueId];
+        if (prevEntry && prevEntry.progress === clamped && prevEntry.playing === playing) {
+          return prev;
+        }
+        return { ...prev, [cueId]: { progress: clamped, playing } };
+      });
+    },
+    [],
   );
 
   const handleSmoothChange = useCallback(
@@ -1100,10 +1157,13 @@ function LightingMode() {
         if (isSet) return;
         const snapshot = timelineCueApiRef.current?.captureSnapshot?.() ?? null;
         if (!snapshot) return;
-        setTimelineCueSnapshots((prev) => ({ ...prev, [id]: snapshot }));
+        const existingLoop =
+          existing?.timeline?.loop ?? timelineCueSnapshotsRef.current[id]?.loop ?? false;
+        const snapshotWithLoop = { ...snapshot, loop: existingLoop };
+        setTimelineCueSnapshots((prev) => ({ ...prev, [id]: snapshotWithLoop }));
         const nextCue = existing
-          ? { ...existing, timeline: snapshot }
-          : { id, name: id, channels: [], dmx: [], timeline: snapshot };
+          ? { ...existing, timeline: snapshotWithLoop }
+          : { id, name: id, channels: [], dmx: [], timeline: snapshotWithLoop };
         const nextCues = cues.some((cue) => String(cue.id) === id)
           ? cues.map((cue) => (String(cue.id) === id ? nextCue : cue))
           : [...cues, nextCue];
@@ -1459,7 +1519,9 @@ function LightingMode() {
                   {cueSlots.map((slot) => {
                     const cue = cueById.get(slot.id) ?? null;
                     const isSet = cueIsSet(cue, slot.id);
-                    const hasTimelineCue = Boolean(timelineCueSnapshots[slot.id] ?? cue?.timeline);
+                    const timelineSnapshot = timelineCueSnapshots[slot.id] ?? cue?.timeline;
+                    const hasTimelineCue = Boolean(timelineSnapshot);
+                    const isLoopEnabled = Boolean(timelineSnapshot?.loop);
                     const progressEntry = timelineCueProgress[slot.id];
                     const isTimelineCuePlaying = Boolean(progressEntry?.playing);
                     const progressValue = Math.max(0, Math.min(1, progressEntry?.progress ?? 0));
@@ -1508,7 +1570,22 @@ function LightingMode() {
                           <div className={`h-px w-full ${lineClass}`}></div>
                         )}
                         <div className="flex justify-between py-1 text-[.8em] items-center">
-                          <i className={`pi ${hasTimelineCue ? "pi-wave-pulse" : "pi-play"} text-[.8em] ${iconClass}`}></i>
+                          <div className="flex items-center gap-1">
+                            <i className={`pi ${hasTimelineCue ? "pi-wave-pulse" : "pi-play"} text-[.8em] ${iconClass}`}></i>
+                            {hasTimelineCue ? (
+                              <button
+                                type="button"
+                                onClick={(event) => handleTimelineCueLoopClick(event, slot.id)}
+                                aria-disabled={!isTimelineCuePlaying}
+                                className={`border-0 bg-transparent p-0 m-0 ${isTimelineCuePlaying
+                                  ? "cursor-pointer"
+                                  : "cursor-not-allowed"}`}
+                                title={isLoopEnabled ? "Loop on" : "Loop off"}
+                              >
+                                <i className={`pi pi-replay text-[.7em] ${isLoopEnabled ? iconClass : "text-gray-500"}`}></i>
+                              </button>
+                            ) : null}
+                          </div>
                           <div>{label}</div>
                         </div>
                       </div>

@@ -238,8 +238,9 @@ const normalizeCues = (input: any[]): SceneCueEntry[] => {
                     ...records.map((record) => record.time),
                 ];
                 const endTime = Math.max(0, ...endTimeCandidates);
+                const loop = typeof timelineRaw?.loop === "boolean" ? timelineRaw.loop : false;
                 if (actions.length && records.length) {
-                    timeline = { actions, records, automation, endTime };
+                    timeline = { actions, records, automation, endTime, loop };
                 }
             }
             return { id, name, channels, dmx, timeline };

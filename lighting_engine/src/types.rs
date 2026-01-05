@@ -193,6 +193,8 @@ pub struct SceneCueTimeline {
     pub automation: std::collections::HashMap<String, Vec<SceneCueTimelinePoint>>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "endTime", alias = "end_time")]
     pub end_time: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "loop")]
+    pub looped: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

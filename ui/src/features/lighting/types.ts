@@ -24,4 +24,5 @@ export type SceneCueTimeline = {
   records: SceneCueTimelineRecord[];
   automation: Record<string, SceneCueTimelinePoint[]>;
   endTime: number;
+  loop?: boolean;
 };

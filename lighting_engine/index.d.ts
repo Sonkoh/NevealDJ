@@ -123,6 +123,7 @@ export interface SceneCueTimeline {
   records: Array<SceneCueTimelineRecord>
   automation: Record<string, Array<SceneCueTimelinePoint>>
   endTime?: number
+  looped?: boolean
 }
 
 export interface SceneCueTimelineAction {
