@@ -83,7 +83,7 @@ const App = () => {
         mode={mode}
         onChangeMode={setMode}
       />
-      <div className='h-[calc(100vh-66px)]'>
+      <div className='h-[calc(100vh-27px)]'>
         <Suspense fallback={<div className="p-4 text-xs text-gray-400">Loading...</div>}>
           {mode === "lighting" ? (
             <LightingProvider>

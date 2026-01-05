@@ -93,9 +93,13 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
     };
 
     return (
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center module-1 px-2 gap-3 cursor-grab active:cursor-grabbing app-drag">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center module-1 px-2 gap-3 cursor-grab active:cursor-grabbing app-drag h-[26px]">
             <div className="flex gap-4 items-center">
-                <h1 className="text-sm text-gray-500">NevealDJ</h1>
+                {windowState.isFullScreen ? (
+                    <h1 className="text-sm text-gray-500">NevealDJ</h1>
+                ) : (
+                    <div className="w-[50px] h-full"></div>
+                )}
                 <label
                     htmlFor="topbar-decks"
                     className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer app-no-drag"
@@ -114,7 +118,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                     <i className="pi pi-angle-right"></i>
                 </label>
             </div>
-            <main className="flex flex-row module-1">
+            <main className="flex flex-row module-1 h-full">
                 {modeButtons.map((btn) => {
                     const active = btn.key === mode;
                     return (
@@ -122,7 +126,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                             key={btn.key}
                             type="button"
                             onClick={() => onChangeMode(btn.key)}
-                            className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${active
+                            className={`module border-0 border-t-2  px-4 cursor-pointer flex items-center justify-center h-full ${active
                                 ? "border-emerald-400 text-emerald-200"
                                 : "border-transparent text-gray-500 hover:text-gray-300"
                                 } app-no-drag`}

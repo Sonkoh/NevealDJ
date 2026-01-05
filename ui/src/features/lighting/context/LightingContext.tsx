@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { SceneCueTimeline } from '../types';
 import usePaletteDeviceCreated from '../hooks/usePaletteDeviceCreated';
 import { PALETTE } from '../workspace/constants';
 import { setDmxUniverseInStore, setDmxValueInStore } from './dmxStore';
@@ -36,6 +37,7 @@ export type SceneCueEntry = {
   name: string;
   channels?: SceneCueChannel[];
   dmx?: SceneCueDmx[];
+  timeline?: SceneCueTimeline;
 };
 
 export type DeviceFolderEntry = {

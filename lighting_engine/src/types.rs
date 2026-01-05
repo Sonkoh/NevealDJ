@@ -145,6 +145,58 @@ pub struct SceneCueDmx {
 
 #[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
+pub struct SceneCueTimelinePoint {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct SceneCueTimelineAction {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub start: f64,
+    #[serde(default)]
+    pub end: f64,
+    #[serde(default, alias = "effectId", alias = "effect_id")]
+    pub effect_id: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct SceneCueTimelineRecord {
+    #[serde(default)]
+    pub time: f64,
+    #[serde(default, alias = "deviceId", alias = "device_id")]
+    pub device_id: String,
+    #[serde(default, alias = "channelId", alias = "channel_id")]
+    pub channel_id: String,
+    #[serde(default)]
+    pub value: u32,
+    #[serde(default, alias = "actionId", alias = "action_id")]
+    pub action_id: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
+pub struct SceneCueTimeline {
+    #[serde(default)]
+    pub actions: Vec<SceneCueTimelineAction>,
+    #[serde(default)]
+    pub records: Vec<SceneCueTimelineRecord>,
+    #[serde(default)]
+    pub automation: std::collections::HashMap<String, Vec<SceneCueTimelinePoint>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "endTime", alias = "end_time")]
+    pub end_time: Option<f64>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
 pub struct SceneCue {
     pub id: String,
     pub name: String,
@@ -152,6 +204,8 @@ pub struct SceneCue {
     pub channels: Vec<SceneCueChannel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty", alias = "dmxChannels", alias = "dmx_channels")]
     pub dmx: Vec<SceneCueDmx>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "timelineCue", alias = "timeline_cue")]
+    pub timeline: Option<SceneCueTimeline>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

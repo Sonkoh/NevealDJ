@@ -204,7 +204,7 @@ function AutomatizationClips({
   const scaleX = viewScale.x || 1;
   const scaleY = viewScale.y || 1;
   const hitRadius = 14;
-  const pointRadius = 9;
+  const pointRadius = 2.52;
 
   return (
     <main
@@ -286,7 +286,8 @@ function AutomatizationClips({
                 rx={pointRadius / scaleX}
                 ry={pointRadius / scaleY}
                 fill="#f4fff7"
-                stroke="#2a5c3b"
+                fillOpacity={0.6}
+                stroke="#ffffff"
                 strokeWidth="2"
                 pointerEvents="none"
               />

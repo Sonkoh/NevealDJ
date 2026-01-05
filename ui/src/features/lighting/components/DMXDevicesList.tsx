@@ -183,7 +183,66 @@ const normalizeCues = (input: any[]): SceneCueEntry[] => {
                     }))
                     .filter((entry: any) => Number.isFinite(entry.channel) && Number.isFinite(entry.value))
                 : [];
-            return { id, name, channels, dmx };
+            const timelineRaw = raw?.timeline ?? raw?.timelineCue ?? raw?.timeline_cue;
+            let timeline = undefined;
+            if (timelineRaw && typeof timelineRaw === "object") {
+                const actions = Array.isArray(timelineRaw?.actions)
+                    ? timelineRaw.actions
+                        .map((action: any) => ({
+                            id: String(action?.id ?? ""),
+                            start: Number(action?.start),
+                            end: Number(action?.end),
+                            effectId: String(action?.effectId ?? action?.effect_id ?? "record_point"),
+                        }))
+                        .filter((action: any) => action.id && Number.isFinite(action.start) && Number.isFinite(action.end))
+                    : [];
+                const records = Array.isArray(timelineRaw?.records)
+                    ? timelineRaw.records
+                        .map((record: any) => ({
+                            time: Number(record?.time),
+                            deviceId: String(record?.deviceId ?? record?.device_id ?? ""),
+                            channelId: String(record?.channelId ?? record?.channel_id ?? ""),
+                            value: Number(record?.value),
+                            actionId: String(record?.actionId ?? record?.action_id ?? ""),
+                        }))
+                        .filter(
+                            (record: any) =>
+                                Number.isFinite(record.time) &&
+                                record.deviceId &&
+                                record.channelId &&
+                                Number.isFinite(record.value) &&
+                                record.actionId,
+                        )
+                    : [];
+                const automationRaw = timelineRaw?.automation;
+                const automation: Record<string, Array<{ id: string; x: number; y: number }>> = {};
+                if (automationRaw && typeof automationRaw === "object") {
+                    Object.entries(automationRaw).forEach(([key, points]) => {
+                        if (!Array.isArray(points)) return;
+                        const normalized = points
+                            .map((point: any) => ({
+                                id: String(point?.id ?? ""),
+                                x: Number(point?.x),
+                                y: Number(point?.y),
+                            }))
+                            .filter((point) => point.id && Number.isFinite(point.x) && Number.isFinite(point.y));
+                        if (normalized.length) {
+                            automation[key] = normalized;
+                        }
+                    });
+                }
+                const endTimeRaw = Number(timelineRaw?.endTime ?? timelineRaw?.end_time);
+                const endTimeCandidates = [
+                    Number.isFinite(endTimeRaw) ? endTimeRaw : 0,
+                    ...actions.map((action) => action.end),
+                    ...records.map((record) => record.time),
+                ];
+                const endTime = Math.max(0, ...endTimeCandidates);
+                if (actions.length && records.length) {
+                    timeline = { actions, records, automation, endTime };
+                }
+            }
+            return { id, name, channels, dmx, timeline };
         })
         .filter((cue) => cue.id);
 };

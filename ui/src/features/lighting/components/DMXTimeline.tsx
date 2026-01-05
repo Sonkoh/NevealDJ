@@ -5,6 +5,7 @@ import type {
     TimelineRow,
     TimelineState,
 } from '@xzdarcy/react-timeline-editor';
+import type { SceneCueTimeline, SceneCueTimelineAction } from '../types';
 import AutomatizationClips from './AutomatizationClips';
 import Fader from '../../../shared/components/Fader';
 
@@ -14,10 +15,22 @@ const Timeline = React.lazy(() =>
     }))
 );
 
-type AutomationPoint = {
+export type AutomationPoint = {
     id: string;
     x: number;
     y: number;
+};
+
+export type TimelineCueSnapshot = SceneCueTimeline;
+
+export type TimelineCueApi = {
+    captureSnapshot: () => TimelineCueSnapshot | null;
+    cueKeyDown: (cueId: string, snapshot: TimelineCueSnapshot) => void;
+    cueKeyUp: (cueId: string, snapshot: TimelineCueSnapshot) => void;
+    stopCuePlayback: (cueId: string) => void;
+    stopAllCuePlayback: () => void;
+    loadCueSnapshot: (snapshot: TimelineCueSnapshot) => void;
+    isRecording: () => boolean;
 };
 
 type DMXTimelineProps = {
@@ -28,6 +41,10 @@ type DMXTimelineProps = {
     isCueRecording: boolean;
     stopCueRecording: (reset?: boolean) => void;
     onProvideRecorder?: ((fn: ((channelId: string, raw: number, deviceId?: string) => void) | null) => void) | null;
+    isTimelineCueRecording: boolean;
+    onToggleTimelineCueRecording: () => void;
+    onProvideCueApi?: ((api: TimelineCueApi | null) => void) | null;
+    onCueProgress?: (cueId: string, progress: number, playing: boolean) => void;
 };
 
 function DMXTimeline({
@@ -38,6 +55,10 @@ function DMXTimeline({
     isCueRecording,
     stopCueRecording,
     onProvideRecorder,
+    isTimelineCueRecording,
+    onToggleTimelineCueRecording,
+    onProvideCueApi,
+    onCueProgress,
 }: DMXTimelineProps) {
     const timelineRef = useRef<TimelineState | null>(null);
     const [isRecording, setIsRecording] = useState(false);
@@ -57,6 +78,7 @@ function DMXTimeline({
     const timelineLastMarkerTimeRef = useRef<number | null>(null);
     const timelineLastActionIdRef = useRef<string | null>(null);
     const timelineMarkerTimeByIdRef = useRef<Map<string, number>>(new Map());
+    const cuePlaybackRef = useRef<Map<string, { raf: number | null; startMs: number | null; snapshot: TimelineCueSnapshot }>>(new Map());
     const [timelineAutomationById, setTimelineAutomationById] = useState<
         Record<string, AutomationPoint[]>
     >({});
@@ -158,6 +180,8 @@ function DMXTimeline({
         return Math.min(255, Math.max(0, n));
     }, []);
 
+    const isTimelineRecording = useCallback(() => timelineRecordingRef.current, []);
+
     const getTimelineTime = useCallback(() => {
         const displayTime = Number(timelineTimeRef.current);
         if (Number.isFinite(displayTime)) {
@@ -187,6 +211,17 @@ function DMXTimeline({
         }
         return time;
     }, [getTimelineTime]);
+
+    const centerTimelineOnTime = useCallback((time: number) => {
+        const timeline = timelineRef.current;
+        if (!timeline?.setScrollLeft) return;
+        const viewWidth = timeline.target?.clientWidth ?? 0;
+        if (!viewWidth) return;
+        const position = timelineStartLeft + (time / timelineScale) * timelineScaleWidth;
+        const targetScrollLeft = Math.max(0, position - viewWidth / 2);
+        timeline.setScrollLeft(targetScrollLeft);
+        timelineScrollLeftRef.current = targetScrollLeft;
+    }, [timelineScale, timelineScaleWidth, timelineStartLeft]);
 
     useEffect(() => {
         timelineRecordingRef.current = isRecording;
@@ -556,12 +591,14 @@ function DMXTimeline({
     }, []);
 
     const applyTimelineStateAt = useCallback(
-        (time: number) => {
-            const records = timelineRecordsRef.current;
+        (time: number, snapshot?: TimelineCueSnapshot | null) => {
+            const records = snapshot?.records ?? timelineRecordsRef.current;
             if (!records.length) return;
-            const actions = timelineEditorData
-                .flatMap((row) => row.actions ?? [])
+            const actions = (snapshot?.actions ?? timelineEditorData.flatMap((row) => row.actions ?? []))
+                .filter((action) => action.effectId === "record_point")
                 .sort((a, b) => a.start - b.start);
+            if (!actions.length) return;
+            const automation = snapshot?.automation ?? timelineAutomationById;
             const recordsByActionId = new Map<string, typeof records>();
             const keys = new Map<string, { deviceId: string; channelId: string }>();
             records.forEach((record) => {
@@ -578,7 +615,7 @@ function DMXTimeline({
                 if (!entries || !entries.length) return;
                 const duration = Math.max(action.end - action.start, 1e-4);
                 const progress = Math.min(1, Math.max(0, (time - action.start) / duration));
-                const curvePoints = timelineAutomationById[action.id] ?? [
+                const curvePoints = automation[action.id] ?? [
                     { id: `${action.id}-start`, x: 0, y: 1 },
                     { id: `${action.id}-end`, x: 1, y: 1 },
                 ];
@@ -614,9 +651,186 @@ function DMXTimeline({
             timelinePlaybackTimeRef.current = time;
             timelineTimeRef.current = time;
             recordBatchRef.current.time = null;
-            applyTimelineStateAt(time);
+            applyTimelineStateAt(time, null);
         },
         [applyTimelineStateAt],
+    );
+
+    const captureTimelineCueSnapshot = useCallback((): TimelineCueSnapshot | null => {
+        const actions = timelineEditorData
+            .flatMap((row) => row.actions ?? [])
+            .filter((action) => action.effectId === "record_point")
+            .map<SceneCueTimelineAction>((action) => ({
+                id: action.id,
+                start: action.start,
+                end: action.end,
+                effectId: action.effectId ?? "record_point",
+            }));
+        if (!actions.length) return null;
+        const actionIds = new Set(actions.map((action) => action.id));
+        const records = timelineRecordsRef.current
+            .filter((record) => actionIds.has(record.actionId))
+            .map((record) => ({ ...record }));
+        if (!records.length) return null;
+        const automation: Record<string, AutomationPoint[]> = {};
+        actions.forEach((action) => {
+            const points = timelineAutomationById[action.id] ?? [
+                { id: `${action.id}-start`, x: 0, y: 1 },
+                { id: `${action.id}-end`, x: 1, y: 1 },
+            ];
+            automation[action.id] = points.map((point) => ({ ...point }));
+        });
+        const endCandidates = actions.map((action) => {
+            const end = Number(action.end);
+            if (Number.isFinite(end)) return end;
+            const start = Number(action.start);
+            return Number.isFinite(start) ? start : 0;
+        });
+        const recordTimes = records.map((record) => record.time);
+        const endTime = Math.max(0, ...endCandidates, ...recordTimes);
+        return {
+            actions: actions.map((action) => ({ ...action })),
+            records,
+            automation,
+            endTime,
+        };
+    }, [timelineAutomationById, timelineEditorData]);
+
+    const stopCuePlayback = useCallback(
+        (cueId: string) => {
+            const state = cuePlaybackRef.current.get(cueId);
+            if (!state) {
+                onCueProgress?.(cueId, 0, false);
+                return;
+            }
+            if (state.raf !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(state.raf);
+            }
+            cuePlaybackRef.current.delete(cueId);
+            onCueProgress?.(cueId, 0, false);
+        },
+        [onCueProgress],
+    );
+
+    const stopAllCuePlayback = useCallback(() => {
+        const cueIds = Array.from(cuePlaybackRef.current.keys());
+        cueIds.forEach((cueId) => stopCuePlayback(cueId));
+    }, [stopCuePlayback]);
+
+    const loadCueSnapshot = useCallback(
+        (snapshot: TimelineCueSnapshot) => {
+            pushTimelineHistory();
+            const rawActions = Array.isArray(snapshot?.actions) ? snapshot.actions : [];
+            const sortedActions = rawActions
+                .map<TimelineAction>((action) => ({
+                    id: action.id,
+                    start: action.start,
+                    end: action.end,
+                    effectId: action.effectId ?? "record_point",
+                    movable: true,
+                    flexible: true,
+                    minStart: 0,
+                }))
+                .sort((a, b) => a.start - b.start);
+            const nextAutomation: Record<string, AutomationPoint[]> = {};
+            sortedActions.forEach((action) => {
+                const points = snapshot?.automation?.[action.id] ?? [
+                    { id: `${action.id}-start`, x: 0, y: 1 },
+                    { id: `${action.id}-end`, x: 1, y: 1 },
+                ];
+                nextAutomation[action.id] = points.map((pt) => ({ ...pt }));
+            });
+            setTimelineAutomationById(nextAutomation);
+            const rows: TimelineRow[] = [];
+            let nextRowId = 1;
+            const placeAction = (action: TimelineAction) => {
+                for (const row of rows) {
+                    const overlaps = row.actions.some(
+                        (existing) => !(action.end <= existing.start || action.start >= existing.end),
+                    );
+                    if (!overlaps) {
+                        row.actions.push(action);
+                        row.actions.sort((a, b) => a.start - b.start);
+                        return;
+                    }
+                }
+                rows.push({ id: `record-${nextRowId++}`, actions: [action] });
+            };
+            sortedActions.forEach(placeAction);
+            timelineRowIdRef.current = nextRowId;
+            const normalized = ensureTrailingEmptyRow(rows);
+            setSelectedActionId(null);
+            setSelectedActionIds([]);
+            setTimelineEditorData(applyActionSelection(normalized, new Set()));
+            const nextRecords = Array.isArray(snapshot?.records) ? snapshot.records : [];
+            timelineRecordsRef.current = nextRecords
+                .map((record) => ({ ...record }))
+                .sort((a, b) => a.time - b.time);
+            const nextMarkerTimes = new Map<string, number>();
+            sortedActions.forEach((action) => {
+                nextMarkerTimes.set(action.id, Math.round(action.start * 1000) / 1000);
+            });
+            timelineMarkerTimeByIdRef.current = nextMarkerTimes;
+            const lastAction = sortedActions[sortedActions.length - 1];
+            timelineLastActionIdRef.current = lastAction?.id ?? null;
+            timelineLastMarkerTimeRef.current = lastAction
+                ? Math.round(lastAction.start * 1000) / 1000
+                : null;
+            let nextActionId = timelineActionIdRef.current;
+            sortedActions.forEach((action) => {
+                const match = /^rec-(\d+)$/.exec(action.id);
+                if (!match) return;
+                const numeric = Number(match[1]);
+                if (Number.isFinite(numeric)) {
+                    nextActionId = Math.max(nextActionId, numeric + 1);
+                }
+            });
+            timelineActionIdRef.current = nextActionId;
+        },
+        [applyActionSelection, ensureTrailingEmptyRow, pushTimelineHistory],
+    );
+
+    const cueKeyDown = useCallback(
+        (cueId: string, snapshot: TimelineCueSnapshot) => {
+            stopCuePlayback(cueId);
+            applyTimelineStateAt(0, snapshot);
+            onCueProgress?.(cueId, 0, false);
+        },
+        [applyTimelineStateAt, onCueProgress, stopCuePlayback],
+    );
+
+    const cueKeyUp = useCallback(
+        (cueId: string, snapshot: TimelineCueSnapshot) => {
+            stopCuePlayback(cueId);
+            const duration = Math.max(0, Number(snapshot.endTime) || 0);
+            if (duration <= 0) {
+                applyTimelineStateAt(0, snapshot);
+                onCueProgress?.(cueId, 1, false);
+                return;
+            }
+            const state = {
+                raf: null as number | null,
+                startMs: performance.now(),
+                snapshot,
+            };
+            cuePlaybackRef.current.set(cueId, state);
+            onCueProgress?.(cueId, 0, true);
+            const step = (now: number) => {
+                const start = state.startMs ?? now;
+                const elapsed = Math.max(0, (now - start) / 1000);
+                const nextTime = Math.min(duration, elapsed);
+                const progress = duration > 0 ? Math.min(1, nextTime / duration) : 1;
+                applyTimelineStateAt(nextTime, snapshot);
+                onCueProgress?.(cueId, progress, true);
+                if (elapsed >= duration) {
+                    stopCuePlayback(cueId);
+                    return;
+                }
+                state.raf = requestAnimationFrame(step);
+            };
+            state.raf = requestAnimationFrame(step);
+        },
+        [applyTimelineStateAt, onCueProgress, stopCuePlayback],
     );
 
     const handleTimelineActionMoveStart = useCallback(
@@ -1031,8 +1245,9 @@ function DMXTimeline({
             }
             const entry = { time: markerTime, deviceId: device, channelId: id, value, actionId };
             timelineRecordsRef.current = [...timelineRecordsRef.current, entry].sort((a, b) => a.time - b.time);
+            centerTimelineOnTime(markerTime);
         },
-        [applyActionSelection, clampByte, ensureTrailingEmptyRow],
+        [applyActionSelection, centerTimelineOnTime, clampByte, ensureTrailingEmptyRow],
     );
 
     const recordChannelChange = useCallback(
@@ -1063,10 +1278,45 @@ function DMXTimeline({
     }, [onProvideRecorder, recordChannelChange]);
 
     useEffect(() => {
+        if (!onProvideCueApi) return undefined;
+        onProvideCueApi({
+            captureSnapshot: captureTimelineCueSnapshot,
+            cueKeyDown,
+            cueKeyUp,
+            stopCuePlayback,
+            stopAllCuePlayback,
+            loadCueSnapshot,
+            isRecording: isTimelineRecording,
+        });
+        return () => onProvideCueApi(null);
+    }, [
+        captureTimelineCueSnapshot,
+        cueKeyDown,
+        cueKeyUp,
+        isTimelineRecording,
+        loadCueSnapshot,
+        onProvideCueApi,
+        stopAllCuePlayback,
+        stopCuePlayback,
+    ]);
+
+    useEffect(() => {
         return () => {
             if (recordBatchRef.current.raf !== null && typeof cancelAnimationFrame !== "undefined") {
                 cancelAnimationFrame(recordBatchRef.current.raf);
             }
+        };
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            if (typeof cancelAnimationFrame === "undefined") return;
+            cuePlaybackRef.current.forEach((state) => {
+                if (state.raf !== null) {
+                    cancelAnimationFrame(state.raf);
+                }
+            });
+            cuePlaybackRef.current.clear();
         };
     }, []);
 
@@ -1086,6 +1336,9 @@ function DMXTimeline({
     }, [isCueRecording, stopTimelineRecording]);
 
     const toggleTimelineRecording = useCallback(() => {
+        if (isTimelineCueRecording) {
+            onToggleTimelineCueRecording();
+        }
         setIsRecording((prev) => {
             const next = !prev;
             if (next && timelinePlayingRef.current) {
@@ -1105,7 +1358,14 @@ function DMXTimeline({
             }
             return next;
         });
-    }, [getTimelineTime, isCueRecording, stopCueRecording]);
+    }, [getTimelineTime, isCueRecording, isTimelineCueRecording, onToggleTimelineCueRecording, stopCueRecording]);
+
+    const handleToggleTimelineCueRecording = useCallback(() => {
+        if (isRecording) {
+            stopTimelineRecording();
+        }
+        onToggleTimelineCueRecording();
+    }, [isRecording, onToggleTimelineCueRecording, stopTimelineRecording]);
 
     const toggleTimelinePlayback = useCallback(() => {
         const timeline = timelineRef.current;
@@ -1127,7 +1387,7 @@ function DMXTimeline({
             effectiveStart = minActionStart;
             timeline.setTime(effectiveStart);
         }
-        applyTimelineStateAt(effectiveStart);
+        applyTimelineStateAt(effectiveStart, null);
         timelinePlaybackTimeRef.current = effectiveStart;
         timelineTimeRef.current = effectiveStart;
         timeline.setPlayRate?.(1);
@@ -1145,7 +1405,7 @@ function DMXTimeline({
             if (time < lastTime) {
                 timelinePlaybackTimeRef.current = time;
             }
-            applyTimelineStateAt(time);
+            applyTimelineStateAt(time, null);
             timelinePlaybackTimeRef.current = time;
             timelineTimeRef.current = time;
             recordBatchRef.current.time = null;
@@ -1213,7 +1473,7 @@ function DMXTimeline({
         return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     }, []);
 
-    const handleTimelineWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
+    const handleTimelineWheel = useCallback((event: WheelEvent) => {
         if (event.deltaY === 0) return;
         event.preventDefault();
         event.stopPropagation();
@@ -1226,6 +1486,18 @@ function DMXTimeline({
             return Math.max(timelineScaleWidthMin, Math.min(timelineScaleWidthMax, next));
         });
     }, [timelineScaleWidthMax, timelineScaleWidthMin]);
+
+    useEffect(() => {
+        const root = timelineRootRef.current;
+        if (!root) return;
+        const handleWheel = (event: WheelEvent) => {
+            handleTimelineWheel(event);
+        };
+        root.addEventListener("wheel", handleWheel, { passive: false });
+        return () => {
+            root.removeEventListener("wheel", handleWheel);
+        };
+    }, [handleTimelineWheel]);
 
     const handleTimelineKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
         const target = event.target as HTMLElement | null;
@@ -1315,10 +1587,13 @@ function DMXTimeline({
                     />
                     <button
                         type="button"
-                        className={`module border-0 border-t-2 py-2 px-4 cursor-pointer $text-gray-500`}
-                        title={"Save"}
+                        onClick={handleToggleTimelineCueRecording}
+                        className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${isTimelineCueRecording
+                            ? "border-amber-400 text-amber-200"
+                            : "border-transparent text-gray-500 hover:text-gray-300"}`}
+                        title={isTimelineCueRecording ? "Saving to cue" : "Save to cue"}
                     >
-                        <i className={`pi pi-save text-red-400`}></i>
+                        <i className={`pi pi-save ${isTimelineCueRecording ? "text-amber-400" : "text-gray-500"}`}></i>
                     </button>
                     <button
                         type="button"
@@ -1340,7 +1615,6 @@ function DMXTimeline({
                         tabIndex={0}
                         data-timeline-root
                         onPointerDown={() => timelineRootRef.current?.focus()}
-                        onWheel={handleTimelineWheel}
                         onKeyDown={handleTimelineKeyDown}
                     >
                         <Timeline

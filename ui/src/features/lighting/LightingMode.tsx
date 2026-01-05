@@ -15,7 +15,7 @@ import ConfigDevicesWindow from './components/ConfigDevicesWindow';
 import Fader from '../../shared/components/Fader';
 import { getDmxValue } from './context/dmxStore';
 import Stage from './workspace/devices/Stage';
-import DMXTimeline from './components/DMXTimeline';
+import DMXTimeline, { type TimelineCueApi, type TimelineCueSnapshot } from './components/DMXTimeline';
 
 class SceneErrorBoundary extends React.Component<
   { onError: (error: Error) => void; children: React.ReactNode },
@@ -87,6 +87,11 @@ function LightingMode() {
   const timelineRecordChannelRef = useRef<
     ((channelId: string, raw: number, deviceId?: string) => void) | null
   >(null);
+  const [isTimelineCueRecording, setIsTimelineCueRecording] = useState(false);
+  const timelineCueApiRef = useRef<TimelineCueApi | null>(null);
+  const [timelineCueSnapshots, setTimelineCueSnapshots] = useState<Record<string, TimelineCueSnapshot>>({});
+  const timelineCueSnapshotsRef = useRef<Record<string, TimelineCueSnapshot>>({});
+  const [timelineCueProgress, setTimelineCueProgress] = useState<Record<string, { progress: number; playing: boolean }>>({});
   const layoutRef = useRef<HTMLElement>(null);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const {
@@ -348,11 +353,16 @@ function LightingMode() {
       return "0.000";
     }
   }, [cueSmoothMs]);
-  const cueIsSet = useCallback((cue?: (typeof cues)[number] | null) => {
-    const hasChannels = Boolean(cue?.channels?.length);
-    const hasDmx = Boolean(cue?.dmx?.length);
-    return hasChannels || hasDmx;
-  }, []);
+  const cueIsSet = useCallback(
+    (cue?: (typeof cues)[number] | null, cueId?: string) => {
+      const hasChannels = Boolean(cue?.channels?.length);
+      const hasDmx = Boolean(cue?.dmx?.length);
+      const id = String(cue?.id ?? cueId ?? "");
+      const hasTimeline = id ? Boolean(timelineCueSnapshots[id]) : false;
+      return hasChannels || hasDmx || hasTimeline;
+    },
+    [timelineCueSnapshots],
+  );
 
   const PAGE_SIZE = 32;
   const dmxTotal = 512;
@@ -390,14 +400,56 @@ function LightingMode() {
       const next = !prev;
       if (next) {
         setCueRecordMode("channels");
+        setIsTimelineCueRecording(false);
       }
       return next;
     });
   }, []);
 
+  const toggleTimelineCueRecording = useCallback(() => {
+    setIsTimelineCueRecording((prev) => {
+      const next = !prev;
+      if (next) {
+        stopCueRecording(false);
+      }
+      return next;
+    });
+  }, [stopCueRecording]);
+
   useEffect(() => {
     stopCueRecording(true);
   }, [cueScenePath, stopCueRecording]);
+
+  useEffect(() => {
+    setTimelineCueSnapshots({});
+    setIsTimelineCueRecording(false);
+  }, [cueScenePath]);
+
+  useEffect(() => {
+    setTimelineCueProgress({});
+  }, [cueScenePath]);
+
+  useEffect(() => {
+    timelineCueSnapshotsRef.current = timelineCueSnapshots;
+  }, [timelineCueSnapshots]);
+
+  useEffect(() => {
+    const next: Record<string, TimelineCueSnapshot> = {};
+    cues.forEach((cue) => {
+      if (!cue?.id || !cue.timeline) return;
+      next[String(cue.id)] = cue.timeline;
+    });
+    setTimelineCueSnapshots(next);
+  }, [cues]);
+
+  useEffect(() => {
+    const validIds = new Set(cues.map((cue) => String(cue.id)));
+    setTimelineCueProgress((prev) => {
+      const entries = Object.entries(prev).filter(([id]) => validIds.has(id));
+      if (entries.length === Object.keys(prev).length) return prev;
+      return Object.fromEntries(entries);
+    });
+  }, [cues]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -809,8 +861,6 @@ function LightingMode() {
     (cue: (typeof cues)[number]) => {
       const recordChannel = timelineRecordChannelRef.current;
       if (!recordChannel) return;
-      const selectedChannels = selectedChannelSets.channelIds;
-      const deviceSelection = recordingDeviceIdSet;
       const recordMap = new Map<string, { id: string; value: number; deviceId?: string }>();
 
       const addRecord = (id: string, value: number, deviceId?: string) => {
@@ -818,13 +868,9 @@ function LightingMode() {
         if (deviceId) {
           const device = String(deviceId);
           if (!device) return;
-          if (!deviceSelection.has(device)) return;
-          if (!selectedChannels.has(id)) return;
           recordMap.set(`${device}::${id}`, { id, value, deviceId: device });
           return;
         }
-        if (!deviceSelection.size) return;
-        if (!selectedChannels.has(id)) return;
         recordMap.set(id, { id, value });
       };
 
@@ -874,12 +920,13 @@ function LightingMode() {
         }
       });
     },
-    [clampByte, mapDmxRecordToChannels, recordingDeviceIdSet, selectedChannelSets.channelIds],
+    [clampByte, mapDmxRecordToChannels],
   );
 
   const handleResetCue = useCallback(
     (event?: React.MouseEvent) => {
       event?.preventDefault();
+      timelineCueApiRef.current?.stopAllCuePlayback?.();
       if (isCueRecording) {
         stopCueRecording(true);
       }
@@ -922,11 +969,69 @@ function LightingMode() {
     [applyCueTargets, clampByte, recordCueToTimeline, resolveChannelTargets],
   );
 
+  const handleTimelineCuePointerDown = useCallback(
+    (cueId: string, event: React.PointerEvent) => {
+      if (event.button !== 0) return;
+      if (event.shiftKey) return;
+      if (isCueRecording || isTimelineCueRecording) return;
+      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      if (!snapshot) return;
+      event.preventDefault();
+      const api = timelineCueApiRef.current;
+      if (api?.isRecording?.()) {
+        api.loadCueSnapshot(snapshot);
+        return;
+      }
+      (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+      api?.cueKeyDown(cueId, snapshot);
+    },
+    [isCueRecording, isTimelineCueRecording],
+  );
+
+  const handleTimelineCuePointerUp = useCallback(
+    (cueId: string, event: React.PointerEvent) => {
+      if (event.button !== 0) return;
+      if (event.shiftKey) return;
+      if (isCueRecording || isTimelineCueRecording) return;
+      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      if (!snapshot) return;
+      event.preventDefault();
+      const api = timelineCueApiRef.current;
+      if (api?.isRecording?.()) {
+        return;
+      }
+      (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+      api?.cueKeyUp(cueId, snapshot);
+    },
+    [isCueRecording, isTimelineCueRecording],
+  );
+
+  const handleTimelineCueProgress = useCallback(
+    (cueId: string, progress: number, playing: boolean) => {
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0));
+      setTimelineCueProgress((prev) => {
+        if (!playing) {
+          if (!prev[cueId]) return prev;
+          const next = { ...prev };
+          delete next[cueId];
+          return next;
+        }
+        const prevEntry = prev[cueId];
+        if (prevEntry && prevEntry.progress === clamped && prevEntry.playing === playing) {
+          return prev;
+        }
+        return { ...prev, [cueId]: { progress: clamped, playing } };
+      });
+    },
+    [],
+  );
+
   const normalizeCuesForSave = useCallback((items: typeof cues) => {
     return items.map((cue) => ({
       ...cue,
       channels: Array.isArray(cue?.channels) ? cue.channels : [],
       dmx: Array.isArray(cue?.dmx) ? cue.dmx : [],
+      timeline: cue?.timeline ?? undefined,
     }));
   }, []);
 
@@ -965,8 +1070,23 @@ function LightingMode() {
     (cueId: string, event?: React.MouseEvent) => {
       const id = String(cueId);
       const existing = cueById.get(id) ?? null;
-      const isSet = cueIsSet(existing);
+      const isSet = cueIsSet(existing, id);
+      const hasTimelineCue = Boolean(timelineCueSnapshotsRef.current[id]);
       if (event?.shiftKey) {
+        if (!existing && !hasTimelineCue) return;
+        if (hasTimelineCue) {
+          setTimelineCueSnapshots((prev) => {
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+          setTimelineCueProgress((prev) => {
+            if (!prev[id]) return prev;
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+        }
         if (!existing) return;
         const nextCues = cues.filter((cue) => String(cue.id) !== id);
         setCues(nextCues);
@@ -976,6 +1096,23 @@ function LightingMode() {
         }
         return;
       }
+      if (isTimelineCueRecording) {
+        if (isSet) return;
+        const snapshot = timelineCueApiRef.current?.captureSnapshot?.() ?? null;
+        if (!snapshot) return;
+        setTimelineCueSnapshots((prev) => ({ ...prev, [id]: snapshot }));
+        const nextCue = existing
+          ? { ...existing, timeline: snapshot }
+          : { id, name: id, channels: [], dmx: [], timeline: snapshot };
+        const nextCues = cues.some((cue) => String(cue.id) === id)
+          ? cues.map((cue) => (String(cue.id) === id ? nextCue : cue))
+          : [...cues, nextCue];
+        setCues(nextCues);
+        void persistCues(nextCues);
+        setIsTimelineCueRecording(false);
+        return;
+      }
+      if (hasTimelineCue) return;
       if (isCueRecording) {
         if (isSet) return;
         const channels =
@@ -994,6 +1131,7 @@ function LightingMode() {
           name: existing?.name ?? id,
           channels,
           dmx: [],
+          timeline: existing?.timeline,
         };
         const nextCues = cues.some((cue) => String(cue.id) === id)
           ? cues.map((cue) => (String(cue.id) === id ? nextCue : cue))
@@ -1013,10 +1151,12 @@ function LightingMode() {
       cueRecordMode,
       cues,
       isCueRecording,
+      isTimelineCueRecording,
       mapDmxRecordToChannels,
       persistCues,
       setCues,
       stopCueRecording,
+      setTimelineCueSnapshots,
     ],
   );
 
@@ -1318,8 +1458,12 @@ function LightingMode() {
                   </div>
                   {cueSlots.map((slot) => {
                     const cue = cueById.get(slot.id) ?? null;
-                    const isSet = cueIsSet(cue);
-                    const highlight = isCueRecording && !isSet;
+                    const isSet = cueIsSet(cue, slot.id);
+                    const hasTimelineCue = Boolean(timelineCueSnapshots[slot.id] ?? cue?.timeline);
+                    const progressEntry = timelineCueProgress[slot.id];
+                    const isTimelineCuePlaying = Boolean(progressEntry?.playing);
+                    const progressValue = Math.max(0, Math.min(1, progressEntry?.progress ?? 0));
+                    const highlight = (isCueRecording || isTimelineCueRecording) && !isSet;
                     const canDelete = shiftHeld && isSet;
                     const label = cue?.name ?? slot.name;
                     const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
@@ -1348,11 +1492,23 @@ function LightingMode() {
                         className={cellClass}
                         key={slot.id}
                         onClick={(event) => handleCueClick(slot.id, event)}
+                        onPointerDown={(event) => handleTimelineCuePointerDown(slot.id, event)}
+                        onPointerUp={(event) => handleTimelineCuePointerUp(slot.id, event)}
+                        onPointerCancel={(event) => handleTimelineCuePointerUp(slot.id, event)}
                         title="Shift + Click para borrar."
                       >
-                        <div className={`h-px w-full ${lineClass}`}></div>
+                        {hasTimelineCue && isTimelineCuePlaying ? (
+                          <div className="h-px w-full bg-white/30 relative overflow-hidden">
+                            <div
+                              className={`h-full ${lineClass}`}
+                              style={{ width: `${progressValue * 100}%` }}
+                            ></div>
+                          </div>
+                        ) : (
+                          <div className={`h-px w-full ${lineClass}`}></div>
+                        )}
                         <div className="flex justify-between py-1 text-[.8em] items-center">
-                          <i className={`pi pi-play text-[.8em] ${iconClass}`}></i>
+                          <i className={`pi ${hasTimelineCue ? "pi-wave-pulse" : "pi-play"} text-[.8em] ${iconClass}`}></i>
                           <div>{label}</div>
                         </div>
                       </div>
@@ -1491,9 +1647,15 @@ function LightingMode() {
             setDmxValue={setDmxValue}
             isCueRecording={isCueRecording}
             stopCueRecording={stopCueRecording}
+            isTimelineCueRecording={isTimelineCueRecording}
+            onToggleTimelineCueRecording={toggleTimelineCueRecording}
             onProvideRecorder={(fn) => {
               timelineRecordChannelRef.current = fn;
             }}
+            onProvideCueApi={(api) => {
+              timelineCueApiRef.current = api;
+            }}
+            onCueProgress={handleTimelineCueProgress}
           />
         </div>
       </main>

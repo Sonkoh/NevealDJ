@@ -104,6 +104,7 @@ export interface SceneCue {
   name: string
   channels: Array<SceneCueChannel>
   dmx: Array<SceneCueDmx>
+  timeline?: SceneCueTimeline
 }
 
 export interface SceneCueChannel {
@@ -115,6 +116,34 @@ export interface SceneCueChannel {
 export interface SceneCueDmx {
   channel: number
   value: number
+}
+
+export interface SceneCueTimeline {
+  actions: Array<SceneCueTimelineAction>
+  records: Array<SceneCueTimelineRecord>
+  automation: Record<string, Array<SceneCueTimelinePoint>>
+  endTime?: number
+}
+
+export interface SceneCueTimelineAction {
+  id: string
+  start: number
+  end: number
+  effectId: string
+}
+
+export interface SceneCueTimelinePoint {
+  id: string
+  x: number
+  y: number
+}
+
+export interface SceneCueTimelineRecord {
+  time: number
+  deviceId: string
+  channelId: string
+  value: number
+  actionId: string
 }
 
 export interface SceneDeviceFolder {
