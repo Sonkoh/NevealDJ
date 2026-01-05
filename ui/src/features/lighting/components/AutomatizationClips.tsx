@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export type AutomationPoint = {
   id: string;
@@ -11,12 +11,16 @@ type AutomationClipsProps = {
   onChange?: (points: AutomationPoint[]) => void;
   curve?: boolean;
   minGap?: number;
+  onGrabPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
 };
 
 const defaultPoints: AutomationPoint[] = [
   { id: "start", x: 0, y: 1 },
   { id: "end", x: 1, y: 1 },
 ];
+
+const VIEWBOX_WIDTH = 1000;
+const VIEWBOX_HEIGHT = 200;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
@@ -83,11 +87,13 @@ function AutomatizationClips({
   onChange,
   curve = true,
   minGap = 0.02,
+  onGrabPointerDown,
 }: AutomationClipsProps) {
   const [internalPoints, setInternalPoints] = useState<AutomationPoint[]>(defaultPoints);
   const points = value ?? internalPoints;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [viewScale, setViewScale] = useState({ x: 1, y: 1 });
 
   const updatePoints = useCallback(
     (next: AutomationPoint[]) => {
@@ -160,8 +166,37 @@ function AutomatizationClips({
     setDraggingId(null);
   }, []);
 
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect?.width || !rect?.height) return;
+      setViewScale((prev) => {
+        const nextX = rect.width / VIEWBOX_WIDTH;
+        const nextY = rect.height / VIEWBOX_HEIGHT;
+        if (Math.abs(prev.x - nextX) < 0.001 && Math.abs(prev.y - nextY) < 0.001) {
+          return prev;
+        }
+        return { x: nextX, y: nextY };
+      });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const handleGrabPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onGrabPointerDown?.(event);
+  }, [onGrabPointerDown]);
+
   const gridLines = useMemo(() => Array.from({ length: 11 }, (_, idx) => idx / 10), []);
-  const path = useMemo(() => toPath(points, 1000, 200, 12, curve), [curve, points]);
+  const path = useMemo(() => toPath(points, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, 12, curve), [curve, points]);
+  const scaleX = viewScale.x || 1;
+  const scaleY = viewScale.y || 1;
+  const hitRadius = 14;
+  const pointRadius = 9;
 
   return (
     <main
@@ -173,7 +208,10 @@ function AutomatizationClips({
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
     >
-      <div className="module cursor-grab active:cursor-grabbing flex justify-center items-center">
+      <div
+        className="module cursor-grab active:cursor-grabbing flex justify-center items-center"
+        onPointerDown={handleGrabPointerDown}
+      >
         <i className="pi pi-ellipsis-h text-gray-500"></i>
       </div>
       <div
@@ -181,7 +219,7 @@ function AutomatizationClips({
         onMouseDown={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <svg viewBox="0 0 1000 200" preserveAspectRatio="none" className="w-full h-full">
+        <svg viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`} preserveAspectRatio="none" className="w-full h-full">
         <defs>
           <linearGradient id="automation-fill" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
@@ -220,18 +258,33 @@ function AutomatizationClips({
             <path d={path} fill="none" stroke="#f4fff7" strokeWidth="2" />
           </>
         ) : null}
-        {points.map((pt) => (
-          <circle
-            key={pt.id}
-            cx={12 + pt.x * (1000 - 24)}
-            cy={12 + (1 - pt.y) * (200 - 24)}
-            r={7}
-            fill="#f4fff7"
-            stroke="#2a5c3b"
-            strokeWidth="2"
-            onPointerDown={(event) => handlePointerDown(event, pt.id)}
-          />
-        ))}
+        {points.map((pt) => {
+          const cx = 12 + pt.x * (VIEWBOX_WIDTH - 24);
+          const cy = 12 + (1 - pt.y) * (VIEWBOX_HEIGHT - 24);
+          return (
+            <g key={pt.id}>
+              <ellipse
+                cx={cx}
+                cy={cy}
+                rx={hitRadius / scaleX}
+                ry={hitRadius / scaleY}
+                fill="transparent"
+                pointerEvents="all"
+                onPointerDown={(event) => handlePointerDown(event, pt.id)}
+              />
+              <ellipse
+                cx={cx}
+                cy={cy}
+                rx={pointRadius / scaleX}
+                ry={pointRadius / scaleY}
+                fill="#f4fff7"
+                stroke="#2a5c3b"
+                strokeWidth="2"
+                pointerEvents="none"
+              />
+            </g>
+          );
+        })}
         </svg>
       </div>
     </main>

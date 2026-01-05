@@ -86,6 +86,7 @@ function Fader({
     >
       {orientation === "horizontal" ? (
         <>
+          <div className="absolute w-1 w-2"></div>
           <div className="absolute inset-y-1/2 -translate-y-1/2 w-full h-[2px] bg-gray-700" />
           <div className="absolute inset-0 flex items-center justify-between pointer-events-none px-1">
             {Array.from({ length: ticks }).map((_, idx) => (

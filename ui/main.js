@@ -73,7 +73,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
-    title: strings.appName
+    title: strings.appName,
+    titleBarStyle: 'hidden'
   });
 
   win.loadFile(path.join(__dirname, 'dist', 'index.html'));
