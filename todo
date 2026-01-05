@@ -16,3 +16,4 @@ optimizacion:
 
 Fix: 
 - Al añadir un nuevo stage, que cierre el configdevice
+- Bug on move Truss and Device

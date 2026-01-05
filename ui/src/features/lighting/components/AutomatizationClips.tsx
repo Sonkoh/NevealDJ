@@ -12,6 +12,7 @@ type AutomationClipsProps = {
   curve?: boolean;
   minGap?: number;
   onGrabPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onBodyPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
 };
 
 const defaultPoints: AutomationPoint[] = [
@@ -88,6 +89,7 @@ function AutomatizationClips({
   curve = true,
   minGap = 0.02,
   onGrabPointerDown,
+  onBodyPointerDown,
 }: AutomationClipsProps) {
   const [internalPoints, setInternalPoints] = useState<AutomationPoint[]>(defaultPoints);
   const points = value ?? internalPoints;
@@ -133,10 +135,11 @@ function AutomatizationClips({
   const handlePointerDown = useCallback(
     (event: React.PointerEvent, id: string) => {
       event.stopPropagation();
+      onBodyPointerDown?.(event);
       setDraggingId(id);
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     },
-    [],
+    [onBodyPointerDown],
   );
 
   const handlePointerMove = useCallback(
@@ -191,6 +194,11 @@ function AutomatizationClips({
     onGrabPointerDown?.(event);
   }, [onGrabPointerDown]);
 
+  const handleBodyPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    onBodyPointerDown?.(event);
+  }, [onBodyPointerDown]);
+
   const gridLines = useMemo(() => Array.from({ length: 11 }, (_, idx) => idx / 10), []);
   const path = useMemo(() => toPath(points, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, 12, curve), [curve, points]);
   const scaleX = viewScale.x || 1;
@@ -217,7 +225,7 @@ function AutomatizationClips({
       <div
         className="w-full h-full"
         onMouseDown={(event) => event.stopPropagation()}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={handleBodyPointerDown}
       >
         <svg viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`} preserveAspectRatio="none" className="w-full h-full">
         <defs>

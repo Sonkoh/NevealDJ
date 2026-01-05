@@ -805,6 +805,78 @@ function LightingMode() {
     [cueSmoothMs, setDmxValue],
   );
 
+  const recordCueToTimeline = useCallback(
+    (cue: (typeof cues)[number]) => {
+      const recordChannel = timelineRecordChannelRef.current;
+      if (!recordChannel) return;
+      const selectedChannels = selectedChannelSets.channelIds;
+      const deviceSelection = recordingDeviceIdSet;
+      const recordMap = new Map<string, { id: string; value: number; deviceId?: string }>();
+
+      const addRecord = (id: string, value: number, deviceId?: string) => {
+        if (!id) return;
+        if (deviceId) {
+          const device = String(deviceId);
+          if (!device) return;
+          if (!deviceSelection.has(device)) return;
+          if (!selectedChannels.has(id)) return;
+          recordMap.set(`${device}::${id}`, { id, value, deviceId: device });
+          return;
+        }
+        if (!deviceSelection.size) return;
+        if (!selectedChannels.has(id)) return;
+        recordMap.set(id, { id, value });
+      };
+
+      let hasChannelRecords = false;
+      (cue.channels ?? []).forEach((entry) => {
+        const id = typeof entry?.id === "string" ? entry.id.trim() : "";
+        if (!id) return;
+        const value = clampByte(entry?.value ?? 0);
+        const rawDeviceIds = Array.isArray((entry as any)?.deviceIds)
+          ? (entry as any).deviceIds
+          : Array.isArray((entry as any)?.device_ids)
+            ? (entry as any).device_ids
+            : [];
+        const deviceIds = rawDeviceIds.map((val: any) => String(val)).filter(Boolean);
+        if (deviceIds.length) {
+          hasChannelRecords = true;
+          deviceIds.forEach((deviceId) => addRecord(id, value, deviceId));
+          return;
+        }
+        addRecord(id, value);
+        hasChannelRecords = true;
+      });
+
+      if (!hasChannelRecords && Array.isArray(cue?.dmx) && cue.dmx.length) {
+        const dmxEntries: Array<[number, number]> = [];
+        cue.dmx.forEach((entry) => {
+          const channel = Number(entry?.channel);
+          if (!Number.isFinite(channel)) return;
+          dmxEntries.push([channel, Number(entry?.value ?? 0)]);
+        });
+        const mapped = mapDmxRecordToChannels(dmxEntries);
+        mapped.forEach(({ id, value, deviceIds }) => {
+          const list = Array.isArray(deviceIds) ? deviceIds : [];
+          if (list.length) {
+            list.forEach((deviceId) => addRecord(id, value, deviceId));
+            return;
+          }
+          addRecord(id, value);
+        });
+      }
+
+      recordMap.forEach((record) => {
+        if (record.deviceId) {
+          recordChannel(record.id, record.value, record.deviceId);
+        } else {
+          recordChannel(record.id, record.value);
+        }
+      });
+    },
+    [clampByte, mapDmxRecordToChannels, recordingDeviceIdSet, selectedChannelSets.channelIds],
+  );
+
   const handleResetCue = useCallback(
     (event?: React.MouseEvent) => {
       event?.preventDefault();
@@ -844,9 +916,10 @@ function LightingMode() {
         if (!Number.isFinite(channel) || channel < 0) return;
         targets.set(channel, clampByte(entry?.value ?? 0));
       });
+      recordCueToTimeline(cue);
       applyCueTargets(targets);
     },
-    [applyCueTargets, clampByte, resolveChannelTargets],
+    [applyCueTargets, clampByte, recordCueToTimeline, resolveChannelTargets],
   );
 
   const normalizeCuesForSave = useCallback((items: typeof cues) => {

@@ -14,7 +14,16 @@ import {
     PALETTE,
 } from "../constants";
 
-type ContextMenuSource = "workspace" | "tree";
+type ContextMenuSource = "workspace" | "tree" | "timeline";
+
+type TimelineMenuActions = {
+    canCopy?: boolean;
+    canCut?: boolean;
+    canPaste?: boolean;
+    onCopy?: () => void;
+    onCut?: () => void;
+    onPaste?: () => void;
+};
 
 type ContextMenuDetail = {
     source: ContextMenuSource;
@@ -24,6 +33,7 @@ type ContextMenuDetail = {
     folderId?: string | null;
     shiftKey?: boolean;
     selectionIds?: string[];
+    timeline?: TimelineMenuActions;
 };
 
 type MenuState = {
@@ -33,6 +43,7 @@ type MenuState = {
     deviceId: string | null;
     folderId: string | null;
     selectionIds?: string[];
+    timeline?: TimelineMenuActions;
 };
 
 type ClipboardItem = {
@@ -770,6 +781,7 @@ export default function ContextMenu() {
                 deviceId,
                 folderId,
                 selectionIds: nextSelectionIds,
+                timeline: detail.timeline,
             });
         };
         window.addEventListener(CONTEXT_MENU_EVENT, handleOpen as EventListener);
@@ -826,6 +838,26 @@ export default function ContextMenu() {
                     target.tagName === "SELECT" ||
                     target.isContentEditable)
             ) {
+                return;
+            }
+            if (menu?.source === "timeline" && menu.timeline) {
+                const key = event.key;
+                const mod = event.metaKey || event.ctrlKey;
+                if (!mod) return;
+                const lower = key.toLowerCase();
+                if (lower === "c") {
+                    if (!menu.timeline.canCopy) return;
+                    event.preventDefault();
+                    menu.timeline.onCopy?.();
+                } else if (lower === "x") {
+                    if (!menu.timeline.canCut) return;
+                    event.preventDefault();
+                    menu.timeline.onCut?.();
+                } else if (lower === "v") {
+                    if (!menu.timeline.canPaste) return;
+                    event.preventDefault();
+                    menu.timeline.onPaste?.();
+                }
                 return;
             }
             const active = document.activeElement as HTMLElement | null;
@@ -899,6 +931,9 @@ export default function ContextMenu() {
             ? "Cmd"
             : "Ctrl";
 
+    const isTimelineMenu = menu?.source === "timeline";
+    const timelineMenu = menu?.timeline;
+
     const menuItems: Array<{
         id: string;
         label: string;
@@ -906,7 +941,40 @@ export default function ContextMenu() {
         disabled?: boolean;
         onClick: () => void;
         separator?: boolean;
-    }> = isFolderMenu
+    }> = isTimelineMenu
+        ? [
+            {
+                id: "copy",
+                label: t("lighting.context.copy"),
+                shortcut: `${modLabel}+C`,
+                disabled: !timelineMenu?.canCopy,
+                onClick: () => {
+                    timelineMenu?.onCopy?.();
+                    closeMenu();
+                },
+            },
+            {
+                id: "cut",
+                label: t("lighting.context.cut"),
+                shortcut: `${modLabel}+X`,
+                disabled: !timelineMenu?.canCut,
+                onClick: () => {
+                    timelineMenu?.onCut?.();
+                    closeMenu();
+                },
+            },
+            {
+                id: "paste",
+                label: t("lighting.context.paste"),
+                shortcut: `${modLabel}+V`,
+                disabled: !timelineMenu?.canPaste,
+                onClick: () => {
+                    timelineMenu?.onPaste?.();
+                    closeMenu();
+                },
+            },
+        ]
+        : isFolderMenu
         ? [
             {
                 id: "rename-folder",
