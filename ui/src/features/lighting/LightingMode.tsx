@@ -6,7 +6,7 @@ import { notifyError, notifySuccess } from '../../shared/utils/notifications';
 import ConfigDevicesWindow from './components/ConfigDevicesWindow';
 import { getDmxValue } from './context/dmxStore';
 import type { TimelineCueApi, TimelineCueSnapshot } from './components/DMXTimeline';
-import { Group, Panel, Separator } from 'react-resizable-panels';
+import { Group, Panel, Separator, type Layout, useGroupRef } from 'react-resizable-panels';
 import LightingSidebar from './components/LightingSidebar';
 import LightingWorkspacePanel from './components/LightingWorkspacePanel';
 import LightingInspectorPanel from './components/LightingInspectorPanel';
@@ -71,6 +71,20 @@ function LightingMode() {
   const [timelineCueProgress, setTimelineCueProgress] = useState<Record<string, { progress: number; playing: boolean }>>({});
   const timelineCueLoopOverrideRef = useRef<Map<string, boolean>>(new Map());
   const layoutRef = useRef<HTMLElement>(null);
+  const mainGroupRef = useGroupRef();
+  const topGroupRef = useGroupRef();
+  const bottomGroupRef = useGroupRef();
+  const panelLayoutSaveRef = useRef<number | null>(null);
+  const panelLayoutsRef = useRef<{
+    mainVertical?: Layout;
+    topRow?: Layout;
+    bottomRow?: Layout;
+  }>({});
+  const [panelLayouts, setPanelLayouts] = useState<{
+    mainVertical?: Layout;
+    topRow?: Layout;
+    bottomRow?: Layout;
+  } | null>(null);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const {
     sceneName,
@@ -272,6 +286,32 @@ function LightingMode() {
     setActiveBottomTab("channels");
   }, []);
 
+  const savePanelLayouts = useCallback((nextLayouts: {
+    mainVertical?: Layout;
+    topRow?: Layout;
+    bottomRow?: Layout;
+  }) => {
+    panelLayoutsRef.current = nextLayouts;
+    if (panelLayoutSaveRef.current) {
+      window.clearTimeout(panelLayoutSaveRef.current);
+    }
+    panelLayoutSaveRef.current = window.setTimeout(() => {
+      (window as any).nevealdj?.setConfig?.({ lighting: { panelLayouts: panelLayoutsRef.current } }).catch?.(
+        (err: any) => {
+          console.warn("lighting layout config update failed", err);
+        },
+      );
+    }, 200);
+  }, []);
+
+  const handlePanelLayoutChange = useCallback(
+    (key: "mainVertical" | "topRow" | "bottomRow", layout: Layout) => {
+      const nextLayouts = { ...panelLayoutsRef.current, [key]: layout };
+      savePanelLayouts(nextLayouts);
+    },
+    [savePanelLayouts],
+  );
+
   const PAGE_SIZE = 8;
   const dmxTotal = 512;
   const dmxMaxPage = Math.max(0, Math.ceil(dmxTotal / PAGE_SIZE) - 1);
@@ -322,6 +362,15 @@ function LightingMode() {
         setConfigScenePath(storedPath);
         setSelectedScene(storedPath || "none");
         setConfigError(false);
+        if (cfg?.lighting?.panelLayouts && typeof cfg.lighting.panelLayouts === "object") {
+          const layouts = cfg.lighting.panelLayouts as {
+            mainVertical?: Layout;
+            topRow?: Layout;
+            bottomRow?: Layout;
+          };
+          panelLayoutsRef.current = layouts;
+          setPanelLayouts(layouts);
+        }
         if (storedPath) {
           (window as any).nevealdj?.setActiveLightingScene?.(storedPath)?.catch?.((err: any) =>
             console.warn("lighting set active failed", err),
@@ -338,6 +387,19 @@ function LightingMode() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!panelLayouts) return;
+    if (panelLayouts.mainVertical && mainGroupRef.current?.setLayout) {
+      mainGroupRef.current.setLayout(panelLayouts.mainVertical);
+    }
+    if (panelLayouts.topRow && topGroupRef.current?.setLayout) {
+      topGroupRef.current.setLayout(panelLayouts.topRow);
+    }
+    if (panelLayouts.bottomRow && bottomGroupRef.current?.setLayout) {
+      bottomGroupRef.current.setLayout(panelLayouts.bottomRow);
+    }
+  }, [panelLayouts, mainGroupRef, topGroupRef, bottomGroupRef]);
 
   useEffect(() => {
     loadScenes();
@@ -1347,10 +1409,22 @@ function LightingMode() {
 
   return (
     <main ref={layoutRef} className="h-full">
-      <Group orientation="vertical" className="h-full">
-        <Panel defaultSize={70} minSize={30} className="min-h-0">
-          <Group orientation="horizontal" className="h-full">
-            <Panel defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
+      <Group
+        orientation="vertical"
+        className="h-full"
+        groupRef={mainGroupRef}
+        defaultLayout={panelLayouts?.mainVertical}
+        onLayoutChange={(layout) => handlePanelLayoutChange("mainVertical", layout)}
+      >
+        <Panel id="lighting-main-top" defaultSize={70} minSize={30} className="min-h-0">
+          <Group
+            orientation="horizontal"
+            className="h-full"
+            groupRef={topGroupRef}
+            defaultLayout={panelLayouts?.topRow}
+            onLayoutChange={(layout) => handlePanelLayoutChange("topRow", layout)}
+          >
+            <Panel id="lighting-panel-left" defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
               <LightingSidebar
                 t={t}
                 deviceTypes={deviceTypes}
@@ -1363,7 +1437,7 @@ function LightingMode() {
               />
             </Panel>
             <Separator className="panel-resize-handle" />
-            <Panel defaultSize={60} minSize={25} className="min-w-0">
+            <Panel id="lighting-panel-center" defaultSize={60} minSize={25} className="min-w-0">
               <LightingWorkspacePanel
                 t={t}
                 scenes={scenes}
@@ -1386,7 +1460,7 @@ function LightingMode() {
               />
             </Panel>
             <Separator className="panel-resize-handle" />
-            <Panel defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
+            <Panel id="lighting-panel-right" defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
               <LightingInspectorPanel
                 t={t}
                 configScenePath={configScenePath}
@@ -1398,9 +1472,15 @@ function LightingMode() {
           </Group>
         </Panel>
         <Separator className="panel-resize-handle" />
-        <Panel defaultSize={35} minSize={200} maxSize={600} className="min-h-0">
-          <Group orientation="horizontal" className="h-full">
-            <Panel defaultSize={25} minSize={18} className="min-w-0">
+        <Panel id="lighting-main-bottom" defaultSize={35} minSize={200} maxSize={600} className="min-h-0">
+          <Group
+            orientation="horizontal"
+            className="h-full"
+            groupRef={bottomGroupRef}
+            defaultLayout={panelLayouts?.bottomRow}
+            onLayoutChange={(layout) => handlePanelLayoutChange("bottomRow", layout)}
+          >
+            <Panel id="lighting-panel-cues" defaultSize={25} minSize={18} className="min-w-0">
           <LightingCuesPanel
             t={t}
             cueSlots={cueSlots}
@@ -1428,7 +1508,7 @@ function LightingMode() {
           />
             </Panel>
             <Separator className="panel-resize-handle" />
-            <Panel defaultSize={35} minSize={20} className="min-w-0">
+            <Panel id="lighting-panel-dmx" defaultSize={35} minSize={20} className="min-w-0">
               <LightingDmxPanel
                 t={t}
                 activeBottomTab={activeBottomTab}
@@ -1454,7 +1534,7 @@ function LightingMode() {
               />
             </Panel>
             <Separator className="panel-resize-handle" />
-            <Panel defaultSize={40} minSize={25} className="min-w-0">
+            <Panel id="lighting-panel-timeline" defaultSize={40} minSize={25} className="min-w-0">
               <LightingTimelinePanel
                 recordingDeviceIds={recordingDeviceIdSet}
                 selectedChannelIds={selectedChannelSets.channelIds}

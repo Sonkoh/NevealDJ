@@ -4,6 +4,7 @@
     "visibleDeckCount": 2
   },
   "lighting": {
-    "path": null
+    "path": null,
+    "panelLayouts": null
   }
 }

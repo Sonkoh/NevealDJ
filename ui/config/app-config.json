@@ -5,6 +5,22 @@
   },
   "lighting": {
     "path": "/Users/sonkoh/Library/Application Support/NevealDJ/lighting_scenes/asd-2026-01-02T22-50-52.677804+00-00.nveal",
-    "dir": "/Users/sonkoh/Library/Application Support/NevealDJ/lighting_scenes"
+    "dir": null,
+    "panelLayouts": {
+      "topRow": {
+        "lighting-panel-left": 19.595,
+        "lighting-panel-center": 60.81,
+        "lighting-panel-right": 19.595
+      },
+      "bottomRow": {
+        "lighting-panel-cues": 24.998,
+        "lighting-panel-dmx": 34.998,
+        "lighting-panel-timeline": 40.004
+      },
+      "mainVertical": {
+        "lighting-main-top": 66.665,
+        "lighting-main-bottom": 33.335
+      }
+    }
   }
 }
