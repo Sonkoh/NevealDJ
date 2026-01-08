@@ -436,12 +436,27 @@ function LightingMode() {
   }, [timelineCueSnapshots]);
 
   useEffect(() => {
-    const next: Record<string, TimelineCueSnapshot> = {};
-    cues.forEach((cue) => {
-      if (!cue?.id || !cue.timeline) return;
-      next[String(cue.id)] = cue.timeline;
+    setTimelineCueSnapshots((prev) => {
+      const next: Record<string, TimelineCueSnapshot> = {};
+      const validIds = new Set<string>();
+      cues.forEach((cue) => {
+        const id = String(cue?.id ?? "");
+        if (!id) return;
+        validIds.add(id);
+        if (cue.timeline) {
+          next[id] = {
+            ...cue.timeline,
+            loop: cue.timeline.loop ?? prev[id]?.loop ?? false,
+          };
+        } else if (prev[id]) {
+          next[id] = prev[id];
+        }
+      });
+      if (Object.keys(next).length === Object.keys(prev).length && Object.keys(next).every((id) => prev[id])) {
+        return prev;
+      }
+      return next;
     });
-    setTimelineCueSnapshots(next);
   }, [cues]);
 
   useEffect(() => {
@@ -1005,7 +1020,8 @@ function LightingMode() {
   const setTimelineCueLoop = useCallback(
     (cueId: string, loop: boolean, persist = true) => {
       setTimelineCueSnapshots((prev) => {
-        const current = prev[cueId];
+        const fallback = cueById.get(cueId)?.timeline ?? timelineCueSnapshotsRef.current[cueId];
+        const current = prev[cueId] ?? fallback;
         if (!current || current.loop === loop) return prev;
         return { ...prev, [cueId]: { ...current, loop } };
       });
@@ -1024,7 +1040,7 @@ function LightingMode() {
         return changed ? nextCues : prevCues;
       });
     },
-    [persistCues, setCues],
+    [cueById, persistCues, setCues],
   );
 
   const handleTimelineCuePointerDown = useCallback(
@@ -1083,15 +1099,22 @@ function LightingMode() {
     (event: React.MouseEvent, cueId: string) => {
       event.preventDefault();
       event.stopPropagation();
-      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      const snapshot = timelineCueSnapshotsRef.current[cueId]
+        ?? timelineCueSnapshots[cueId]
+        ?? cueById.get(cueId)?.timeline;
       if (!snapshot) return;
+      const api = timelineCueApiRef.current;
       const isPlaying = Boolean(timelineCueProgress[cueId]?.playing);
-      if (!isPlaying) return;
       const nextLoop = !snapshot.loop;
       setTimelineCueLoop(cueId, nextLoop);
-      timelineCueApiRef.current?.setCueLoop(cueId, nextLoop);
+      api?.setCueLoop(cueId, nextLoop);
+      if (!isPlaying && nextLoop) {
+        const playbackSnapshot = { ...snapshot, loop: true };
+        api?.cueKeyDown?.(cueId, playbackSnapshot);
+        api?.cueKeyUp?.(cueId, playbackSnapshot);
+      }
     },
-    [setTimelineCueLoop, timelineCueProgress],
+    [cueById, setTimelineCueLoop, timelineCueProgress, timelineCueSnapshots],
   );
 
   const handleTimelineCueProgress = useCallback(
@@ -1519,7 +1542,10 @@ function LightingMode() {
                   {cueSlots.map((slot) => {
                     const cue = cueById.get(slot.id) ?? null;
                     const isSet = cueIsSet(cue, slot.id);
-                    const timelineSnapshot = timelineCueSnapshots[slot.id] ?? cue?.timeline;
+                    const cueId = String(slot.id);
+                    const timelineSnapshot = timelineCueSnapshots[cueId]
+                      ?? timelineCueSnapshotsRef.current[cueId]
+                      ?? cue?.timeline;
                     const hasTimelineCue = Boolean(timelineSnapshot);
                     const isLoopEnabled = Boolean(timelineSnapshot?.loop);
                     const progressEntry = timelineCueProgress[slot.id];
@@ -1528,7 +1554,9 @@ function LightingMode() {
                     const highlight = (isCueRecording || isTimelineCueRecording) && !isSet;
                     const canDelete = shiftHeld && isSet;
                     const label = cue?.name ?? slot.name;
-                    const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isSet
+                    const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isTimelineCuePlaying
+                      ? "bg-gray-500/20"
+                      : isSet
                       ? canDelete
                         ? "bg-red-500/15"
                         : "bg-emerald-500/10"
@@ -1549,6 +1577,7 @@ function LightingMode() {
                       : highlight
                         ? "text-amber-300 cue-blink-text"
                         : "text-gray-400";
+                    const loopIconClass = isLoopEnabled ? iconClass : "text-gray-500";
                     return (
                       <div
                         className={cellClass}
@@ -1576,13 +1605,18 @@ function LightingMode() {
                               <button
                                 type="button"
                                 onClick={(event) => handleTimelineCueLoopClick(event, slot.id)}
-                                aria-disabled={!isTimelineCuePlaying}
-                                className={`border-0 bg-transparent p-0 m-0 ${isTimelineCuePlaying
-                                  ? "cursor-pointer"
-                                  : "cursor-not-allowed"}`}
+                                onPointerDown={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                }}
+                                onPointerUp={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                }}
+                                className="border-0 bg-transparent p-0 m-0 cursor-pointer"
                                 title={isLoopEnabled ? "Loop on" : "Loop off"}
                               >
-                                <i className={`pi pi-replay text-[.7em] ${isLoopEnabled ? iconClass : "text-gray-500"}`}></i>
+                                <i className={`pi pi-replay text-[.7em] ${loopIconClass}`}></i>
                               </button>
                             ) : null}
                           </div>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from "react";
 import { createPortal } from "react-dom";
 
 export type AutomationPoint = {
@@ -94,6 +94,7 @@ function AutomatizationClips({
 }: AutomationClipsProps) {
   const [internalPoints, setInternalPoints] = useState<AutomationPoint[]>(defaultPoints);
   const points = value ?? internalPoints;
+  const clipId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [viewScale, setViewScale] = useState({ x: 1, y: 1 });
@@ -295,6 +296,16 @@ function AutomatizationClips({
     };
   }, [isPresetMenuOpen, updatePresetMenuPosition]);
 
+  useEffect(() => {
+    const handlePresetOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string }>).detail;
+      if (!detail || detail.id === clipId) return;
+      setIsPresetMenuOpen(false);
+    };
+    window.addEventListener("autoClipPresetOpen", handlePresetOpen as EventListener);
+    return () => window.removeEventListener("autoClipPresetOpen", handlePresetOpen as EventListener);
+  }, [clipId]);
+
   useLayoutEffect(() => {
     if (!isPresetMenuOpen) return;
     let raf1 = 0;
@@ -375,7 +386,13 @@ function AutomatizationClips({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              setIsPresetMenuOpen((prev) => !prev);
+              setIsPresetMenuOpen((prev) => {
+                const next = !prev;
+                if (next) {
+                  window.dispatchEvent(new CustomEvent("autoClipPresetOpen", { detail: { id: clipId } }));
+                }
+                return next;
+              });
             }}
             className="bg-transparent border-0 rounded px-1 text-gray-500 hover:text-gray-400"
             title="Presets"
