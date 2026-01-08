@@ -1,41 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Workspace from './workspace/core';
-import DMXDevicesList from './components/DMXDevicesList';
-import DMXDeviceInspector from './components/DMXDeviceInspector';
 import { useI18n } from '../../i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
 import { useLightingContext } from './context/LightingContext';
 import { notifyError, notifySuccess } from '../../shared/utils/notifications';
-import DMXView from './components/DMXView';
-import DMXChannelsView from './components/DMXChannelsView';
-import PaletteBar from './workspace/PaletteBar';
-import { WorkspaceViewProvider } from './context/WorkspaceViewContext';
-import Truss from './workspace/devices/Truss';
 import ConfigDevicesWindow from './components/ConfigDevicesWindow';
-import Fader from '../../shared/components/Fader';
 import { getDmxValue } from './context/dmxStore';
-import Stage from './workspace/devices/Stage';
-import DMXTimeline, { type TimelineCueApi, type TimelineCueSnapshot } from './components/DMXTimeline';
-
-class SceneErrorBoundary extends React.Component<
-  { onError: (error: Error) => void; children: React.ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error: Error) {
-    this.props.onError(error);
-  }
-
-  render() {
-    if (this.state.hasError) return null;
-    return this.props.children;
-  }
-}
+import type { TimelineCueApi, TimelineCueSnapshot } from './components/DMXTimeline';
+import LightingSidebar from './components/LightingSidebar';
+import LightingWorkspacePanel from './components/LightingWorkspacePanel';
+import LightingInspectorPanel from './components/LightingInspectorPanel';
+import LightingCuesPanel from './components/LightingCuesPanel';
+import LightingDmxPanel from './components/LightingDmxPanel';
+import LightingTimelinePanel from './components/LightingTimelinePanel';
 
 function LightingMode() {
   const { t } = useI18n();
@@ -203,6 +179,119 @@ function LightingMode() {
     }
   }, [autoAssigning, configScenePath, deviceTypes, devices, getActiveScenePath, selectedScene, setDevices, t]);
 
+  const handleShowConfigDevices = useCallback(() => {
+    setShowConfigDevicesWindow(true);
+  }, []);
+
+  const handleShowAutoAssignModal = useCallback(() => {
+    setShowAutoAssignModal(true);
+  }, []);
+
+  const handleCreateFolder = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("lighting:create-folder"));
+  }, []);
+
+  const handleOpenScenesDir = useCallback(() => {
+    (window as any).nevealdj?.openLightingScenesDir?.();
+  }, []);
+
+  const handleSceneNameChange = useCallback(
+    (value: string) => {
+      setSceneName(value);
+    },
+    [setSceneName],
+  );
+
+  const handleSceneChange = useCallback(
+    (value: string) => {
+      if (value === "add") {
+        openCreator();
+        return;
+      }
+      setSelectedScene(value);
+      if (value === "none") {
+        setConfigScenePath(null);
+        setConfigError(false);
+        (window as any).nevealdj?.setConfig?.({ lighting: { path: null } }).catch?.((err: any) => {
+          console.warn("lighting config update failed", err);
+        });
+        return;
+      }
+      setConfigScenePath(value);
+      setConfigError(false);
+      (window as any).nevealdj?.setActiveLightingScene?.(value)?.catch?.((err: any) =>
+        console.warn("lighting set active failed", err),
+      );
+      (window as any).nevealdj?.setConfig?.({ lighting: { path: value } }).catch?.((err: any) => {
+        console.warn("lighting config update failed", err);
+      });
+    },
+    [openCreator, setConfigError, setConfigScenePath, setSelectedScene],
+  );
+
+  const handleWorkspaceCreateDevice = useCallback(
+    (node: any) => {
+      setDevicesRefresh((value) => value + 1);
+      if (node?.id) {
+        const id = String(node.id);
+        setSelectedDeviceIds([id]);
+        setActiveDeviceId(id);
+      }
+    },
+    [setActiveDeviceId, setSelectedDeviceIds],
+  );
+
+  const handleWorkspaceFocusDevice = useCallback(
+    (deviceId?: string) => {
+      if (deviceId) {
+        const id = String(deviceId);
+        setSelectedDeviceIds([id]);
+        setActiveDeviceId(id);
+      }
+    },
+    [setActiveDeviceId, setSelectedDeviceIds],
+  );
+
+  const handleProvideTimelineRecorder = useCallback(
+    (fn: ((channelId: string, raw: number, deviceId?: string) => void) | null) => {
+      timelineRecordChannelRef.current = fn;
+    },
+    [],
+  );
+
+  const handleProvideTimelineCueApi = useCallback((api: TimelineCueApi | null) => {
+    timelineCueApiRef.current = api;
+  }, []);
+
+  const handleBottomTabDmx = useCallback(() => {
+    setActiveBottomTab("dmx");
+  }, []);
+
+  const handleBottomTabChannels = useCallback(() => {
+    setActiveBottomTab("channels");
+  }, []);
+
+  const PAGE_SIZE = 8;
+  const dmxTotal = 512;
+  const dmxMaxPage = Math.max(0, Math.ceil(dmxTotal / PAGE_SIZE) - 1);
+  const channelsMaxPage = Math.max(0, Math.ceil(channelsTotal / PAGE_SIZE) - 1);
+
+  const handleBottomPrev = useCallback(() => {
+    if (activeBottomTab === "dmx") {
+      setDmxPage((prev) => Math.max(0, prev - 1));
+    } else {
+      setChannelsPage((prev) => Math.max(0, prev - 1));
+    }
+  }, [activeBottomTab]);
+
+  const handleBottomNext = useCallback(() => {
+    if (activeBottomTab === "dmx") {
+      setDmxPage((prev) => Math.min(dmxMaxPage, prev + 1));
+    } else {
+      setChannelsPage((prev) => Math.min(channelsMaxPage, prev + 1));
+    }
+  }, [activeBottomTab, dmxMaxPage, channelsMaxPage]);
+
   const loadScenes = useCallback(async () => {
     try {
       const [list, dir] = await Promise.all([
@@ -364,11 +453,6 @@ function LightingMode() {
     },
     [timelineCueSnapshots],
   );
-
-  const PAGE_SIZE = 8;
-  const dmxTotal = 512;
-  const dmxMaxPage = Math.max(0, Math.ceil(dmxTotal / PAGE_SIZE) - 1);
-  const channelsMaxPage = Math.max(0, Math.ceil(channelsTotal / PAGE_SIZE) - 1);
 
   useEffect(() => {
     setDmxPage((prev) => Math.max(0, Math.min(dmxMaxPage, prev)));
@@ -1246,200 +1330,36 @@ function LightingMode() {
   return (
     <main ref={layoutRef} className="grid grid-rows-[1fr_300px] h-full">
       <main className="grid grid-cols-[300px_1fr_300px] h-full relative">
-        <main className='grid grid-rows-[auto_1fr]'>
-          <main>
-            <div className="module flex justify-between items-center px-1 min-h-7">
-              <p className="text-sm text-gray-400 font-bold">{t("lighting.palette.addDevice")}</p>
-              {canConfigureDevices ? (
-                <button
-                  className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
-                  onClick={() => setShowConfigDevicesWindow(true)}
-                >
-                  <i className="pi pi-ellipsis-h text-gray-500 text-[.8em]"></i>
-                </button>
-              ) : null}
-            </div>
-            <div className="module p-1">
-              {deviceTypes ?
-                <>
-                  <b className="text-gray-500 text-sm">{t("lighting.palette.yours")}</b>
-                  <PaletteBar palette={deviceTypes} />
-                  <b className="text-gray-500 text-sm">{t("lighting.palette.others")}</b>
-                </>
-                : <></>
-              }
-
-              <PaletteBar palette={[Truss, Stage]} />
-            </div>
-          </main>
-          <main className='h-full'>
-            <main className="overflow-hidden flex flex-col h-full">
-              <div className="module flex justify-between items-center px-1 min-h-7">
-                <p className="text-sm text-gray-400 font-bold">{t('lighting.devices')}</p>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowAutoAssignModal(true)}
-                    className="px-2 h-5 flex items-center text-[.6em] font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors bg-gray-800 hover:bg-gray-700 text-gray-400"
-                  >
-                    <span className="flex items-center gap-1">Auto</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.dispatchEvent(new CustomEvent("lighting:create-folder"));
-                    }}
-                    className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer"
-                    title={t("lighting.folders.create", "Create folder")}
-                  >
-                    <i className="pi pi-folder-plus text-gray-500 text-[.8em]"></i>
-                  </button>
-                </div>
-              </div>
-              <div className="module-1 h-full">
-                <DMXDevicesList
-                  refreshToken={devicesRefresh}
-                  onSceneError={handleSceneError}
-                />
-              </div>
-            </main>
-          </main>
-        </main>
-        <main>
-          {showCreator && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-              <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
-                <h4 className="text-lg font-semibold mb-3">{t('lighting.newSceneTitle')}</h4>
-                <p className="text-sm text-neutral-300 mb-4">
-                  {t('lighting.sceneNameHint')}
-                </p>
-                <form
-                  className="flex flex-col gap-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleCreateScene();
-                  }}
-                >
-                  <label className="text-sm text-neutral-200">
-                    {t('lighting.sceneNameLabel')}
-                    <input
-                      className="mt-1 w-full px-3 py-2 rounded border border-neutral-600 bg-neutral-800 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                      value={sceneName}
-                      onChange={(e) => setSceneName(e.target.value)}
-                      placeholder={t('lighting.scenePlaceholder')}
-                      autoFocus
-                    />
-                  </label>
-                  <div className="flex justify-end gap-2 mt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeCreator();
-                      }}
-                      className="px-3 py-2 rounded border border-neutral-600 bg-neutral-800 hover:bg-neutral-700 cursor-pointer"
-                    >
-                      {t('common.cancel')}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={!sceneName.trim() || creating}
-                      className="px-3 py-2 rounded bg-emerald-500 text-black font-semibold hover:bg-emerald-400 disabled:opacity-50 cursor-pointer"
-                    >
-                      {creating ? t('common.saving') : t('common.save')}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          )}
-          <main className="overflow-hidden flex flex-col h-full">
-            <div className="module flex justify-between items-center px-1 min-h-7">
-              <label
-                htmlFor="stage"
-                className="text-sm text-gray-500 w-100px flex items-center justify-between gap-1 cursor-pointer"
-              >
-                <i className="pi pi-angle-left"></i>
-                <select
-                  id="stage"
-                  className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
-                  value={selectedScene}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (value === "add") {
-                      openCreator();
-                      return;
-                    }
-                    setSelectedScene(value);
-                    if (value === "none") {
-                      setConfigScenePath(null);
-                      setConfigError(false);
-                      (window as any).nevealdj?.setConfig?.({ lighting: { path: null } }).catch?.((err: any) => {
-                        console.warn("lighting config update failed", err);
-                      });
-                      return;
-                    }
-                    setConfigScenePath(value);
-                    setConfigError(false);
-                    (window as any).nevealdj?.setActiveLightingScene?.(value)?.catch?.((err: any) =>
-                      console.warn("lighting set active failed", err),
-                    );
-                    (window as any).nevealdj?.setConfig?.({ lighting: { path: value } }).catch?.((err: any) => {
-                      console.warn("lighting config update failed", err);
-                    });
-                  }}
-                >
-                  <option value="none">{t('lighting.none')}</option>
-                  {scenes.map((scene) => (
-                    <option key={scene.path} value={scene.path}>{scene.name}</option>
-                  ))}
-                  <option value="add">{t('lighting.addScene')}</option>
-                </select>
-                <i className="pi pi-angle-right"></i>
-              </label>
-              <div className="flex gap-1">
-                <button
-                  onClick={() => (window as any).nevealdj?.openLightingScenesDir?.()}
-                  className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'
-                  title={scenesDir ? `${t('lighting.openDir')} (${scenesDir})` : t('lighting.openDir')}
-                >
-                  <i className="pi pi-folder-open text-gray-500 text-[.8em]"></i>
-                </button>
-                <button className='border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer'><i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i></button>
-              </div>
-            </div>
-            <div className="h-full min-w-0 overflow-y-auto">
-              {configScenePath && !configError ? (
-                <WorkspaceViewProvider>
-                  <SceneErrorBoundary key={configScenePath} onError={handleSceneError}>
-                    <Workspace
-                      onCreateDevice={(node: any) => {
-                        setDevicesRefresh((n) => n + 1);
-                        if (node?.id) {
-                          const id = String(node.id);
-                          setSelectedDeviceIds([id]);
-                          setActiveDeviceId(id);
-                        }
-                      }}
-                      onFocusDevice={(deviceId) => {
-                        if (deviceId) {
-                          const id = String(deviceId);
-                          setSelectedDeviceIds([id]);
-                          setActiveDeviceId(id);
-                        }
-                      }}
-                    />
-                  </SceneErrorBoundary>
-                </WorkspaceViewProvider>
-              ) : (
-                <div className="flex h-full justify-center items-center">
-                  <p className="text-center text-gray-500">
-                    {t('lighting.noSceneLoaded')}
-                  </p>
-                </div>
-              )}
-            </div>
-          </main>
-        </main>
+        <LightingSidebar
+          t={t}
+          deviceTypes={deviceTypes}
+          canConfigureDevices={canConfigureDevices}
+          devicesRefresh={devicesRefresh}
+          onSceneError={handleSceneError}
+          onShowConfig={handleShowConfigDevices}
+          onShowAutoAssign={handleShowAutoAssignModal}
+          onCreateFolder={handleCreateFolder}
+        />
+        <LightingWorkspacePanel
+          t={t}
+          scenes={scenes}
+          selectedScene={selectedScene}
+          scenesDir={scenesDir}
+          configScenePath={configScenePath}
+          configError={configError}
+          showCreator={showCreator}
+          sceneName={sceneName}
+          creating={creating}
+          onSceneNameChange={handleSceneNameChange}
+          onSceneChange={handleSceneChange}
+          onOpenCreator={openCreator}
+          onCloseCreator={closeCreator}
+          onCreateScene={handleCreateScene}
+          onOpenScenesDir={handleOpenScenesDir}
+          onSceneError={handleSceneError}
+          onCreateDevice={handleWorkspaceCreateDevice}
+          onFocusDevice={handleWorkspaceFocusDevice}
+        />
         {showConfigDevicesWindow && (
           <ConfigDevicesWindow
             containerRef={layoutRef}
@@ -1477,300 +1397,77 @@ function LightingMode() {
             </div>
           </div>
         )}
-        {/* RIGHT BAR */}
-        <main className='h-full'>
-          {/* INSPECTOR */}
-          <main className="overflow-scroll grid h-full module-1">
-            {Boolean(configScenePath) && !configError && activeDevice ? (
-              <div className="h-full overflow-hidden space-y-2">
-                <DMXDeviceInspector device={activeDevice} onChannelChange={recordChannelForDevice} />
-              </div>
-            ) : (
-              <main className="grid grid-rows-[28px_1fr] h-full overflow-hidden">
-                <div className="module flex justify-between items-center px-1 min-h-7">
-                  <p className="text-sm text-gray-400 font-bold">{t("lighting.inspectorTitle")}</p>
-                </div>
-                <div className="module-1 h-full"></div>
-              </main>
-            )}
-          </main>
-        </main>
+        <LightingInspectorPanel
+          t={t}
+          configScenePath={configScenePath}
+          configError={configError}
+          activeDevice={activeDevice}
+          onChannelChange={recordChannelForDevice}
+        />
       </main>
-      {/* BOTTOM */}
       <main className="grid grid-cols-2">
-        <main className='grid grid-cols-[300px_auto]'>
-          {/* CUES */}
-          <main className="flex-row w-full">
-            <main className='w-full'>
-              <div className="module flex justify-between items-center px-1 min-h-7">
-                <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
-                <div className="flex gap-1 items-center">
-                  <div className='border-gray-700 border-solid border rounded flex bg-gray-800 h-5'>
-                    <button
-                      className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage === 0 ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
-                      onClick={handleCuePagePrev}
-                      disabled={cuePage === 0}
-                    >
-                      <i className="pi pi-angle-left text-gray-500 text-[.8em]"></i>
-                    </button>
-                    <button
-                      className={`border-0 rounded h-full w-4 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer ${cuePage >= cueMaxPage ? "opacity-40 cursor-not-allowed hover:bg-gray-800" : ""}`}
-                      onClick={handleCuePageNext}
-                      disabled={cuePage >= cueMaxPage}
-                    >
-                      <i className="pi pi-angle-right text-gray-500 text-[.8em]"></i>
-                    </button>
-                  </div>
-                  <button className="border-gray-700 border-solid border rounded size-5 flex items-center justify-center bg-gray-800 hover:bg-gray-700 cursor-pointer">
-                    <i className="pi pi-window-maximize text-gray-500 text-[.8em]"></i>
-                  </button>
-                </div>
-              </div>
-              <div className="module-1 h-full">
-                <main className="grid grid-cols-3 h-full">
-                  <div
-                    className="module-1 flex-1 cursor-pointer px-2 pt-2 bg-red-500/10"
-                    onClick={handleResetCue}
-                    title="RESET"
-                  >
-                    <div className="h-px w-full bg-red-300/80"></div>
-                    <div className="flex justify-between py-1 text-[.8em] items-center">
-                      <i className="pi pi-refresh text-[.8em] text-red-300"></i>
-                      <div>RESET</div>
-                    </div>
-                  </div>
-                  {cueSlots.map((slot) => {
-                    const cue = cueById.get(slot.id) ?? null;
-                    const isSet = cueIsSet(cue, slot.id);
-                    const cueId = String(slot.id);
-                    const timelineSnapshot = timelineCueSnapshots[cueId]
-                      ?? timelineCueSnapshotsRef.current[cueId]
-                      ?? cue?.timeline;
-                    const hasTimelineCue = Boolean(timelineSnapshot);
-                    const isLoopEnabled = Boolean(timelineSnapshot?.loop);
-                    const progressEntry = timelineCueProgress[slot.id];
-                    const isTimelineCuePlaying = Boolean(progressEntry?.playing);
-                    const progressValue = Math.max(0, Math.min(1, progressEntry?.progress ?? 0));
-                    const highlight = (isCueRecording || isTimelineCueRecording) && !isSet;
-                    const canDelete = shiftHeld && isSet;
-                    const label = cue?.name ?? slot.name;
-                    const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${isTimelineCuePlaying
-                      ? "bg-gray-500/20"
-                      : isSet
-                      ? canDelete
-                        ? "bg-red-500/15"
-                        : "bg-emerald-500/10"
-                      : highlight
-                        ? "bg-emerald-500/10"
-                        : ""}`;
-                    const lineClass = isSet
-                      ? canDelete
-                        ? "bg-red-300/80"
-                        : "bg-emerald-300/80"
-                      : highlight
-                        ? "bg-amber-300/80 cue-blink-bg"
-                        : "bg-white/40";
-                    const iconClass = isSet
-                      ? canDelete
-                        ? "text-red-300"
-                        : "text-emerald-300"
-                      : highlight
-                        ? "text-amber-300 cue-blink-text"
-                        : "text-gray-400";
-                    const loopIconClass = isLoopEnabled ? iconClass : "text-gray-500";
-                    return (
-                      <div
-                        className={cellClass}
-                        key={slot.id}
-                        onClick={(event) => handleCueClick(slot.id, event)}
-                        onPointerDown={(event) => handleTimelineCuePointerDown(slot.id, event)}
-                        onPointerUp={(event) => handleTimelineCuePointerUp(slot.id, event)}
-                        onPointerCancel={(event) => handleTimelineCuePointerUp(slot.id, event)}
-                        title="Shift + Click para borrar."
-                      >
-                        {hasTimelineCue && isTimelineCuePlaying ? (
-                          <div className="h-px w-full bg-white/30 relative overflow-hidden">
-                            <div
-                              className={`h-full ${lineClass}`}
-                              style={{ width: `${progressValue * 100}%` }}
-                            ></div>
-                          </div>
-                        ) : (
-                          <div className={`h-px w-full ${lineClass}`}></div>
-                        )}
-                        <div className="flex justify-between py-1 text-[.8em] items-center">
-                          <div className="flex items-center gap-1">
-                            <i className={`pi ${hasTimelineCue ? "pi-wave-pulse" : "pi-play"} text-[.8em] ${iconClass}`}></i>
-                            {hasTimelineCue ? (
-                              <button
-                                type="button"
-                                onClick={(event) => handleTimelineCueLoopClick(event, slot.id)}
-                                onPointerDown={(event) => {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                }}
-                                onPointerUp={(event) => {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                }}
-                                className="border-0 bg-transparent p-0 m-0 cursor-pointer"
-                                title={isLoopEnabled ? "Loop on" : "Loop off"}
-                              >
-                                <i className={`pi pi-replay text-[.7em] ${loopIconClass}`}></i>
-                              </button>
-                            ) : null}
-                          </div>
-                          <div>{label}</div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </main>
-              </div>
-            </main>
-            <main>
-              <div className="module flex items-center justify-center min-h-7">
-                <p className="text-sm text-gray-400 font-bold">Smooth</p>
-              </div>
-              <div className="module-1 h-full py-2 flex flex-col">
-                <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 m-2 mt-0">
-                  <input
-                    type="text"
-                    value={smoothDisplay}
-                    readOnly
-                    tabIndex={-1}
-                    className="border-0 bg-transparent w-[5.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
-                  />
-                </span>
-                <Fader
-                  value={cueSmoothMs}
-                  min={0}
-                  max={1000}
-                  style={{ height: "100%", maxHeight: "100%", margin: "0" }}
-                  ticks={10}
-                  onChange={handleSmoothChange}
-                  progressive={true}
-                  className='m-auto flex w-full'
-                />
-              </div>
-            </main>
-          </main>
-          {/* DMX */}
-          <main className='overflow-hidden'>
-            <main className="flex flex-row module-1 justify-between min-h-[30px]">
-              <main className="flex flex-row module-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveBottomTab("dmx")}
-                  className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "dmx"
-                    ? "border-emerald-400 text-emerald-200"
-                    : "border-transparent text-gray-500 hover:text-gray-300"}`}
-                >
-                  {t("lighting.tab.dmx")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveBottomTab("channels")}
-                  className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${activeBottomTab === "channels"
-                    ? "border-emerald-400 text-emerald-200"
-                    : "border-transparent text-gray-500 hover:text-gray-300"}`}
-                >
-                  {windowWidth >= 1200 ? (
-                    <span>{t("lighting.tab.channels")}
-                    </span>
-                  ) : <i className='pi pi-sliders-v' />}
-                </button>
-              </main>
-              <main className="flex flex-row module-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeBottomTab === "dmx") {
-                      setDmxPage((prev) => Math.max(0, prev - 1));
-                    } else {
-                      setChannelsPage((prev) => Math.max(0, prev - 1));
-                    }
-                  }}
-                  disabled={activeBottomTab === "dmx" ? dmxPage === 0 : channelsPage === 0}
-                  className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
-                  title={t("common.prev", "Prev")}
-                >
-                  <i className="pi pi-angle-left"></i>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeBottomTab === "dmx") {
-                      setDmxPage((prev) => Math.min(dmxMaxPage, prev + 1));
-                    } else {
-                      setChannelsPage((prev) => Math.min(channelsMaxPage, prev + 1));
-                    }
-                  }}
-                  disabled={activeBottomTab === "dmx" ? dmxPage >= dmxMaxPage : channelsPage >= channelsMaxPage}
-                  className='module cursor-pointer border-transparent text-gray-500 hover:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed'
-                  title={t("common.next", "Next")}
-                >
-                  <i className="pi pi-angle-right"></i>
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleCueRecording}
-                  className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${isCueRecording
-                    ? "border-red-400 text-red-200"
-                    : "border-transparent text-gray-500 hover:text-gray-300"}`}
-                  title={isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
-                >
-                  <i className={`pi ${isCueRecording ? "pi-stop" : "pi-circle-fill"} text-red-400`}></i>
-                  {windowWidth >= 1150 ? (
-                    <span className="ml-2">
-                      {isCueRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
-                    </span>
-                  ) : null}
-                </button>
-              </main>
-            </main>
-            {activeBottomTab === "dmx" ? (
-              <DMXView
-                range={Array.from({ length: PAGE_SIZE }, (_, idx) => dmxPage * PAGE_SIZE + idx)}
-                recording={isCueRecording}
-                highlightedChannels={changedDmxChannels}
-                onChannelChange={recordDmxChange}
-                onChannelToggle={toggleDmxRecord}
-              />
-            ) : (
-              <DMXChannelsView
-                recording={isCueRecording}
-                highlightedChannelIds={highlightedChannelIds}
-                onChannelChange={recordChannelIdChange}
-                onChannelToggle={toggleChannelIdRecord}
-                page={channelsPage}
-                pageSize={PAGE_SIZE}
-                onTotalChange={setChannelsTotal}
-              />
-            )}
-          </main>
+        <main className="grid grid-cols-[300px_auto]">
+          <LightingCuesPanel
+            t={t}
+            cueSlots={cueSlots}
+            cueById={cueById}
+            cueIsSet={cueIsSet}
+            cuePage={cuePage}
+            cueMaxPage={cueMaxPage}
+            onCuePagePrev={handleCuePagePrev}
+            onCuePageNext={handleCuePageNext}
+            onResetCue={handleResetCue}
+            onCueClick={handleCueClick}
+            onCuePointerDown={handleTimelineCuePointerDown}
+            onCuePointerUp={handleTimelineCuePointerUp}
+            onCueLoopClick={handleTimelineCueLoopClick}
+            isCueRecording={isCueRecording}
+            isTimelineCueRecording={isTimelineCueRecording}
+            shiftHeld={shiftHeld}
+            timelineCueSnapshots={timelineCueSnapshots}
+            timelineCueSnapshotsRef={timelineCueSnapshotsRef}
+            timelineCueProgress={timelineCueProgress}
+            smoothDisplay={smoothDisplay}
+            cueSmoothMs={cueSmoothMs}
+            onSmoothChange={handleSmoothChange}
+          />
+          <LightingDmxPanel
+            t={t}
+            activeBottomTab={activeBottomTab}
+            windowWidth={windowWidth}
+            dmxPage={dmxPage}
+            dmxMaxPage={dmxMaxPage}
+            channelsPage={channelsPage}
+            channelsMaxPage={channelsMaxPage}
+            onTabDmx={handleBottomTabDmx}
+            onTabChannels={handleBottomTabChannels}
+            onPrevPage={handleBottomPrev}
+            onNextPage={handleBottomNext}
+            isCueRecording={isCueRecording}
+            onToggleCueRecording={toggleCueRecording}
+            changedDmxChannels={changedDmxChannels}
+            highlightedChannelIds={highlightedChannelIds}
+            onDmxChannelChange={recordDmxChange}
+            onDmxChannelToggle={toggleDmxRecord}
+            onChannelIdChange={recordChannelIdChange}
+            onChannelIdToggle={toggleChannelIdRecord}
+            pageSize={PAGE_SIZE}
+            onChannelsTotalChange={setChannelsTotal}
+          />
         </main>
-        <main className="h-full">
-          <div className="h-full module-1">
-            <DMXTimeline
-              recordingDeviceIds={recordingDeviceIdSet}
-              selectedChannelIds={selectedChannelSets.channelIds}
-              resolveChannelTargets={resolveChannelTargets}
-              setDmxValue={setDmxValue}
-              isCueRecording={isCueRecording}
-              stopCueRecording={stopCueRecording}
-              isTimelineCueRecording={isTimelineCueRecording}
-              onToggleTimelineCueRecording={toggleTimelineCueRecording}
-              onProvideRecorder={(fn) => {
-                timelineRecordChannelRef.current = fn;
-              }}
-              onProvideCueApi={(api) => {
-                timelineCueApiRef.current = api;
-              }}
-              onCueProgress={handleTimelineCueProgress}
-            />
-          </div>
-        </main>
+        <LightingTimelinePanel
+          recordingDeviceIds={recordingDeviceIdSet}
+          selectedChannelIds={selectedChannelSets.channelIds}
+          resolveChannelTargets={resolveChannelTargets}
+          setDmxValue={setDmxValue}
+          isCueRecording={isCueRecording}
+          stopCueRecording={stopCueRecording}
+          isTimelineCueRecording={isTimelineCueRecording}
+          onToggleTimelineCueRecording={toggleTimelineCueRecording}
+          onProvideRecorder={handleProvideTimelineRecorder}
+          onProvideCueApi={handleProvideTimelineCueApi}
+          onCueProgress={handleTimelineCueProgress}
+        />
       </main>
     </main>
   );
