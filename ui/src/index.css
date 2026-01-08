@@ -181,6 +181,11 @@ main {
 
 .timeline-editor {
   background-color: transparent !important;
+  overflow: visible !important;
+}
+
+.timeline-editor-edit-area {
+  overflow: visible !important;
 }
 
 .timeline-editor-cursor {

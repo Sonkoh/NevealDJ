@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export type AutomationPoint = {
   id: string;
@@ -96,8 +97,69 @@ function AutomatizationClips({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [viewScale, setViewScale] = useState({ x: 1, y: 1 });
-  const [isPresetMenuHover, setIsPresetMenuHover] = useState(false);
-  const presetMenuVisible = isPresetMenuHover;
+  const [isPresetMenuOpen, setIsPresetMenuOpen] = useState(false);
+  const presetMenuRef = useRef<HTMLDivElement | null>(null);
+  const presetAnchorRef = useRef<HTMLDivElement | null>(null);
+  const [presetMenuPosition, setPresetMenuPosition] = useState<{ top: number; left: number } | null>(null);
+  const presetItems = useMemo(
+    () => ([
+      {
+        id: "ease-in-out-in",
+        title: "Ease in-out (entrada)",
+        points: [
+          { x: 0, y: 0 },
+          { x: 0.25, y: 0.08 },
+          { x: 0.75, y: 0.92 },
+          { x: 1, y: 1 },
+        ],
+      },
+      {
+        id: "ease-in-out-out",
+        title: "Ease in-out (salida)",
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.25, y: 0.92 },
+          { x: 0.75, y: 0.08 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "linear-in",
+        title: "Linear (entrada)",
+        points: [
+          { x: 0, y: 0 },
+          { x: 1, y: 1 },
+        ],
+      },
+      {
+        id: "linear-out",
+        title: "Linear (salida)",
+        points: [
+          { x: 0, y: 1 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "peak",
+        title: "0-100-0",
+        points: [
+          { x: 0, y: 0 },
+          { x: 0.5, y: 1 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "valley",
+        title: "100-0-100",
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.5, y: 0 },
+          { x: 1, y: 1 },
+        ],
+      },
+    ]),
+    [],
+  );
 
   const updatePoints = useCallback(
     (next: AutomationPoint[]) => {
@@ -201,71 +263,69 @@ function AutomatizationClips({
     onBodyPointerDown?.(event);
   }, [onBodyPointerDown]);
 
+  const updatePresetMenuPosition = useCallback(() => {
+    const anchor = containerRef.current;
+    if (!anchor) return;
+    const anchorRect = anchor.getBoundingClientRect();
+    const menu = presetMenuRef.current;
+    const columns = 3;
+    const rows = Math.ceil(presetItems.length / columns);
+    const estimatedWidth = columns * 40 + (columns - 1) * 4 + 8 + 2;
+    const estimatedHeight = rows * 40 + (rows - 1) * 4 + 8 + 2;
+    const menuRect = menu?.getBoundingClientRect();
+    const menuWidth = menuRect?.width ?? estimatedWidth;
+    const menuHeight = menuRect?.height ?? estimatedHeight;
+    const nextTop = anchorRect.top - menuHeight - 6;
+    const nextLeft = anchorRect.right - menuWidth - 2;
+    setPresetMenuPosition({
+      top: Math.max(4, nextTop),
+      left: Math.max(4, nextLeft),
+    });
+  }, [presetItems.length]);
+
+  useEffect(() => {
+    if (!isPresetMenuOpen) return;
+    updatePresetMenuPosition();
+    const handleScroll = () => updatePresetMenuPosition();
+    window.addEventListener("resize", handleScroll);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      window.removeEventListener("resize", handleScroll);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [isPresetMenuOpen, updatePresetMenuPosition]);
+
+  useLayoutEffect(() => {
+    if (!isPresetMenuOpen) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      updatePresetMenuPosition();
+      raf2 = requestAnimationFrame(updatePresetMenuPosition);
+    });
+    return () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [isPresetMenuOpen, updatePresetMenuPosition]);
+
+  useEffect(() => {
+    if (!isPresetMenuOpen) return;
+    const handleOutsideClick = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (presetAnchorRef.current?.contains(target)) return;
+      if (presetMenuRef.current?.contains(target)) return;
+      setIsPresetMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", handleOutsideClick);
+    return () => window.removeEventListener("pointerdown", handleOutsideClick);
+  }, [isPresetMenuOpen]);
   const gridLines = useMemo(() => Array.from({ length: 11 }, (_, idx) => idx / 10), []);
   const path = useMemo(() => toPath(points, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, 12, curve), [curve, points]);
   const scaleX = viewScale.x || 1;
   const scaleY = viewScale.y || 1;
   const hitRadius = 14;
   const pointRadius = 2.52;
-  const presetItems = useMemo(
-    () => ([
-      {
-        id: "ease-in-out-in",
-        title: "Ease in-out (entrada)",
-        points: [
-          { x: 0, y: 0 },
-          { x: 0.25, y: 0.08 },
-          { x: 0.75, y: 0.92 },
-          { x: 1, y: 1 },
-        ],
-      },
-      {
-        id: "ease-in-out-out",
-        title: "Ease in-out (salida)",
-        points: [
-          { x: 0, y: 1 },
-          { x: 0.25, y: 0.92 },
-          { x: 0.75, y: 0.08 },
-          { x: 1, y: 0 },
-        ],
-      },
-      {
-        id: "linear-in",
-        title: "Linear (entrada)",
-        points: [
-          { x: 0, y: 0 },
-          { x: 1, y: 1 },
-        ],
-      },
-      {
-        id: "linear-out",
-        title: "Linear (salida)",
-        points: [
-          { x: 0, y: 1 },
-          { x: 1, y: 0 },
-        ],
-      },
-      {
-        id: "peak",
-        title: "0-100-0",
-        points: [
-          { x: 0, y: 0 },
-          { x: 0.5, y: 1 },
-          { x: 1, y: 0 },
-        ],
-      },
-      {
-        id: "valley",
-        title: "100-0-100",
-        points: [
-          { x: 0, y: 1 },
-          { x: 0.5, y: 0 },
-          { x: 1, y: 1 },
-        ],
-      },
-    ]),
-    [],
-  );
   const applyPreset = useCallback(
     (presetId: string) => {
       const preset = presetItems.find((item) => item.id === presetId);
@@ -303,22 +363,37 @@ function AutomatizationClips({
         onPointerDown={handleBodyPointerDown}
       >
         <div
-          className="absolute top-[2px] right-[2px] z-10 flex flex-col items-end"
-          onMouseEnter={() => setIsPresetMenuHover(true)}
-          onMouseLeave={() => setIsPresetMenuHover(false)}
+          ref={presetAnchorRef}
+          className="absolute top-[2px] right-[2px] z-10"
           onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
         >
-        <button
-          type="button"
-          onPointerDown={(event) => event.stopPropagation()}
-          className="bg-transparent border-0 rounded px-1 text-gray-500 hover:text-gray-400"
-          title="Presets"
-        >
-          <i className="pi pi-wrench text-[.8em]"></i>
-        </button>
-          {presetMenuVisible ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setIsPresetMenuOpen((prev) => !prev);
+            }}
+            className="bg-transparent border-0 rounded px-1 text-gray-500 hover:text-gray-400"
+            title="Presets"
+          >
+            <i className="pi pi-wrench text-[.8em]"></i>
+          </button>
+        </div>
+        {isPresetMenuOpen
+          ? createPortal(
             <div
-              className="relative z-50 mt-1 grid grid-cols-3 gap-1 rounded border border-gray-700 bg-gray-900/95 p-1"
+              ref={presetMenuRef}
+              className="grid grid-cols-3 gap-1 rounded border border-gray-700 bg-gray-900/95 p-1"
+              style={{
+                position: "fixed",
+                top: presetMenuPosition?.top ?? -9999,
+                left: presetMenuPosition?.left ?? -9999,
+                zIndex: 9999,
+              }}
               onMouseDown={(event) => event.stopPropagation()}
               onPointerDown={(event) => event.stopPropagation()}
             >
@@ -361,9 +436,10 @@ function AutomatizationClips({
                   </button>
                 );
               })}
-            </div>
-          ) : null}
-        </div>
+            </div>,
+            document.body,
+          )
+          : null}
         <svg viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`} preserveAspectRatio="none" className="w-full h-full">
           <defs>
             <linearGradient id="automation-fill" x1="0" x2="0" y1="0" y2="1">

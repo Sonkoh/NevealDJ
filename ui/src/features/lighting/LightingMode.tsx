@@ -1716,7 +1716,7 @@ function LightingMode() {
             )}
           </main>
         </main>
-        <main className="h-full grid grid-cols-[auto_300px]">
+        <main className="h-full">
           <div className="h-full module-1">
             <DMXTimeline
               recordingDeviceIds={recordingDeviceIdSet}
@@ -1736,7 +1736,6 @@ function LightingMode() {
               onCueProgress={handleTimelineCueProgress}
             />
           </div>
-          <div className="module-1">...</div>
         </main>
       </main>
     </main>
