@@ -103,6 +103,9 @@ function DMXTimeline({
     const timelineScrollLeftRef = useRef(0);
     const timelineScrollTopRef = useRef(0);
     const pauseCenterTimeRef = useRef<number | null>(null);
+    const timelineMoveStep = 1 / 12;
+    const timelineMovePrecision = 1_000_000;
+    const shiftHeldRef = useRef(false);
     const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
     const [selectedActionIds, setSelectedActionIds] = useState<string[]>([]);
     const selectedActionIdsRef = useRef<string[]>([]);
@@ -186,6 +189,14 @@ function DMXTimeline({
         return Math.min(255, Math.max(0, n));
     }, []);
 
+    const snapTimelineTime = useCallback((time: number, free: boolean) => {
+        const clamped = Math.max(0, Number(time) || 0);
+        const normalized = Math.round(clamped * timelineMovePrecision) / timelineMovePrecision;
+        if (free) return normalized;
+        const snapped = Math.round(normalized / timelineMoveStep) * timelineMoveStep;
+        return Math.round(snapped * timelineMovePrecision) / timelineMovePrecision;
+    }, [timelineMovePrecision, timelineMoveStep]);
+
     const isTimelineRecording = useCallback(() => timelineRecordingRef.current, []);
 
     const getTimelineTime = useCallback(() => {
@@ -240,6 +251,30 @@ function DMXTimeline({
     useEffect(() => {
         selectedActionIdsRef.current = selectedActionIds;
     }, [selectedActionIds]);
+
+    useEffect(() => {
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Shift") {
+                shiftHeldRef.current = true;
+            }
+        };
+        const handleKeyUp = (event: KeyboardEvent) => {
+            if (event.key === "Shift") {
+                shiftHeldRef.current = false;
+            }
+        };
+        const handleBlur = () => {
+            shiftHeldRef.current = false;
+        };
+        window.addEventListener("keydown", handleKeyDown);
+        window.addEventListener("keyup", handleKeyUp);
+        window.addEventListener("blur", handleBlur);
+        return () => {
+            window.removeEventListener("keydown", handleKeyDown);
+            window.removeEventListener("keyup", handleKeyUp);
+            window.removeEventListener("blur", handleBlur);
+        };
+    }, []);
 
 
     useEffect(() => {
@@ -601,7 +636,7 @@ function DMXTimeline({
             { id: `${action.id}-end`, x: 1, y: 1 },
         ];
         return (
-            <div className="timeline-record-envelope h-full">
+            <div className="timeline-record-envelope h-full relative">
                 <div className="timeline-record-graph h-full">
                     <AutomatizationClips
                         value={points}
@@ -936,7 +971,28 @@ function DMXTimeline({
             if (action.effectId !== "record_point") return;
             const prevTime = timelineMarkerTimeByIdRef.current.get(action.id);
             if (prevTime === undefined) return;
-            const nextTime = Math.round(start * 1000) / 1000;
+            const free = shiftHeldRef.current;
+            const nextTime = snapTimelineTime(start, free);
+            const duration = Math.max(0, action.end - action.start);
+            const nextEnd = nextTime + duration;
+            setTimelineEditorData((prev) => {
+                let changed = false;
+                const next = prev.map((row) => {
+                    let rowChanged = false;
+                    const actions = row.actions.map((item) => {
+                        if (item.id !== action.id) return item;
+                        if (item.start === nextTime && item.end === nextEnd) return item;
+                        rowChanged = true;
+                        changed = true;
+                        return { ...item, start: nextTime, end: nextEnd };
+                    });
+                    if (!rowChanged) return row;
+                    return { ...row, actions: actions.sort((a, b) => a.start - b.start) };
+                });
+                if (!changed) return prev;
+                const normalized = ensureTrailingEmptyRow(next);
+                return applyActionSelection(normalized, new Set(selectedActionIdsRef.current));
+            });
             timelineMarkerTimeByIdRef.current.set(action.id, nextTime);
             if (timelineLastActionIdRef.current === action.id) {
                 timelineLastMarkerTimeRef.current = nextTime;
@@ -945,7 +1001,7 @@ function DMXTimeline({
                 .map((record) => (record.actionId === action.id ? { ...record, time: nextTime } : record))
                 .sort((a, b) => a.time - b.time);
         },
-        [],
+        [applyActionSelection, ensureTrailingEmptyRow, snapTimelineTime],
     );
 
     const handleTimelineActionResizeStart = useCallback(
@@ -961,7 +1017,27 @@ function DMXTimeline({
             if (action.effectId !== "record_point") return;
             const prevTime = timelineMarkerTimeByIdRef.current.get(action.id);
             if (prevTime === undefined) return;
-            const nextTime = Math.round(start * 1000) / 1000;
+            const free = shiftHeldRef.current;
+            const nextTime = snapTimelineTime(start, free);
+            const nextEnd = action.end <= nextTime ? nextTime + 0.001 : action.end;
+            setTimelineEditorData((prev) => {
+                let changed = false;
+                const next = prev.map((row) => {
+                    let rowChanged = false;
+                    const actions = row.actions.map((item) => {
+                        if (item.id !== action.id) return item;
+                        if (item.start === nextTime && item.end === nextEnd) return item;
+                        rowChanged = true;
+                        changed = true;
+                        return { ...item, start: nextTime, end: nextEnd };
+                    });
+                    if (!rowChanged) return row;
+                    return { ...row, actions: actions.sort((a, b) => a.start - b.start) };
+                });
+                if (!changed) return prev;
+                const normalized = ensureTrailingEmptyRow(next);
+                return applyActionSelection(normalized, new Set(selectedActionIdsRef.current));
+            });
             if (nextTime === prevTime) return;
             timelineMarkerTimeByIdRef.current.set(action.id, nextTime);
             if (timelineLastActionIdRef.current === action.id) {
@@ -971,7 +1047,7 @@ function DMXTimeline({
                 .map((record) => (record.actionId === action.id ? { ...record, time: nextTime } : record))
                 .sort((a, b) => a.time - b.time);
         },
-        [],
+        [applyActionSelection, ensureTrailingEmptyRow, snapTimelineTime],
     );
 
     const handleTimelineDataChange = useCallback((nextData: TimelineRow[]) => {

@@ -96,6 +96,8 @@ function AutomatizationClips({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [viewScale, setViewScale] = useState({ x: 1, y: 1 });
+  const [isPresetMenuHover, setIsPresetMenuHover] = useState(false);
+  const presetMenuVisible = isPresetMenuHover;
 
   const updatePoints = useCallback(
     (next: AutomationPoint[]) => {
@@ -205,6 +207,79 @@ function AutomatizationClips({
   const scaleY = viewScale.y || 1;
   const hitRadius = 14;
   const pointRadius = 2.52;
+  const presetItems = useMemo(
+    () => ([
+      {
+        id: "ease-in-out-in",
+        title: "Ease in-out (entrada)",
+        points: [
+          { x: 0, y: 0 },
+          { x: 0.25, y: 0.08 },
+          { x: 0.75, y: 0.92 },
+          { x: 1, y: 1 },
+        ],
+      },
+      {
+        id: "ease-in-out-out",
+        title: "Ease in-out (salida)",
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.25, y: 0.92 },
+          { x: 0.75, y: 0.08 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "linear-in",
+        title: "Linear (entrada)",
+        points: [
+          { x: 0, y: 0 },
+          { x: 1, y: 1 },
+        ],
+      },
+      {
+        id: "linear-out",
+        title: "Linear (salida)",
+        points: [
+          { x: 0, y: 1 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "peak",
+        title: "0-100-0",
+        points: [
+          { x: 0, y: 0 },
+          { x: 0.5, y: 1 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "valley",
+        title: "100-0-100",
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.5, y: 0 },
+          { x: 1, y: 1 },
+        ],
+      },
+    ]),
+    [],
+  );
+  const applyPreset = useCallback(
+    (presetId: string) => {
+      const preset = presetItems.find((item) => item.id === presetId);
+      if (!preset) return;
+      const baseId = `${preset.id}-${Date.now()}`;
+      const next = preset.points.map((pt, idx) => ({
+        id: `${baseId}-${idx}`,
+        x: pt.x,
+        y: pt.y,
+      }));
+      updatePoints(next);
+    },
+    [presetItems, updatePoints],
+  );
 
   return (
     <main
@@ -223,77 +298,139 @@ function AutomatizationClips({
         <i className="pi pi-ellipsis-h text-gray-500"></i>
       </div>
       <div
-        className="w-full h-full"
+        className="w-full h-full relative"
         onMouseDown={(event) => event.stopPropagation()}
         onPointerDown={handleBodyPointerDown}
       >
+        <div
+          className="absolute top-[2px] right-[2px] z-10 flex flex-col items-end"
+          onMouseEnter={() => setIsPresetMenuHover(true)}
+          onMouseLeave={() => setIsPresetMenuHover(false)}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+        <button
+          type="button"
+          onPointerDown={(event) => event.stopPropagation()}
+          className="bg-transparent border-0 rounded px-1 text-gray-500 hover:text-gray-400"
+          title="Presets"
+        >
+          <i className="pi pi-wrench text-[.8em]"></i>
+        </button>
+          {presetMenuVisible ? (
+            <div
+              className="relative z-50 mt-1 grid grid-cols-3 gap-1 rounded border border-gray-700 bg-gray-900/95 p-1"
+              onMouseDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              {presetItems.map((item) => {
+                const previewPath = toPath(
+                  item.points.map((pt, idx) => ({ id: `${item.id}-${idx}`, x: pt.x, y: pt.y })),
+                  100,
+                  100,
+                  8,
+                  true,
+                );
+                const previewFillId = `preset-fill-${item.id}`;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="flex h-10 w-10 items-center justify-center rounded border border-gray-700 bg-gray-800 hover:bg-gray-700"
+                    title={item.title}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      applyPreset(item.id);
+                    }}
+                  >
+                    <svg viewBox="0 0 100 100" className="h-8 w-8">
+                      <defs>
+                        <linearGradient id={previewFillId} x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
+                          <stop offset="100%" stopColor="rgba(255,255,255,0.06)" />
+                        </linearGradient>
+                      </defs>
+                      <rect x="0" y="0" width="100" height="100" fill="transparent" />
+                      {previewPath ? (
+                        <>
+                          <path d={`${previewPath} L 92 92 L 8 92 Z`} fill={`url(#${previewFillId})`} stroke="none" />
+                          <path d={previewPath} fill="none" stroke="#f4fff7" strokeWidth="2" />
+                        </>
+                      ) : null}
+                    </svg>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
         <svg viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`} preserveAspectRatio="none" className="w-full h-full">
-        <defs>
-          <linearGradient id="automation-fill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0.06)" />
-          </linearGradient>
-        </defs>
-        {gridLines.map((t) => (
-          <line
-            key={`v-${t}`}
-            x1={12 + t * (1000 - 24)}
-            x2={12 + t * (1000 - 24)}
-            y1={12}
-            y2={188}
-            stroke="rgba(255,255,255,0.06)"
-            strokeWidth="1"
-          />
-        ))}
-        {gridLines.map((t) => (
-          <line
-            key={`h-${t}`}
-            x1={12}
-            x2={988}
-            y1={12 + t * (200 - 24)}
-            y2={12 + t * (200 - 24)}
-            stroke="rgba(255,255,255,0.04)"
-            strokeWidth="1"
-          />
-        ))}
-        {path ? (
-          <>
-            <path
-              d={`${path} L 988 188 L 12 188 Z`}
-              fill="url(#automation-fill)"
-              stroke="none"
+          <defs>
+            <linearGradient id="automation-fill" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="rgba(255,255,255,0.22)" />
+              <stop offset="100%" stopColor="rgba(255,255,255,0.06)" />
+            </linearGradient>
+          </defs>
+          {gridLines.map((t) => (
+            <line
+              key={`v-${t}`}
+              x1={12 + t * (1000 - 24)}
+              x2={12 + t * (1000 - 24)}
+              y1={12}
+              y2={188}
+              stroke="rgba(255,255,255,0.06)"
+              strokeWidth="1"
             />
-            <path d={path} fill="none" stroke="#f4fff7" strokeWidth="2" />
-          </>
-        ) : null}
-        {points.map((pt) => {
-          const cx = 12 + pt.x * (VIEWBOX_WIDTH - 24);
-          const cy = 12 + (1 - pt.y) * (VIEWBOX_HEIGHT - 24);
-          return (
-            <g key={pt.id}>
-              <ellipse
-                cx={cx}
-                cy={cy}
-                rx={hitRadius / scaleX}
-                ry={hitRadius / scaleY}
-                fill="transparent"
-                pointerEvents="all"
-                onPointerDown={(event) => handlePointerDown(event, pt.id)}
+          ))}
+          {gridLines.map((t) => (
+            <line
+              key={`h-${t}`}
+              x1={12}
+              x2={988}
+              y1={12 + t * (200 - 24)}
+              y2={12 + t * (200 - 24)}
+              stroke="rgba(255,255,255,0.04)"
+              strokeWidth="1"
+            />
+          ))}
+          {path ? (
+            <>
+              <path
+                d={`${path} L 988 188 L 12 188 Z`}
+                fill="url(#automation-fill)"
+                stroke="none"
               />
-              <ellipse
-                cx={cx}
-                cy={cy}
-                rx={pointRadius / scaleX}
-                ry={pointRadius / scaleY}
-                fill="#f4fff7"
-                fillOpacity={0.6}
-                stroke="#ffffff"
-                strokeWidth="2"
-                pointerEvents="none"
-              />
-            </g>
-          );
-        })}
+              <path d={path} fill="none" stroke="#f4fff7" strokeWidth="2" />
+            </>
+          ) : null}
+          {points.map((pt) => {
+            const cx = 12 + pt.x * (VIEWBOX_WIDTH - 24);
+            const cy = 12 + (1 - pt.y) * (VIEWBOX_HEIGHT - 24);
+            return (
+              <g key={pt.id}>
+                <ellipse
+                  cx={cx}
+                  cy={cy}
+                  rx={hitRadius / scaleX}
+                  ry={hitRadius / scaleY}
+                  fill="transparent"
+                  pointerEvents="all"
+                  onPointerDown={(event) => handlePointerDown(event, pt.id)}
+                />
+                <ellipse
+                  cx={cx}
+                  cy={cy}
+                  rx={pointRadius / scaleX}
+                  ry={pointRadius / scaleY}
+                  fill="#f4fff7"
+                  fillOpacity={0.6}
+                  stroke="#ffffff"
+                  strokeWidth="2"
+                  pointerEvents="none"
+                />
+              </g>
+            );
+          })}
         </svg>
       </div>
     </main>

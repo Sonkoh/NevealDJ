@@ -1716,25 +1716,28 @@ function LightingMode() {
             )}
           </main>
         </main>
-        <div className="module-1 h-full">
-          <DMXTimeline
-            recordingDeviceIds={recordingDeviceIdSet}
-            selectedChannelIds={selectedChannelSets.channelIds}
-            resolveChannelTargets={resolveChannelTargets}
-            setDmxValue={setDmxValue}
-            isCueRecording={isCueRecording}
-            stopCueRecording={stopCueRecording}
-            isTimelineCueRecording={isTimelineCueRecording}
-            onToggleTimelineCueRecording={toggleTimelineCueRecording}
-            onProvideRecorder={(fn) => {
-              timelineRecordChannelRef.current = fn;
-            }}
-            onProvideCueApi={(api) => {
-              timelineCueApiRef.current = api;
-            }}
-            onCueProgress={handleTimelineCueProgress}
-          />
-        </div>
+        <main className="h-full grid grid-cols-[auto_300px]">
+          <div className="h-full module-1">
+            <DMXTimeline
+              recordingDeviceIds={recordingDeviceIdSet}
+              selectedChannelIds={selectedChannelSets.channelIds}
+              resolveChannelTargets={resolveChannelTargets}
+              setDmxValue={setDmxValue}
+              isCueRecording={isCueRecording}
+              stopCueRecording={stopCueRecording}
+              isTimelineCueRecording={isTimelineCueRecording}
+              onToggleTimelineCueRecording={toggleTimelineCueRecording}
+              onProvideRecorder={(fn) => {
+                timelineRecordChannelRef.current = fn;
+              }}
+              onProvideCueApi={(api) => {
+                timelineCueApiRef.current = api;
+              }}
+              onCueProgress={handleTimelineCueProgress}
+            />
+          </div>
+          <div className="module-1">...</div>
+        </main>
       </main>
     </main>
   );
