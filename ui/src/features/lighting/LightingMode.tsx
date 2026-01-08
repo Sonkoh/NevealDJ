@@ -6,6 +6,7 @@ import { notifyError, notifySuccess } from '../../shared/utils/notifications';
 import ConfigDevicesWindow from './components/ConfigDevicesWindow';
 import { getDmxValue } from './context/dmxStore';
 import type { TimelineCueApi, TimelineCueSnapshot } from './components/DMXTimeline';
+import { Group, Panel, Separator } from 'react-resizable-panels';
 import LightingSidebar from './components/LightingSidebar';
 import LightingWorkspacePanel from './components/LightingWorkspacePanel';
 import LightingInspectorPanel from './components/LightingInspectorPanel';
@@ -391,8 +392,11 @@ function LightingMode() {
   const canConfigureDevices = Boolean(configScenePath) && !configError;
   const cueScenePath =
     configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+  const cueGridRef = useRef<HTMLDivElement | null>(null);
   const [cuePage, setCuePage] = useState(0);
-  const cuePageSize = 20;
+  const [cuePageSize, setCuePageSize] = useState(20);
+  const cueColumns = 3;
+  const cueMinRowHeight = 36;
   const cueTotal = 100;
   const cueMaxPage = Math.max(0, Math.ceil(cueTotal / cuePageSize) - 1);
   const cueSlots = useMemo(() => {
@@ -418,6 +422,20 @@ function LightingMode() {
   useEffect(() => {
     setCuePage((prev) => Math.max(0, Math.min(cueMaxPage, prev)));
   }, [cueMaxPage]);
+
+  useEffect(() => {
+    const element = cueGridRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect?.height) return;
+      const rows = Math.max(1, Math.floor(rect.height / cueMinRowHeight));
+      const nextSize = Math.max(1, rows * cueColumns - 1);
+      setCuePageSize((prev) => (prev === nextSize ? prev : nextSize));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [cueColumns, cueMinRowHeight]);
   const cueById = useMemo(() => {
     try {
       const map = new Map<string, typeof cues[number]>();
@@ -1328,85 +1346,61 @@ function LightingMode() {
   );
 
   return (
-    <main ref={layoutRef} className="grid grid-rows-[1fr_300px] h-full">
-      <main className="grid grid-cols-[300px_1fr_300px] h-full relative">
-        <LightingSidebar
-          t={t}
-          deviceTypes={deviceTypes}
-          canConfigureDevices={canConfigureDevices}
-          devicesRefresh={devicesRefresh}
-          onSceneError={handleSceneError}
-          onShowConfig={handleShowConfigDevices}
-          onShowAutoAssign={handleShowAutoAssignModal}
-          onCreateFolder={handleCreateFolder}
-        />
-        <LightingWorkspacePanel
-          t={t}
-          scenes={scenes}
-          selectedScene={selectedScene}
-          scenesDir={scenesDir}
-          configScenePath={configScenePath}
-          configError={configError}
-          showCreator={showCreator}
-          sceneName={sceneName}
-          creating={creating}
-          onSceneNameChange={handleSceneNameChange}
-          onSceneChange={handleSceneChange}
-          onOpenCreator={openCreator}
-          onCloseCreator={closeCreator}
-          onCreateScene={handleCreateScene}
-          onOpenScenesDir={handleOpenScenesDir}
-          onSceneError={handleSceneError}
-          onCreateDevice={handleWorkspaceCreateDevice}
-          onFocusDevice={handleWorkspaceFocusDevice}
-        />
-        {showConfigDevicesWindow && (
-          <ConfigDevicesWindow
-            containerRef={layoutRef}
-            onClose={() => setShowConfigDevicesWindow(false)}
-          />
-        )}
-        {showAutoAssignModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-            <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
-              <h4 className="text-lg font-semibold mb-3">{t("lighting.autoAssign.title", "Regenerate DMX")}</h4>
-              <p className="text-sm text-neutral-300 mb-4">
-                {t(
-                  "lighting.autoAssign.body",
-                  "Regenerate DMX channels based on each device type channel count? This will overwrite current addresses.",
-                )}
-              </p>
-              <div className="flex justify-end gap-2 mt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAutoAssignModal(false)}
-                  className="px-3 py-2 rounded border border-neutral-600 bg-neutral-800 hover:bg-neutral-700 cursor-pointer"
-                  disabled={autoAssigning}
-                >
-                  {t("common.cancel")}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAutoAssignConfirm}
-                  className="px-3 py-2 rounded bg-amber-500 text-black font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
-                  disabled={autoAssigning}
-                >
-                  {autoAssigning ? t("common.saving") : t("common.save")}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-        <LightingInspectorPanel
-          t={t}
-          configScenePath={configScenePath}
-          configError={configError}
-          activeDevice={activeDevice}
-          onChannelChange={recordChannelForDevice}
-        />
-      </main>
-      <main className="grid grid-cols-2">
-        <main className="grid grid-cols-[300px_auto]">
+    <main ref={layoutRef} className="h-full">
+      <Group orientation="vertical" className="h-full">
+        <Panel defaultSize={70} minSize={30} className="min-h-0">
+          <Group orientation="horizontal" className="h-full">
+            <Panel defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
+              <LightingSidebar
+                t={t}
+                deviceTypes={deviceTypes}
+                canConfigureDevices={canConfigureDevices}
+                devicesRefresh={devicesRefresh}
+                onSceneError={handleSceneError}
+                onShowConfig={handleShowConfigDevices}
+                onShowAutoAssign={handleShowAutoAssignModal}
+                onCreateFolder={handleCreateFolder}
+              />
+            </Panel>
+            <Separator className="panel-resize-handle" />
+            <Panel defaultSize={60} minSize={25} className="min-w-0">
+              <LightingWorkspacePanel
+                t={t}
+                scenes={scenes}
+                selectedScene={selectedScene}
+                scenesDir={scenesDir}
+                configScenePath={configScenePath}
+                configError={configError}
+                showCreator={showCreator}
+                sceneName={sceneName}
+                creating={creating}
+                onSceneNameChange={handleSceneNameChange}
+                onSceneChange={handleSceneChange}
+                onOpenCreator={openCreator}
+                onCloseCreator={closeCreator}
+                onCreateScene={handleCreateScene}
+                onOpenScenesDir={handleOpenScenesDir}
+                onSceneError={handleSceneError}
+                onCreateDevice={handleWorkspaceCreateDevice}
+                onFocusDevice={handleWorkspaceFocusDevice}
+              />
+            </Panel>
+            <Separator className="panel-resize-handle" />
+            <Panel defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
+              <LightingInspectorPanel
+                t={t}
+                configScenePath={configScenePath}
+                configError={configError}
+                activeDevice={activeDevice}
+                onChannelChange={recordChannelForDevice}
+              />
+            </Panel>
+          </Group>
+        </Panel>
+        <Separator className="panel-resize-handle" />
+        <Panel defaultSize={35} minSize={200} maxSize={600} className="min-h-0">
+          <Group orientation="horizontal" className="h-full">
+            <Panel defaultSize={25} minSize={18} className="min-w-0">
           <LightingCuesPanel
             t={t}
             cueSlots={cueSlots}
@@ -1430,45 +1424,91 @@ function LightingMode() {
             smoothDisplay={smoothDisplay}
             cueSmoothMs={cueSmoothMs}
             onSmoothChange={handleSmoothChange}
+            cueGridRef={cueGridRef}
           />
-          <LightingDmxPanel
-            t={t}
-            activeBottomTab={activeBottomTab}
-            windowWidth={windowWidth}
-            dmxPage={dmxPage}
-            dmxMaxPage={dmxMaxPage}
-            channelsPage={channelsPage}
-            channelsMaxPage={channelsMaxPage}
-            onTabDmx={handleBottomTabDmx}
-            onTabChannels={handleBottomTabChannels}
-            onPrevPage={handleBottomPrev}
-            onNextPage={handleBottomNext}
-            isCueRecording={isCueRecording}
-            onToggleCueRecording={toggleCueRecording}
-            changedDmxChannels={changedDmxChannels}
-            highlightedChannelIds={highlightedChannelIds}
-            onDmxChannelChange={recordDmxChange}
-            onDmxChannelToggle={toggleDmxRecord}
-            onChannelIdChange={recordChannelIdChange}
-            onChannelIdToggle={toggleChannelIdRecord}
-            pageSize={PAGE_SIZE}
-            onChannelsTotalChange={setChannelsTotal}
-          />
-        </main>
-        <LightingTimelinePanel
-          recordingDeviceIds={recordingDeviceIdSet}
-          selectedChannelIds={selectedChannelSets.channelIds}
-          resolveChannelTargets={resolveChannelTargets}
-          setDmxValue={setDmxValue}
-          isCueRecording={isCueRecording}
-          stopCueRecording={stopCueRecording}
-          isTimelineCueRecording={isTimelineCueRecording}
-          onToggleTimelineCueRecording={toggleTimelineCueRecording}
-          onProvideRecorder={handleProvideTimelineRecorder}
-          onProvideCueApi={handleProvideTimelineCueApi}
-          onCueProgress={handleTimelineCueProgress}
+            </Panel>
+            <Separator className="panel-resize-handle" />
+            <Panel defaultSize={35} minSize={20} className="min-w-0">
+              <LightingDmxPanel
+                t={t}
+                activeBottomTab={activeBottomTab}
+                windowWidth={windowWidth}
+                dmxPage={dmxPage}
+                dmxMaxPage={dmxMaxPage}
+                channelsPage={channelsPage}
+                channelsMaxPage={channelsMaxPage}
+                onTabDmx={handleBottomTabDmx}
+                onTabChannels={handleBottomTabChannels}
+                onPrevPage={handleBottomPrev}
+                onNextPage={handleBottomNext}
+                isCueRecording={isCueRecording}
+                onToggleCueRecording={toggleCueRecording}
+                changedDmxChannels={changedDmxChannels}
+                highlightedChannelIds={highlightedChannelIds}
+                onDmxChannelChange={recordDmxChange}
+                onDmxChannelToggle={toggleDmxRecord}
+                onChannelIdChange={recordChannelIdChange}
+                onChannelIdToggle={toggleChannelIdRecord}
+                pageSize={PAGE_SIZE}
+                onChannelsTotalChange={setChannelsTotal}
+              />
+            </Panel>
+            <Separator className="panel-resize-handle" />
+            <Panel defaultSize={40} minSize={25} className="min-w-0">
+              <LightingTimelinePanel
+                recordingDeviceIds={recordingDeviceIdSet}
+                selectedChannelIds={selectedChannelSets.channelIds}
+                resolveChannelTargets={resolveChannelTargets}
+                setDmxValue={setDmxValue}
+                isCueRecording={isCueRecording}
+                stopCueRecording={stopCueRecording}
+                isTimelineCueRecording={isTimelineCueRecording}
+                onToggleTimelineCueRecording={toggleTimelineCueRecording}
+                onProvideRecorder={handleProvideTimelineRecorder}
+                onProvideCueApi={handleProvideTimelineCueApi}
+                onCueProgress={handleTimelineCueProgress}
+              />
+            </Panel>
+          </Group>
+        </Panel>
+      </Group>
+      {showConfigDevicesWindow && (
+        <ConfigDevicesWindow
+          containerRef={layoutRef}
+          onClose={() => setShowConfigDevicesWindow(false)}
         />
-      </main>
+      )}
+      {showAutoAssignModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
+            <h4 className="text-lg font-semibold mb-3">{t("lighting.autoAssign.title", "Regenerate DMX")}</h4>
+            <p className="text-sm text-neutral-300 mb-4">
+              {t(
+                "lighting.autoAssign.body",
+                "Regenerate DMX channels based on each device type channel count? This will overwrite current addresses.",
+              )}
+            </p>
+            <div className="flex justify-end gap-2 mt-2">
+              <button
+                type="button"
+                onClick={() => setShowAutoAssignModal(false)}
+                className="px-3 py-2 rounded border border-neutral-600 bg-neutral-800 hover:bg-neutral-700 cursor-pointer"
+                disabled={autoAssigning}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={handleAutoAssignConfirm}
+                className="px-3 py-2 rounded bg-amber-500 text-black font-semibold hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+                disabled={autoAssigning}
+              >
+                {autoAssigning ? t("common.saving") : t("common.save")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

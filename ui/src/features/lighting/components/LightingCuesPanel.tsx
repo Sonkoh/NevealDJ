@@ -30,6 +30,7 @@ type LightingCuesPanelProps = {
   smoothDisplay: string;
   cueSmoothMs: number;
   onSmoothChange: (value: number) => void;
+  cueGridRef?: React.RefObject<HTMLDivElement>;
 };
 
 const LightingCuesPanel = memo(function LightingCuesPanel({
@@ -55,9 +56,10 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
   smoothDisplay,
   cueSmoothMs,
   onSmoothChange,
+  cueGridRef,
 }: LightingCuesPanelProps) {
   return (
-    <main className="flex-row w-full">
+    <main className="flex-row w-full h-full">
       <main className="w-full">
         <div className="module flex justify-between items-center px-1 min-h-7">
           <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.title")}</p>
@@ -88,7 +90,7 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
           </div>
         </div>
         <div className="module-1 h-full">
-          <main className="grid grid-cols-3 h-full">
+          <main ref={cueGridRef} className="grid grid-cols-3 h-full">
             <div
               className="module-1 flex-1 cursor-pointer px-2 pt-2 bg-red-500/10"
               onClick={onResetCue}

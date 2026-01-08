@@ -26,7 +26,7 @@ const LightingSidebar = memo(function LightingSidebar({
   onCreateFolder,
 }: LightingSidebarProps) {
   return (
-    <main className="grid grid-rows-[auto_1fr]">
+    <main className="grid grid-rows-[auto_1fr] h-full">
       <main>
         <div className="module flex justify-between items-center px-1 min-h-7">
           <p className="text-sm text-gray-400 font-bold">{t("lighting.palette.addDevice")}</p>

@@ -50,7 +50,7 @@ const LightingDmxPanel = memo(function LightingDmxPanel({
   onChannelsTotalChange,
 }: LightingDmxPanelProps) {
   return (
-    <main className="overflow-hidden">
+    <main className="overflow-hidden h-full">
       <main className="flex flex-row module-1 justify-between min-h-[30px]">
         <main className="flex flex-row module-1">
           <button

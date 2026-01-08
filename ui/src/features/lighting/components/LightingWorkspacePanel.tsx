@@ -45,7 +45,7 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
   onFocusDevice,
 }: LightingWorkspacePanelProps) {
   return (
-    <main>
+    <main className="h-full">
       {showCreator && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl w-[420px] max-w-[90vw] p-6">
