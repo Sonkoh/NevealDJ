@@ -74,7 +74,8 @@ function createWindow() {
       nodeIntegration: false,
     },
     title: strings.appName,
-    titleBarStyle: 'hidden'
+    titleBarStyle: 'hidden',
+    icon: './public/icon.png'
   });
 
   win.loadFile(path.join(__dirname, 'dist', 'index.html'));
@@ -91,6 +92,21 @@ function createWindow() {
       const filePath = pendingOpenScenePath;
       pendingOpenScenePath = null;
       dispatchOpenScene(filePath);
+    }
+  });
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = typeof input.key === 'string' ? input.key.toLowerCase() : '';
+    const isToggleDevTools =
+      input.key === 'F12' ||
+      (input.control && input.shift && key === 'i') ||
+      (input.meta && input.alt && key === 'i');
+    if (!isToggleDevTools) return;
+    event.preventDefault();
+    try {
+      win.webContents.toggleDevTools();
+    } catch (error) {
+      console.warn('[main] Failed to toggle devtools', error);
     }
   });
   const emitWindowState = () => {

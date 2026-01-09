@@ -35,6 +35,11 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
     };
 
     const modeButtons = useMemo(() => MODES, []);
+    const isMac = useMemo(() => {
+        if (typeof navigator === "undefined") return false;
+        const platform = navigator.platform || "";
+        return /mac/i.test(platform);
+    }, []);
     const [windowState, setWindowState] = useState<WindowState>({
         isMaximized: false,
         isMinimized: false,
@@ -95,10 +100,14 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
     return (
         <div className="grid grid-cols-[1fr_auto_1fr] items-center module-1 px-2 gap-3 cursor-grab active:cursor-grabbing app-drag h-[26px]">
             <div className="flex gap-4 items-center">
-                {windowState.isFullScreen ? (
-                    <h1 className="text-sm text-gray-500">NevealDJ</h1>
+                {isMac ? (
+                    windowState.isFullScreen ? (
+                        <h1 className="text-sm text-gray-500">NevealDJ</h1>
+                    ) : (
+                        <div className="w-[50px] h-full"></div>
+                    )
                 ) : (
-                    <div className="w-[50px] h-full"></div>
+                    <h1 className="text-sm text-gray-500">NevealDJ</h1>
                 )}
                 <label
                     htmlFor="topbar-decks"
