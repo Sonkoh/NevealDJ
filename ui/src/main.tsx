@@ -85,15 +85,16 @@ const App = () => {
       />
       <div className='h-[calc(100vh-27px)]'>
         <Suspense fallback={<div className="p-4 text-xs text-gray-400">Loading...</div>}>
-          {mode === "lighting" ? (
+          <div className={mode === "lighting" ? "h-full w-full" : "hidden h-full w-full"}>
             <LightingProvider>
               <ErrorBoundary>
                 <LightingMode />
               </ErrorBoundary>
             </LightingProvider>
-          ) : (
+          </div>
+          <div className={mode === "lighting" ? "hidden h-full w-full" : "h-full w-full"}>
             <DJMode visible={visible} setVisible={setVisible} />
-          )}
+          </div>
         </Suspense>
       </div>
       <BottomBar />
