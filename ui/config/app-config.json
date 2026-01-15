@@ -4,18 +4,18 @@
     "visibleDeckCount": 2
   },
   "lighting": {
-    "path": "/Users/sonkoh/Library/Application Support/NevealDJ/lighting_scenes/asd-2026-01-02T22-50-52.677804+00-00.nveal",
+    "path": "C:\\Users\\mrjol\\AppData\\Roaming\\NevealDJ\\lighting_scenes\\tes-2026-01-09T18-14-15.212593400+00-00.nveal",
     "dir": "C:\\Users\\mrjol\\AppData\\Roaming\\NevealDJ\\lighting_scenes",
     "panelLayouts": {
       "topRow": {
-        "lighting-panel-left": 27.447,
-        "lighting-panel-center": 45.106,
-        "lighting-panel-right": 27.447
+        "lighting-panel-left": 25.063,
+        "lighting-panel-center": 49.874,
+        "lighting-panel-right": 25.063
       },
       "bottomRow": {
-        "lighting-panel-cues": 24.997,
-        "lighting-panel-dmx": 35.001,
-        "lighting-panel-timeline": 40.002
+        "lighting-panel-cues": 25.003,
+        "lighting-panel-dmx": 34.997,
+        "lighting-panel-timeline": 40
       },
       "mainVertical": {
         "lighting-main-top": 66.667,
