@@ -18,8 +18,10 @@ type LightingDmxPanelProps = {
   onToggleCueRecording: () => void;
   changedDmxChannels: Set<number>;
   highlightedChannelIds: Set<string>;
+  timelineRecording?: boolean;
+  timelineHighlightedChannelIds?: Set<string>;
   onDmxChannelChange: (channel: number, value: number) => void;
-  onDmxChannelToggle: (channel: number) => void;
+  onDmxChannelToggle: (channel: number, value: number) => void;
   onChannelIdChange: (id: string, value: number, deviceId?: string) => void;
   onChannelIdToggle: (id: string, deviceId?: string) => void;
   pageSize: number;
@@ -42,6 +44,8 @@ const LightingDmxPanel = memo(function LightingDmxPanel({
   onToggleCueRecording,
   changedDmxChannels,
   highlightedChannelIds,
+  timelineRecording,
+  timelineHighlightedChannelIds,
   onDmxChannelChange,
   onDmxChannelToggle,
   onChannelIdChange,
@@ -126,6 +130,8 @@ const LightingDmxPanel = memo(function LightingDmxPanel({
         <DMXChannelsView
           recording={isCueRecording}
           highlightedChannelIds={highlightedChannelIds}
+          timelineRecording={timelineRecording}
+          timelineHighlightedChannelIds={timelineHighlightedChannelIds}
           onChannelChange={onChannelIdChange}
           onChannelToggle={onChannelIdToggle}
           page={channelsPage}

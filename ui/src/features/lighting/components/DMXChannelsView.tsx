@@ -114,32 +114,35 @@ function ChannelGroupStrip({
   onChange,
   onToggle,
   recording,
+  timelineRecording,
   isChanged,
+  isTimelineChanged,
 }: {
   id: string;
   channels: number[];
   onChange: (value: number) => void;
   onToggle?: (id: string, value: number) => void;
   recording?: boolean;
+  timelineRecording?: boolean;
   isChanged?: boolean;
+  isTimelineChanged?: boolean;
 }) {
   const { t } = useI18n();
   const value = useDmxGroupValue(channels);
   const labelKey = channelNameKey(id);
   const label = id;
   const title = labelKey ? t(labelKey, id) : id;
-  const highlight = Boolean(recording && isChanged);
+  const highlight = Boolean((recording && isChanged) || (timelineRecording && isTimelineChanged));
   return (
     <main>
       <div
-        className="module p-1 cursor-grab active:cursor-grabbing"
+        className={`module p-1 cursor-grab active:cursor-grabbing ${highlight ? "bg-red-500/10" : ""}`}
         onClick={() => {
           if (recording) onToggle?.(id, value);
         }}
       >
         <p
-          className={`text-sm text-center font-bold text-[.8em] module`}
-          style={{ color: highlight ? "oklch(70.4% 0.191 22.216)" : "#99a1af" }}
+          className={`text-sm text-center font-bold text-[.8em] module ${highlight ? "text-red-400" : "text-gray-400"}`}
           title={title}
         >
           {label}
@@ -200,6 +203,8 @@ function ColorGroupStrip({
 type Props = {
   recording?: boolean;
   highlightedChannelIds?: Set<string>;
+  timelineRecording?: boolean;
+  timelineHighlightedChannelIds?: Set<string>;
   onChannelChange?: (id: string, value: number) => void;
   onChannelToggle?: (id: string, value: number) => void;
   page?: number;
@@ -210,6 +215,8 @@ type Props = {
 export default function DMXChannelsView({
   recording = false,
   highlightedChannelIds,
+  timelineRecording = false,
+  timelineHighlightedChannelIds,
   onChannelChange,
   onChannelToggle,
   page = 0,
@@ -361,7 +368,9 @@ export default function DMXChannelsView({
                 onChange={(value) => handleGroupChange(group.id, group.channels, value)}
                 onToggle={handleGroupToggle}
                 recording={recording}
+                timelineRecording={timelineRecording}
                 isChanged={highlightedChannelIds?.has(group.id)}
+                isTimelineChanged={timelineHighlightedChannelIds?.has(group.id)}
               />
             ));
           }
@@ -376,7 +385,9 @@ export default function DMXChannelsView({
                     onChange={(value) => handleGroupChange(group.id, group.channels, value)}
                     onToggle={handleGroupToggle}
                     recording={recording}
+                    timelineRecording={timelineRecording}
                     isChanged={highlightedChannelIds?.has(group.id)}
+                    isTimelineChanged={timelineHighlightedChannelIds?.has(group.id)}
                   />
                 ))}
               </div>
@@ -392,7 +403,9 @@ export default function DMXChannelsView({
             onChange={(value) => handleGroupChange(item.group.id, item.group.channels, value)}
             onToggle={handleGroupToggle}
             recording={recording}
+            timelineRecording={timelineRecording}
             isChanged={highlightedChannelIds?.has(item.group.id)}
+            isTimelineChanged={timelineHighlightedChannelIds?.has(item.group.id)}
           />
         );
       })}

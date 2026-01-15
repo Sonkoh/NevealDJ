@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SceneCueTimeline } from '../types';
+import type { TimelineRow } from '@xzdarcy/react-timeline-editor';
 import usePaletteDeviceCreated from '../hooks/usePaletteDeviceCreated';
 import { PALETTE } from '../workspace/constants';
 import { setDmxUniverseInStore, setDmxValueInStore } from './dmxStore';
@@ -100,6 +101,41 @@ const STORAGE_KEY = 'nevealdj:selectedScene';
 
 const LightingContext = createContext<LightingContextType | null>(null);
 
+type TimelineContextType = {
+  timelineEditorData: TimelineRow[];
+  setTimelineEditorData: (next: TimelineRow[] | ((prev: TimelineRow[]) => TimelineRow[])) => void;
+};
+
+const LightingTimelineContext = createContext<TimelineContextType | null>(null);
+
+const areTimelineActionsEqual = (a: TimelineRow["actions"][number], b: TimelineRow["actions"][number]) =>
+  a.id === b.id
+  && a.start === b.start
+  && a.end === b.end
+  && a.effectId === b.effectId
+  && Boolean(a.selected) === Boolean(b.selected)
+  && Boolean(a.movable) === Boolean(b.movable)
+  && Boolean(a.flexible) === Boolean(b.flexible)
+  && Number(a.minStart ?? 0) === Number(b.minStart ?? 0)
+  && Number(a.maxEnd ?? 0) === Number(b.maxEnd ?? 0);
+
+const areTimelineRowsEqual = (prev: TimelineRow[], next: TimelineRow[]) => {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i += 1) {
+    const prevRow = prev[i];
+    const nextRow = next[i];
+    if (prevRow.id !== nextRow.id) return false;
+    const prevActions = prevRow.actions ?? [];
+    const nextActions = nextRow.actions ?? [];
+    if (prevActions.length !== nextActions.length) return false;
+    for (let j = 0; j < prevActions.length; j += 1) {
+      if (!areTimelineActionsEqual(prevActions[j], nextActions[j])) return false;
+    }
+  }
+  return true;
+};
+
 const normalizeSelectedScene = (value: string | null) => {
   if (!value) return 'none';
   const trimmed = value.trim();
@@ -128,6 +164,7 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const [scenesDir, setScenesDir] = useState<string | null>(null);
   const [cues, setCues] = useState<SceneCueEntry[]>([]);
   const [cueSmoothMs, setCueSmoothMs] = useState<number>(0);
+  const [timelineEditorData, setTimelineEditorData] = useState<TimelineRow[]>([]);
   const [configScenePath, setConfigScenePath] = useState<string | null>(null);
   const [configError, setConfigError] = useState<boolean>(false);
   const [deviceFolders, setDeviceFolders] = useState<DeviceFolderEntry[]>([]);
@@ -181,6 +218,17 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       console.warn("[LightingContext] failed to load DMX universe", err);
     }
   }, []);
+
+  const setTimelineEditorDataSafe = useCallback(
+    (next: TimelineRow[] | ((prev: TimelineRow[]) => TimelineRow[])) => {
+      setTimelineEditorData((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        if (areTimelineRowsEqual(prev, resolved)) return prev;
+        return resolved;
+      });
+    },
+    [],
+  );
 
   const setDmxValue = useCallback((channel: number, raw: number) => {
     const result = setDmxValueInStore(channel, raw);
@@ -524,12 +572,30 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
     ],
   );
 
-  return <LightingContext.Provider value={value}>{children}</LightingContext.Provider>;
+  const timelineValue = useMemo(
+    () => ({
+      timelineEditorData,
+      setTimelineEditorData: setTimelineEditorDataSafe,
+    }),
+    [timelineEditorData, setTimelineEditorDataSafe],
+  );
+
+  return (
+    <LightingTimelineContext.Provider value={timelineValue}>
+      <LightingContext.Provider value={value}>{children}</LightingContext.Provider>
+    </LightingTimelineContext.Provider>
+  );
 };
 
 export const useLightingContext = () => {
   const ctx = useContext(LightingContext);
   if (!ctx) throw new Error('useLightingContext must be used within LightingProvider');
+  return ctx;
+};
+
+export const useLightingTimelineContext = () => {
+  const ctx = useContext(LightingTimelineContext);
+  if (!ctx) throw new Error('useLightingTimelineContext must be used within LightingProvider');
   return ctx;
 };
 

@@ -10,7 +10,6 @@ import { PALETTE, TRUSS_HEIGHT } from "./constants";
 import * as Cursor from "./hooks/Cursor";
 import SelectionSquare from "./hooks/SelectionSquare";
 import Guides from "./hooks/Guides";
-import ContextMenu from "./hooks/ContextMenu";
 import { useI18n } from "../../../i18n";
 import Stage from "./devices/Stage";
 
@@ -353,7 +352,6 @@ function Workspace() {
             <Drag />
             <SelectionSquare />
             <Guides />
-            <ContextMenu />
         </div>
     );
 }

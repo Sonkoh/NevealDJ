@@ -31,13 +31,12 @@ function DmxChannelStrip({
   return (
     <main>
       <div
-        className={`p-1 cursor-grab active:cursor-grabbing module`}
+        className={`p-1 cursor-grab active:cursor-grabbing module ${highlight ? "bg-red-500/10" : ""}`}
         onClick={() => {
           if (recording) onToggle?.(channel, value);
         }}
       >
-        <p className="text-sm text-center font-bold text-[.8em]"
-        style={{color: highlight ? "oklch(70.4% 0.191 22.216)" : "#99a1af"}}>
+        <p className={`text-sm text-center font-bold text-[.8em] ${highlight ? "text-red-400" : "text-gray-400"}`}>
           {t("lighting.channel.prefix")}
           {channel.toString().padStart(3, "0").slice(-3)}
         </p>

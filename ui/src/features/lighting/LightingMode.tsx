@@ -13,8 +13,39 @@ import LightingInspectorPanel from './components/LightingInspectorPanel';
 import LightingCuesPanel from './components/LightingCuesPanel';
 import LightingDmxPanel from './components/LightingDmxPanel';
 import LightingTimelinePanel from './components/LightingTimelinePanel';
+import LightingSceneSync from './components/LightingSceneSync';
 
-function LightingMode() {
+type LightingModeProps = {
+  variant?: "full" | "bottom" | "cues" | "workspace";
+};
+
+function LightingMode({ variant = "full" }: LightingModeProps) {
+  const renderStatsRef = useRef({ count: 0, lastLog: 0 });
+  const renderTrackRef = useRef<{
+    devicesRefresh: number;
+    sceneSyncToken: number;
+    showConfigDevicesWindow: boolean;
+    showAutoAssignModal: boolean;
+    autoAssigning: boolean;
+    activeBottomTab: "dmx" | "channels";
+    isCueRecording: boolean;
+    cueRecordMode: "dmx" | "channels";
+    shiftHeld: boolean;
+    dmxPage: number;
+    channelsPage: number;
+    channelsTotal: number;
+    isTimelineCueRecording: boolean;
+    cuePage: number;
+    cuePageSize: number;
+    windowWidth: number;
+    devicesRef: any[];
+    deviceTypesRef: typeof deviceTypes;
+    selectedDeviceIdsRef: string[];
+    scenesRef: typeof scenes;
+    cuesRef: typeof cues;
+    deviceFoldersRef: typeof deviceFolders;
+    alignmentGuidesRef: typeof alignmentGuides;
+  } | null>(null);
   const { t } = useI18n();
   const {
     scenes,
@@ -27,6 +58,7 @@ function LightingMode() {
     deviceTypes,
     setDevices,
     selectedDeviceIds,
+    deviceFolders,
     cues,
     setCues,
     cueSmoothMs,
@@ -39,8 +71,20 @@ function LightingMode() {
     setConfigScenePath,
     configError,
     setConfigError,
+    alignmentGuides,
   } = useLightingContext();
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
+  const [sceneSyncToken, setSceneSyncToken] = useState<number>(0);
+  const sceneSyncKey = "nevealdj:lighting:scene-updated";
+  const activeSceneKey = "nevealdj:lighting:active-scene";
+  const cueEventKey = "nevealdj:lighting:cue-event";
+  const cuePageStateKey = "nevealdj:lighting:cue-page";
+  const windowIdRef = useRef<string>(Math.random().toString(36).slice(2));
+  const externalCueEventRef = useRef<((payload: any) => void) | null>(null);
+  const cuePlaybackOwnerRef = useRef<Set<string>>(new Set());
+  const cuePageStateRef = useRef<string | null>(null);
+  const cuePageStateIgnoreRef = useRef<boolean>(false);
+  const devicesRefreshToken = devicesRefresh + sceneSyncToken;
   const [showConfigDevicesWindow, setShowConfigDevicesWindow] = useState<boolean>(false);
   const [showAutoAssignModal, setShowAutoAssignModal] = useState<boolean>(false);
   const [autoAssigning, setAutoAssigning] = useState<boolean>(false);
@@ -55,6 +99,9 @@ function LightingMode() {
   const [changedChannelsByDevice, setChangedChannelsByDevice] = useState<Map<string, Set<string>>>(
     new Map(),
   );
+  const [timelineActiveChannelsByDevice, setTimelineActiveChannelsByDevice] = useState<Map<string, Set<string>>>(
+    new Map(),
+  );
   const recordedDmxRef = useRef<Map<number, number>>(new Map());
   const recordedChannelRef = useRef<Map<string, { id: string; value: number; deviceIds: string[] }>>(
     new Map(),
@@ -65,6 +112,7 @@ function LightingMode() {
     ((channelId: string, raw: number, deviceId?: string) => void) | null
   >(null);
   const [isTimelineCueRecording, setIsTimelineCueRecording] = useState(false);
+  const [isTimelineRecording, setIsTimelineRecording] = useState(false);
   const timelineCueApiRef = useRef<TimelineCueApi | null>(null);
   const [timelineCueSnapshots, setTimelineCueSnapshots] = useState<Record<string, TimelineCueSnapshot>>({});
   const timelineCueSnapshotsRef = useRef<Record<string, TimelineCueSnapshot>>({});
@@ -86,6 +134,77 @@ function LightingMode() {
     bottomRow?: Layout;
   } | null>(null);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof performance === "undefined") return;
+    const debugFlag = (window as typeof window & { __LIGHTING_MODE_DEBUG?: boolean })
+      .__LIGHTING_MODE_DEBUG;
+    if (!debugFlag) return;
+    renderStatsRef.current.count += 1;
+    const now = performance.now();
+    if (now - renderStatsRef.current.lastLog >= 1000) {
+      const count = renderStatsRef.current.count;
+      renderStatsRef.current.count = 0;
+      renderStatsRef.current.lastLog = now;
+      console.debug(`[LightingMode] renders/sec: ${count}`);
+    }
+    const prev = renderTrackRef.current;
+    const next = {
+      devicesRefresh,
+      sceneSyncToken,
+      showConfigDevicesWindow,
+      showAutoAssignModal,
+      autoAssigning,
+      activeBottomTab,
+      isCueRecording,
+      cueRecordMode,
+      shiftHeld,
+      dmxPage,
+      channelsPage,
+      channelsTotal,
+      isTimelineCueRecording,
+      cuePage,
+      cuePageSize,
+      windowWidth,
+      devicesRef: devices,
+      deviceTypesRef: deviceTypes,
+      selectedDeviceIdsRef: selectedDeviceIds,
+      scenesRef: scenes,
+      cuesRef: cues,
+      deviceFoldersRef: deviceFolders,
+      alignmentGuidesRef: alignmentGuides,
+    };
+    if (prev) {
+      const changes: string[] = [];
+      if (prev.devicesRefresh !== next.devicesRefresh) changes.push(`devicesRefresh ${prev.devicesRefresh}→${next.devicesRefresh}`);
+      if (prev.sceneSyncToken !== next.sceneSyncToken) changes.push(`sceneSyncToken ${prev.sceneSyncToken}→${next.sceneSyncToken}`);
+      if (prev.showConfigDevicesWindow !== next.showConfigDevicesWindow) changes.push(`showConfigDevicesWindow ${prev.showConfigDevicesWindow}→${next.showConfigDevicesWindow}`);
+      if (prev.showAutoAssignModal !== next.showAutoAssignModal) changes.push(`showAutoAssignModal ${prev.showAutoAssignModal}→${next.showAutoAssignModal}`);
+      if (prev.autoAssigning !== next.autoAssigning) changes.push(`autoAssigning ${prev.autoAssigning}→${next.autoAssigning}`);
+      if (prev.activeBottomTab !== next.activeBottomTab) changes.push(`activeBottomTab ${prev.activeBottomTab}→${next.activeBottomTab}`);
+      if (prev.isCueRecording !== next.isCueRecording) changes.push(`isCueRecording ${prev.isCueRecording}→${next.isCueRecording}`);
+      if (prev.cueRecordMode !== next.cueRecordMode) changes.push(`cueRecordMode ${prev.cueRecordMode}→${next.cueRecordMode}`);
+      if (prev.shiftHeld !== next.shiftHeld) changes.push(`shiftHeld ${prev.shiftHeld}→${next.shiftHeld}`);
+      if (prev.dmxPage !== next.dmxPage) changes.push(`dmxPage ${prev.dmxPage}→${next.dmxPage}`);
+      if (prev.channelsPage !== next.channelsPage) changes.push(`channelsPage ${prev.channelsPage}→${next.channelsPage}`);
+      if (prev.channelsTotal !== next.channelsTotal) changes.push(`channelsTotal ${prev.channelsTotal}→${next.channelsTotal}`);
+      if (prev.isTimelineCueRecording !== next.isTimelineCueRecording) changes.push(`isTimelineCueRecording ${prev.isTimelineCueRecording}→${next.isTimelineCueRecording}`);
+      if (prev.cuePage !== next.cuePage) changes.push(`cuePage ${prev.cuePage}→${next.cuePage}`);
+      if (prev.cuePageSize !== next.cuePageSize) changes.push(`cuePageSize ${prev.cuePageSize}→${next.cuePageSize}`);
+      if (prev.windowWidth !== next.windowWidth) changes.push(`windowWidth ${prev.windowWidth}→${next.windowWidth}`);
+      if (prev.devicesRef !== next.devicesRef) changes.push("devices ref changed");
+      if (prev.deviceTypesRef !== next.deviceTypesRef) changes.push("deviceTypes ref changed");
+      if (prev.selectedDeviceIdsRef !== next.selectedDeviceIdsRef) changes.push("selectedDeviceIds ref changed");
+      if (prev.scenesRef !== next.scenesRef) changes.push("scenes ref changed");
+      if (prev.cuesRef !== next.cuesRef) changes.push("cues ref changed");
+      if (prev.deviceFoldersRef !== next.deviceFoldersRef) changes.push("deviceFolders ref changed");
+      if (prev.alignmentGuidesRef !== next.alignmentGuidesRef) changes.push("alignmentGuides ref changed");
+      if (changes.length) {
+        console.debug(`[LightingMode] changes: ${changes.join(", ")}`);
+      }
+    }
+    renderTrackRef.current = next;
+  });
   const {
     sceneName,
     setSceneName,
@@ -117,6 +236,7 @@ function LightingMode() {
     if (!path || path === "none") return null;
     return path;
   }, [configScenePath, selectedScene]);
+  const activeScenePath = getActiveScenePath();
 
   const handleAutoAssignConfirm = useCallback(async () => {
     const path = getActiveScenePath();
@@ -227,6 +347,11 @@ function LightingMode() {
       if (value === "none") {
         setConfigScenePath(null);
         setConfigError(false);
+        try {
+          window.localStorage?.removeItem?.(activeSceneKey);
+        } catch (err) {
+          // ignore storage errors
+        }
         (window as any).nevealdj?.setConfig?.({ lighting: { path: null } }).catch?.((err: any) => {
           console.warn("lighting config update failed", err);
         });
@@ -241,7 +366,7 @@ function LightingMode() {
         console.warn("lighting config update failed", err);
       });
     },
-    [openCreator, setConfigError, setConfigScenePath, setSelectedScene],
+    [activeSceneKey, openCreator, setConfigError, setConfigScenePath, setSelectedScene],
   );
 
   const handleWorkspaceCreateDevice = useCallback(
@@ -356,9 +481,18 @@ function LightingMode() {
       try {
         const cfg = await (window as any).nevealdj?.getConfig?.();
         if (!mounted) return;
-        const storedPath = typeof cfg?.lighting?.path === "string" && cfg.lighting.path.trim()
+        let storedPath = typeof cfg?.lighting?.path === "string" && cfg.lighting.path.trim()
           ? cfg.lighting.path
           : null;
+        if (variant !== "full" && typeof window !== "undefined") {
+          const activePath =
+            typeof window.localStorage?.getItem === "function"
+              ? window.localStorage.getItem(activeSceneKey)
+              : null;
+          if (activePath && activePath.trim()) {
+            storedPath = activePath.trim();
+          }
+        }
         setConfigScenePath(storedPath);
         setSelectedScene(storedPath || "none");
         setConfigError(false);
@@ -386,7 +520,69 @@ function LightingMode() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [activeSceneKey, variant]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handler = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage) return;
+      if (event.key === activeSceneKey) {
+        const nextPath =
+          typeof event.newValue === "string" && event.newValue.trim()
+            ? event.newValue.trim()
+            : null;
+        setConfigError(false);
+        setConfigScenePath(nextPath);
+        setSelectedScene(nextPath ?? "none");
+        setSceneSyncToken((prev) => prev + 1);
+        return;
+      }
+      if (event.key === sceneSyncKey) {
+        setSceneSyncToken((prev) => prev + 1);
+        return;
+      }
+      if (event.key === cueEventKey) {
+        if (!event.newValue) return;
+        let payload: any = null;
+        try {
+          payload = JSON.parse(event.newValue);
+        } catch (err) {
+          return;
+        }
+        if (!payload || payload.sourceId === windowIdRef.current) return;
+        externalCueEventRef.current?.(payload);
+        return;
+      }
+      if (event.key === cuePageStateKey) {
+        if (!event.newValue) return;
+        let payload: any = null;
+        try {
+          payload = JSON.parse(event.newValue);
+        } catch (err) {
+          return;
+        }
+        if (!payload || payload.sourceId === windowIdRef.current) return;
+        const nextPage = Number.isFinite(payload?.page) ? Math.max(0, Math.floor(payload.page)) : null;
+        const nextPageSize = Number.isFinite(payload?.pageSize)
+          ? Math.max(1, Math.floor(payload.pageSize))
+          : null;
+        const shouldUpdatePage = nextPage !== null && nextPage !== cuePageRef.current;
+        const shouldUpdateSize = nextPageSize !== null && nextPageSize !== cuePageSizeRef.current;
+        cuePageStateRef.current = event.newValue;
+        if (shouldUpdatePage || shouldUpdateSize) {
+          cuePageStateIgnoreRef.current = true;
+        }
+        if (shouldUpdatePage && nextPage !== null) {
+          setCuePage(nextPage);
+        }
+        if (shouldUpdateSize && nextPageSize !== null) {
+          setCuePageSize(nextPageSize);
+        }
+      }
+    };
+    window.addEventListener("storage", handler);
+    return () => window.removeEventListener("storage", handler);
+  }, [activeSceneKey, cueEventKey, cuePageStateKey, sceneSyncKey, setConfigError, setConfigScenePath, setSelectedScene]);
 
   useEffect(() => {
     if (!panelLayouts) return;
@@ -457,10 +653,46 @@ function LightingMode() {
   const cueGridRef = useRef<HTMLDivElement | null>(null);
   const [cuePage, setCuePage] = useState(0);
   const [cuePageSize, setCuePageSize] = useState(20);
+  const cuePageRef = useRef<number>(0);
+  const cuePageSizeRef = useRef<number>(20);
   const cueColumns = 3;
   const cueMinRowHeight = 36;
   const cueTotal = 100;
   const cueMaxPage = Math.max(0, Math.ceil(cueTotal / cuePageSize) - 1);
+  useEffect(() => {
+    cuePageRef.current = cuePage;
+  }, [cuePage]);
+
+  useEffect(() => {
+    cuePageSizeRef.current = cuePageSize;
+  }, [cuePageSize]);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") return;
+    const stored = window.localStorage.getItem(cuePageStateKey);
+    if (!stored) return;
+    let payload: any = null;
+    try {
+      payload = JSON.parse(stored);
+    } catch (err) {
+      return;
+    }
+    const nextPage = Number.isFinite(payload?.page) ? Math.max(0, Math.floor(payload.page)) : null;
+    const nextPageSize = Number.isFinite(payload?.pageSize)
+      ? Math.max(1, Math.floor(payload.pageSize))
+      : null;
+    const shouldUpdatePage = nextPage !== null && nextPage !== cuePageRef.current;
+    const shouldUpdateSize = nextPageSize !== null && nextPageSize !== cuePageSizeRef.current;
+    cuePageStateRef.current = stored;
+    if (shouldUpdatePage || shouldUpdateSize) {
+      cuePageStateIgnoreRef.current = true;
+    }
+    if (shouldUpdatePage && nextPage !== null) {
+      setCuePage(nextPage);
+    }
+    if (shouldUpdateSize && nextPageSize !== null) {
+      setCuePageSize(nextPageSize);
+    }
+  }, [cuePageStateKey]);
   const cueSlots = useMemo(() => {
     try {
       const start = cuePage * cuePageSize;
@@ -487,6 +719,7 @@ function LightingMode() {
 
   useEffect(() => {
     const element = cueGridRef.current;
+    if (variant !== "full") return;
     if (!element || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
@@ -497,7 +730,24 @@ function LightingMode() {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [cueColumns, cueMinRowHeight]);
+  }, [cueColumns, cueMinRowHeight, variant]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.localStorage?.setItem !== "function") return;
+    if (cuePageStateIgnoreRef.current) {
+      cuePageStateIgnoreRef.current = false;
+      return;
+    }
+    const payload = {
+      page: cuePage,
+      pageSize: cuePageSize,
+      sourceId: windowIdRef.current,
+    };
+    const nextValue = JSON.stringify(payload);
+    if (cuePageStateRef.current === nextValue) return;
+    cuePageStateRef.current = nextValue;
+    window.localStorage.setItem(cuePageStateKey, nextValue);
+  }, [cuePage, cuePageSize, cuePageStateKey]);
   const cueById = useMemo(() => {
     try {
       const map = new Map<string, typeof cues[number]>();
@@ -580,6 +830,17 @@ function LightingMode() {
       return next;
     });
   }, [stopCueRecording]);
+
+  const handleTimelineRecordingChange = useCallback((recording: boolean) => {
+    setIsTimelineRecording(recording);
+    if (!recording) {
+      setTimelineActiveChannelsByDevice(new Map());
+    }
+  }, []);
+
+  const handleTimelineActiveChannelsChange = useCallback((next: Map<string, Set<string>>) => {
+    setTimelineActiveChannelsByDevice(next);
+  }, []);
 
 
   useEffect(() => {
@@ -761,17 +1022,26 @@ function LightingMode() {
   const highlightedChannelIds = useMemo(() => {
     const ids = Array.from(selectedDeviceIdSet.values());
     if (!ids.length) return new Set<string>();
-    const sets = ids.map((id) => changedChannelsByDevice.get(id) ?? new Set<string>());
-    if (!sets.length) return new Set<string>();
-    const [first, ...rest] = sets;
-    const intersection = new Set<string>(first);
-    rest.forEach((set) => {
-      Array.from(intersection.values()).forEach((entry) => {
-        if (!set.has(entry)) intersection.delete(entry);
-      });
+    const union = new Set<string>();
+    ids.forEach((id) => {
+      const set = changedChannelsByDevice.get(id);
+      if (!set) return;
+      set.forEach((entry) => union.add(entry));
     });
-    return intersection;
+    return union;
   }, [changedChannelsByDevice, selectedDeviceIdSet]);
+
+  const timelineHighlightedChannelIds = useMemo(() => {
+    const ids = Array.from(selectedDeviceIdSet.values());
+    if (!ids.length) return new Set<string>();
+    const union = new Set<string>();
+    ids.forEach((id) => {
+      const set = timelineActiveChannelsByDevice.get(id);
+      if (!set) return;
+      set.forEach((entry) => union.add(entry));
+    });
+    return union;
+  }, [selectedDeviceIdSet, timelineActiveChannelsByDevice]);
 
   const resolveChannelTargets = useCallback(
     (channelId: string, deviceFilter?: Set<string>) => {
@@ -816,8 +1086,16 @@ function LightingMode() {
   );
 
   const recordDmxChange = useCallback(
-    () => {
+    (channel: number, _value?: number) => {
       if (!isCueRecording) return;
+      if (Number.isFinite(channel)) {
+        setChangedDmxChannels((prev) => {
+          if (prev.has(channel)) return prev;
+          const next = new Set(prev);
+          next.add(channel);
+          return next;
+        });
+      }
       if (!cueModeWarnedRef.current) {
         notifyError(t("lighting.cues.modeLocked", "Solo puedes grabar canales."));
         cueModeWarnedRef.current = true;
@@ -827,8 +1105,16 @@ function LightingMode() {
   );
 
   const toggleDmxRecord = useCallback(
-    () => {
+    (channel: number, _value?: number) => {
       if (!isCueRecording) return;
+      if (Number.isFinite(channel)) {
+        setChangedDmxChannels((prev) => {
+          if (prev.has(channel)) return prev;
+          const next = new Set(prev);
+          next.add(channel);
+          return next;
+        });
+      }
       if (!cueModeWarnedRef.current) {
         notifyError(t("lighting.cues.modeLocked", "Solo puedes grabar canales."));
         cueModeWarnedRef.current = true;
@@ -1038,6 +1324,25 @@ function LightingMode() {
     [cueSmoothMs, setDmxValue],
   );
 
+  const broadcastCueEvent = useCallback(
+    (payload: { kind: string; cueId?: string; loop?: boolean; progress?: number; playing?: boolean }) => {
+      if (typeof window === "undefined") return;
+      try {
+        window.localStorage?.setItem(
+          cueEventKey,
+          JSON.stringify({
+            ...payload,
+            sourceId: windowIdRef.current,
+            ts: Date.now(),
+          }),
+        );
+      } catch (err) {
+        // ignore storage errors
+      }
+    },
+    [cueEventKey],
+  );
+
   const recordCueToTimeline = useCallback(
     (cue: (typeof cues)[number]) => {
       const recordChannel = timelineRecordChannelRef.current;
@@ -1116,12 +1421,16 @@ function LightingMode() {
         targets.set(i, 0);
       }
       applyCueTargets(targets);
+      broadcastCueEvent({ kind: "reset" });
     },
-    [applyCueTargets, isCueRecording, stopCueRecording],
+    [applyCueTargets, broadcastCueEvent, isCueRecording, stopCueRecording],
   );
 
   const applyCue = useCallback(
-    (cue: (typeof cues)[number]) => {
+    (
+      cue: (typeof cues)[number],
+      options?: { skipRecord?: boolean; skipBroadcast?: boolean },
+    ) => {
       const targets = new Map<number, number>();
       (cue.channels ?? []).forEach((entry) => {
         const id = typeof entry?.id === "string" ? entry.id.trim() : "";
@@ -1144,11 +1453,77 @@ function LightingMode() {
         if (!Number.isFinite(channel) || channel < 0) return;
         targets.set(channel, clampByte(entry?.value ?? 0));
       });
-      recordCueToTimeline(cue);
+      if (!options?.skipRecord) {
+        recordCueToTimeline(cue);
+      }
       applyCueTargets(targets);
+      if (!options?.skipBroadcast) {
+        broadcastCueEvent({ kind: "apply", cueId: String(cue.id) });
+      }
     },
-    [applyCueTargets, clampByte, recordCueToTimeline, resolveChannelTargets],
+    [applyCueTargets, broadcastCueEvent, clampByte, recordCueToTimeline, resolveChannelTargets],
   );
+
+  const handleExternalCueEvent = useCallback(
+    (payload: any) => {
+      if (!payload || typeof payload !== "object") return;
+      const kind = String(payload.kind || "");
+      const cueId = payload.cueId ? String(payload.cueId) : "";
+      if (kind === "reset") {
+        timelineCueApiRef.current?.stopAllCuePlayback?.();
+        const targets = new Map<number, number>();
+        for (let i = 0; i < 512; i += 1) {
+          targets.set(i, 0);
+        }
+        applyCueTargets(targets);
+        return;
+      }
+      if (!cueId) return;
+      if (kind === "apply") {
+        const cue = cueById.get(cueId);
+        if (!cue) return;
+        applyCue(cue, { skipRecord: true, skipBroadcast: true });
+        return;
+      }
+      if (kind === "timeline-progress") {
+        const rawProgress = Number(payload.progress);
+        const progress = Number.isFinite(rawProgress) ? rawProgress : 0;
+        const playing = Boolean(payload.playing);
+        setTimelineCueProgress((prev) => {
+          if (!playing) {
+            if (!prev[cueId]) return prev;
+            const next = { ...prev };
+            delete next[cueId];
+            return next;
+          }
+          return { ...prev, [cueId]: { progress, playing: true } };
+        });
+        return;
+      }
+      if (kind === "timeline-keydown" || kind === "timeline-keyup") {
+        const snapshot =
+          timelineCueSnapshotsRef.current[cueId]
+          ?? timelineCueSnapshots[cueId]
+          ?? cueById.get(cueId)?.timeline;
+        if (!snapshot) return;
+        const api = timelineCueApiRef.current;
+        if (!api) return;
+        if (kind === "timeline-keydown") {
+          api.cueKeyDown(cueId, snapshot);
+          return;
+        }
+        const loop = typeof payload.loop === "boolean" ? payload.loop : Boolean(snapshot.loop);
+        const playbackSnapshot = loop ? { ...snapshot, loop: true } : snapshot;
+        api.cueKeyUp(cueId, playbackSnapshot);
+        api.setCueLoop(cueId, loop);
+      }
+    },
+    [applyCue, applyCueTargets, cueById, setTimelineCueProgress, timelineCueSnapshots],
+  );
+
+  useEffect(() => {
+    externalCueEventRef.current = handleExternalCueEvent;
+  }, [handleExternalCueEvent]);
 
   const normalizeCuesForSave = useCallback((items: typeof cues) => {
     return items.map((cue) => ({
@@ -1228,8 +1603,9 @@ function LightingMode() {
       }
       (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
       api?.cueKeyDown(cueId, snapshot);
+      broadcastCueEvent({ kind: "timeline-keydown", cueId });
     },
-    [isCueRecording, isTimelineCueRecording],
+    [broadcastCueEvent, isCueRecording, isTimelineCueRecording],
   );
 
   const handleTimelineCuePointerUp = useCallback(
@@ -1255,8 +1631,10 @@ function LightingMode() {
       const playbackSnapshot = loopOverride ? { ...snapshot, loop: true } : snapshot;
       api?.cueKeyUp(cueId, playbackSnapshot);
       api?.setCueLoop(cueId, loopEnabled);
+      broadcastCueEvent({ kind: "timeline-keyup", cueId, loop: loopEnabled });
+      cuePlaybackOwnerRef.current.add(cueId);
     },
-    [isCueRecording, isTimelineCueRecording, setTimelineCueLoop],
+    [broadcastCueEvent, isCueRecording, isTimelineCueRecording, setTimelineCueLoop],
   );
 
   const handleTimelineCueLoopClick = useCallback(
@@ -1297,8 +1675,19 @@ function LightingMode() {
         }
         return { ...prev, [cueId]: { progress: clamped, playing } };
       });
+      const isOwner = cuePlaybackOwnerRef.current.has(cueId);
+      if (!playing) {
+        if (isOwner) {
+          broadcastCueEvent({ kind: "timeline-progress", cueId, progress: clamped, playing: false });
+        }
+        cuePlaybackOwnerRef.current.delete(cueId);
+        return;
+      }
+      if (isOwner) {
+        broadcastCueEvent({ kind: "timeline-progress", cueId, progress: clamped, playing });
+      }
     },
-    [],
+    [broadcastCueEvent],
   );
 
   const handleSmoothChange = useCallback(
@@ -1407,6 +1796,152 @@ function LightingMode() {
     ],
   );
 
+  const sceneSync = variant !== "full" ? (
+    <LightingSceneSync
+      activeScene={activeScenePath}
+      refreshToken={sceneSyncToken}
+      onSceneError={handleSceneError}
+    />
+  ) : null;
+
+  const workspacePanel = (
+    <LightingWorkspacePanel
+      t={t}
+      scenes={scenes}
+      selectedScene={selectedScene}
+      scenesDir={scenesDir}
+      configScenePath={configScenePath}
+      configError={configError}
+      showCreator={showCreator}
+      sceneName={sceneName}
+      creating={creating}
+      onSceneNameChange={handleSceneNameChange}
+      onSceneChange={handleSceneChange}
+      onOpenCreator={openCreator}
+      onCloseCreator={closeCreator}
+      onCreateScene={handleCreateScene}
+      onOpenScenesDir={handleOpenScenesDir}
+      onSceneError={handleSceneError}
+      onCreateDevice={handleWorkspaceCreateDevice}
+      onFocusDevice={handleWorkspaceFocusDevice}
+    />
+  );
+
+  const cuesPanel = (
+    <LightingCuesPanel
+      t={t}
+      cueSlots={cueSlots}
+      cueById={cueById}
+      cueIsSet={cueIsSet}
+      cuePage={cuePage}
+      cueMaxPage={cueMaxPage}
+      onCuePagePrev={handleCuePagePrev}
+      onCuePageNext={handleCuePageNext}
+      onResetCue={handleResetCue}
+      onCueClick={handleCueClick}
+      onCuePointerDown={handleTimelineCuePointerDown}
+      onCuePointerUp={handleTimelineCuePointerUp}
+      onCueLoopClick={handleTimelineCueLoopClick}
+      isCueRecording={isCueRecording}
+      isTimelineCueRecording={isTimelineCueRecording}
+      shiftHeld={shiftHeld}
+      timelineCueSnapshots={timelineCueSnapshots}
+      timelineCueSnapshotsRef={timelineCueSnapshotsRef}
+      timelineCueProgress={timelineCueProgress}
+      smoothDisplay={smoothDisplay}
+      cueSmoothMs={cueSmoothMs}
+      onSmoothChange={handleSmoothChange}
+      cueGridRef={cueGridRef}
+    />
+  );
+
+  const bottomGroup = (
+    <Group
+      orientation="horizontal"
+      className="h-full"
+      groupRef={bottomGroupRef}
+      defaultLayout={panelLayouts?.bottomRow}
+      onLayoutChange={(layout) => handlePanelLayoutChange("bottomRow", layout)}
+    >
+      <Panel id="lighting-panel-cues" defaultSize={25} minSize={18} className="min-w-0">
+        {cuesPanel}
+      </Panel>
+      <Separator className="panel-resize-handle" />
+      <Panel id="lighting-panel-dmx" defaultSize={35} minSize={20} className="min-w-0">
+        <LightingDmxPanel
+          t={t}
+          activeBottomTab={activeBottomTab}
+          windowWidth={windowWidth}
+          dmxPage={dmxPage}
+          dmxMaxPage={dmxMaxPage}
+          channelsPage={channelsPage}
+          channelsMaxPage={channelsMaxPage}
+          onTabDmx={handleBottomTabDmx}
+          onTabChannels={handleBottomTabChannels}
+          onPrevPage={handleBottomPrev}
+          onNextPage={handleBottomNext}
+          isCueRecording={isCueRecording}
+          onToggleCueRecording={toggleCueRecording}
+          changedDmxChannels={changedDmxChannels}
+          highlightedChannelIds={highlightedChannelIds}
+          timelineRecording={isTimelineRecording}
+          timelineHighlightedChannelIds={timelineHighlightedChannelIds}
+          onDmxChannelChange={recordDmxChange}
+          onDmxChannelToggle={toggleDmxRecord}
+          onChannelIdChange={recordChannelIdChange}
+          onChannelIdToggle={toggleChannelIdRecord}
+          pageSize={PAGE_SIZE}
+          onChannelsTotalChange={setChannelsTotal}
+        />
+      </Panel>
+      <Separator className="panel-resize-handle" />
+      <Panel id="lighting-panel-timeline" defaultSize={40} minSize={25} className="min-w-0">
+        <LightingTimelinePanel
+          recordingDeviceIds={recordingDeviceIdSet}
+          selectedChannelIds={selectedChannelSets.channelIds}
+          resolveChannelTargets={resolveChannelTargets}
+          setDmxValue={setDmxValue}
+          isCueRecording={isCueRecording}
+          stopCueRecording={stopCueRecording}
+          isTimelineCueRecording={isTimelineCueRecording}
+          onToggleTimelineCueRecording={toggleTimelineCueRecording}
+          onTimelineRecordingChange={handleTimelineRecordingChange}
+          onTimelineActiveChannelsChange={handleTimelineActiveChannelsChange}
+          onProvideRecorder={handleProvideTimelineRecorder}
+          onProvideCueApi={handleProvideTimelineCueApi}
+          onCueProgress={handleTimelineCueProgress}
+        />
+      </Panel>
+    </Group>
+  );
+
+  if (variant === "bottom") {
+    return (
+      <main ref={layoutRef} className="h-full">
+        {sceneSync}
+        {bottomGroup}
+      </main>
+    );
+  }
+
+  if (variant === "workspace") {
+    return (
+      <main ref={layoutRef} className="h-full">
+        {sceneSync}
+        {workspacePanel}
+      </main>
+    );
+  }
+
+  if (variant === "cues") {
+    return (
+      <main ref={layoutRef} className="h-full">
+        {sceneSync}
+        {cuesPanel}
+      </main>
+    );
+  }
+
   return (
     <main ref={layoutRef} className="h-full">
       <Group
@@ -1429,7 +1964,7 @@ function LightingMode() {
                 t={t}
                 deviceTypes={deviceTypes}
                 canConfigureDevices={canConfigureDevices}
-                devicesRefresh={devicesRefresh}
+                devicesRefresh={devicesRefreshToken}
                 onSceneError={handleSceneError}
                 onShowConfig={handleShowConfigDevices}
                 onShowAutoAssign={handleShowAutoAssignModal}
@@ -1438,26 +1973,7 @@ function LightingMode() {
             </Panel>
             <Separator className="panel-resize-handle" />
             <Panel id="lighting-panel-center" defaultSize={60} minSize={25} className="min-w-0">
-              <LightingWorkspacePanel
-                t={t}
-                scenes={scenes}
-                selectedScene={selectedScene}
-                scenesDir={scenesDir}
-                configScenePath={configScenePath}
-                configError={configError}
-                showCreator={showCreator}
-                sceneName={sceneName}
-                creating={creating}
-                onSceneNameChange={handleSceneNameChange}
-                onSceneChange={handleSceneChange}
-                onOpenCreator={openCreator}
-                onCloseCreator={closeCreator}
-                onCreateScene={handleCreateScene}
-                onOpenScenesDir={handleOpenScenesDir}
-                onSceneError={handleSceneError}
-                onCreateDevice={handleWorkspaceCreateDevice}
-                onFocusDevice={handleWorkspaceFocusDevice}
-              />
+              {workspacePanel}
             </Panel>
             <Separator className="panel-resize-handle" />
             <Panel id="lighting-panel-right" defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
@@ -1473,83 +1989,7 @@ function LightingMode() {
         </Panel>
         <Separator className="panel-resize-handle" />
         <Panel id="lighting-main-bottom" defaultSize={35} minSize={200} maxSize={600} className="min-h-0">
-          <Group
-            orientation="horizontal"
-            className="h-full"
-            groupRef={bottomGroupRef}
-            defaultLayout={panelLayouts?.bottomRow}
-            onLayoutChange={(layout) => handlePanelLayoutChange("bottomRow", layout)}
-          >
-            <Panel id="lighting-panel-cues" defaultSize={25} minSize={18} className="min-w-0">
-          <LightingCuesPanel
-            t={t}
-            cueSlots={cueSlots}
-            cueById={cueById}
-            cueIsSet={cueIsSet}
-            cuePage={cuePage}
-            cueMaxPage={cueMaxPage}
-            onCuePagePrev={handleCuePagePrev}
-            onCuePageNext={handleCuePageNext}
-            onResetCue={handleResetCue}
-            onCueClick={handleCueClick}
-            onCuePointerDown={handleTimelineCuePointerDown}
-            onCuePointerUp={handleTimelineCuePointerUp}
-            onCueLoopClick={handleTimelineCueLoopClick}
-            isCueRecording={isCueRecording}
-            isTimelineCueRecording={isTimelineCueRecording}
-            shiftHeld={shiftHeld}
-            timelineCueSnapshots={timelineCueSnapshots}
-            timelineCueSnapshotsRef={timelineCueSnapshotsRef}
-            timelineCueProgress={timelineCueProgress}
-            smoothDisplay={smoothDisplay}
-            cueSmoothMs={cueSmoothMs}
-            onSmoothChange={handleSmoothChange}
-            cueGridRef={cueGridRef}
-          />
-            </Panel>
-            <Separator className="panel-resize-handle" />
-            <Panel id="lighting-panel-dmx" defaultSize={35} minSize={20} className="min-w-0">
-              <LightingDmxPanel
-                t={t}
-                activeBottomTab={activeBottomTab}
-                windowWidth={windowWidth}
-                dmxPage={dmxPage}
-                dmxMaxPage={dmxMaxPage}
-                channelsPage={channelsPage}
-                channelsMaxPage={channelsMaxPage}
-                onTabDmx={handleBottomTabDmx}
-                onTabChannels={handleBottomTabChannels}
-                onPrevPage={handleBottomPrev}
-                onNextPage={handleBottomNext}
-                isCueRecording={isCueRecording}
-                onToggleCueRecording={toggleCueRecording}
-                changedDmxChannels={changedDmxChannels}
-                highlightedChannelIds={highlightedChannelIds}
-                onDmxChannelChange={recordDmxChange}
-                onDmxChannelToggle={toggleDmxRecord}
-                onChannelIdChange={recordChannelIdChange}
-                onChannelIdToggle={toggleChannelIdRecord}
-                pageSize={PAGE_SIZE}
-                onChannelsTotalChange={setChannelsTotal}
-              />
-            </Panel>
-            <Separator className="panel-resize-handle" />
-            <Panel id="lighting-panel-timeline" defaultSize={40} minSize={25} className="min-w-0">
-              <LightingTimelinePanel
-                recordingDeviceIds={recordingDeviceIdSet}
-                selectedChannelIds={selectedChannelSets.channelIds}
-                resolveChannelTargets={resolveChannelTargets}
-                setDmxValue={setDmxValue}
-                isCueRecording={isCueRecording}
-                stopCueRecording={stopCueRecording}
-                isTimelineCueRecording={isTimelineCueRecording}
-                onToggleTimelineCueRecording={toggleTimelineCueRecording}
-                onProvideRecorder={handleProvideTimelineRecorder}
-                onProvideCueApi={handleProvideTimelineCueApi}
-                onCueProgress={handleTimelineCueProgress}
-              />
-            </Panel>
-          </Group>
+          {bottomGroup}
         </Panel>
       </Group>
       {showConfigDevicesWindow && (

@@ -467,6 +467,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
     const channelPlaceholder = t("lighting.placeholder.channel");
     const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
     const lastLoadedSceneRef = useRef<string | null>(null);
+    const lastRefreshRef = useRef<number | null>(null);
     const treeDevices = useMemo(() => devices.filter(isTreeDevice), [devices]);
     const treeDeviceIds = useMemo(
         () => new Set(treeDevices.map((device) => String(device.id))),
@@ -578,6 +579,11 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
             setSceneLayoutUnit(null);
             setSceneLoadedPath(null);
             lastLoadedSceneRef.current = null;
+            lastRefreshRef.current = null;
+            return;
+        }
+
+        if (lastLoadedSceneRef.current === activeScene && lastRefreshRef.current === refreshToken) {
             return;
         }
 
@@ -643,6 +649,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 setSceneTitle(title);
                 setSceneLoadedPath(activeScene);
                 lastLoadedSceneRef.current = activeScene;
+                lastRefreshRef.current = refreshToken;
             } catch (err: any) {
                 console.warn("Failed to load devices from scene", err);
                 if (!mounted) return;
@@ -660,6 +667,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 setSceneLayoutUnit(null);
                 setSceneLoadedPath(null);
                 lastLoadedSceneRef.current = null;
+                lastRefreshRef.current = null;
             } finally {
                 if (mounted) setLoading(false);
             }

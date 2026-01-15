@@ -10,6 +10,8 @@ type LightingTimelinePanelProps = {
   stopCueRecording: (reset?: boolean) => void;
   isTimelineCueRecording: boolean;
   onToggleTimelineCueRecording: () => void;
+  onTimelineRecordingChange?: (recording: boolean) => void;
+  onTimelineActiveChannelsChange?: (channels: Map<string, Set<string>>) => void;
   onProvideRecorder: (fn: ((channelId: string, raw: number, deviceId?: string) => void) | null) => void;
   onProvideCueApi: (api: TimelineCueApi | null) => void;
   onCueProgress: (cueId: string, progress: number, playing: boolean) => void;
@@ -24,6 +26,8 @@ const LightingTimelinePanel = memo(function LightingTimelinePanel({
   stopCueRecording,
   isTimelineCueRecording,
   onToggleTimelineCueRecording,
+  onTimelineRecordingChange,
+  onTimelineActiveChannelsChange,
   onProvideRecorder,
   onProvideCueApi,
   onCueProgress,
@@ -40,6 +44,8 @@ const LightingTimelinePanel = memo(function LightingTimelinePanel({
           stopCueRecording={stopCueRecording}
           isTimelineCueRecording={isTimelineCueRecording}
           onToggleTimelineCueRecording={onToggleTimelineCueRecording}
+          onTimelineRecordingChange={onTimelineRecordingChange}
+          onTimelineActiveChannelsChange={onTimelineActiveChannelsChange}
           onProvideRecorder={onProvideRecorder}
           onProvideCueApi={onProvideCueApi}
           onCueProgress={onCueProgress}

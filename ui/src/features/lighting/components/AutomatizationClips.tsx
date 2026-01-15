@@ -12,6 +12,8 @@ type AutomationClipsProps = {
   onChange?: (points: AutomationPoint[]) => void;
   curve?: boolean;
   minGap?: number;
+  snapStep?: number;
+  gridDivisions?: number;
   onGrabPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
   onBodyPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
 };
@@ -89,6 +91,8 @@ function AutomatizationClips({
   onChange,
   curve = true,
   minGap = 0.02,
+  snapStep,
+  gridDivisions,
   onGrabPointerDown,
   onBodyPointerDown,
 }: AutomationClipsProps) {
@@ -172,6 +176,15 @@ function AutomatizationClips({
     [onChange, value],
   );
 
+  const snapNormalizedX = useCallback(
+    (x: number) => {
+      if (!snapStep || snapStep <= 0) return x;
+      const stepped = Math.round(x / snapStep) * snapStep;
+      return clamp(stepped, 0, 1);
+    },
+    [snapStep],
+  );
+
   const getNormalized = useCallback((event: React.MouseEvent | React.PointerEvent) => {
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return null;
@@ -187,14 +200,15 @@ function AutomatizationClips({
       const sorted = [...points].sort((a, b) => a.x - b.x);
       const idx = sorted.findIndex((pt) => Math.abs(pt.x - normalized.x) < minGap);
       if (idx > 0 && idx < sorted.length - 1) {
-        const next = sorted.filter((pt) => pt.id !== sorted[idx].id);
-        updatePoints(next);
-        return;
-      }
-      const next = [...points, { id: `pt-${Date.now()}`, ...normalized }].sort((a, b) => a.x - b.x);
+      const next = sorted.filter((pt) => pt.id !== sorted[idx].id);
       updatePoints(next);
-    },
-    [getNormalized, minGap, points, updatePoints],
+      return;
+    }
+    const next = [...points, { id: `pt-${Date.now()}`, x: snapNormalizedX(normalized.x), y: normalized.y }]
+      .sort((a, b) => a.x - b.x);
+    updatePoints(next);
+  },
+    [getNormalized, minGap, points, snapNormalizedX, updatePoints],
   );
 
   const handlePointerDown = useCallback(
@@ -219,15 +233,16 @@ function AutomatizationClips({
       const next = sorted[index + 1];
       const minX = prev ? prev.x + minGap : 0;
       const maxX = next ? next.x - minGap : 1;
+      const clampedX = clamp(normalized.x, minX, maxX);
       const nextPoint = {
         ...sorted[index],
-        x: clamp(normalized.x, minX, maxX),
+        x: clamp(snapNormalizedX(clampedX), minX, maxX),
         y: clamp(normalized.y, 0, 1),
       };
       const updated = sorted.map((pt) => (pt.id === draggingId ? nextPoint : pt));
       updatePoints(updated);
     },
-    [draggingId, getNormalized, minGap, points, updatePoints],
+    [draggingId, getNormalized, minGap, points, snapNormalizedX, updatePoints],
   );
 
   const handlePointerUp = useCallback(() => {
@@ -331,7 +346,10 @@ function AutomatizationClips({
     window.addEventListener("pointerdown", handleOutsideClick);
     return () => window.removeEventListener("pointerdown", handleOutsideClick);
   }, [isPresetMenuOpen]);
-  const gridLines = useMemo(() => Array.from({ length: 11 }, (_, idx) => idx / 10), []);
+  const gridLines = useMemo(() => {
+    const divisions = Math.max(1, Math.round(gridDivisions ?? 10));
+    return Array.from({ length: divisions + 1 }, (_, idx) => idx / divisions);
+  }, [gridDivisions]);
   const path = useMemo(() => toPath(points, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, 12, curve), [curve, points]);
   const scaleX = viewScale.x || 1;
   const scaleY = viewScale.y || 1;

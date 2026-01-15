@@ -1,5 +1,6 @@
 import React, { memo } from "react";
 import Workspace from "../workspace/core";
+import ContextMenu from "../workspace/hooks/ContextMenu";
 import { WorkspaceViewProvider } from "../context/WorkspaceViewContext";
 import SceneErrorBoundary from "./SceneErrorBoundary";
 
@@ -137,6 +138,7 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
               <SceneErrorBoundary key={configScenePath} onError={onSceneError}>
                 <Workspace onCreateDevice={onCreateDevice} onFocusDevice={onFocusDevice} />
               </SceneErrorBoundary>
+              <ContextMenu />
             </WorkspaceViewProvider>
           ) : (
             <div className="flex h-full justify-center items-center">
