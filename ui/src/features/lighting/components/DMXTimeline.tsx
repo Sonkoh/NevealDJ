@@ -751,7 +751,7 @@ function DMXTimeline({
         if (!isRecordPointEffect(action.effectId)) return null;
         if (action.effectId === recordPointDotEffectId) {
             return (
-                <div className="timeline-record-point">
+                <div className="timeline-record-point cursor-pointer" title='Double Click for expand'>
                     <span className="timeline-record-point-diamond min-w-3 min-h-3 w-4 h-4" />
                 </div>
             );
@@ -1722,7 +1722,13 @@ function DMXTimeline({
                 });
             }
             const entry = { time: markerTime, deviceId: device, channelId: id, value, actionId };
-            timelineRecordsRef.current = [...timelineRecordsRef.current, entry].sort((a, b) => a.time - b.time);
+            const filtered = timelineRecordsRef.current.filter(
+                (record) =>
+                    record.actionId !== actionId
+                    || record.deviceId !== device
+                    || record.channelId !== id,
+            );
+            timelineRecordsRef.current = [...filtered, entry].sort((a, b) => a.time - b.time);
             centerTimelineOnTime(markerTime);
             if (onTimelineActiveChannelsChange) {
                 const map = buildActiveChannelMap([actionId]);
