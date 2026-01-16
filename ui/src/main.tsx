@@ -86,7 +86,7 @@ const App = () => {
   }
 
   return isDeckOnlyView ? (
-    <Suspense fallback={<div className="p-4 text-xs text-gray-400">Loading...</div>}>
+    <Suspense fallback={<div className="p-4 text-xs text-gray-400">{t("common.loading")}</div>}>
       <Deck id={deckId} disableExpand />
     </Suspense>
   ) : (
@@ -98,7 +98,7 @@ const App = () => {
         onChangeMode={setMode}
       />
       <div className='h-[calc(100vh-27px)]'>
-        <Suspense fallback={<div className="p-4 text-xs text-gray-400">Loading...</div>}>
+        <Suspense fallback={<div className="p-4 text-xs text-gray-400">{t("common.loading")}</div>}>
           <div className={mode === "lighting" ? "h-full w-full" : "hidden h-full w-full"}>
             <LightingProvider>
               <ErrorBoundary>

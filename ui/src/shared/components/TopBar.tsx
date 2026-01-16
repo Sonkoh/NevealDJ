@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
+import { useI18n } from "../../i18n";
 
 export type ModeKey = "dj" | "lighting" | "video";
 
@@ -9,11 +10,6 @@ type TopBarProps = {
     onChangeMode: (mode: ModeKey) => void;
 };
 
-const MODES: Array<{ key: ModeKey; label: string }> = [
-    { key: "dj", label: "DJ Mode" },
-    { key: "lighting", label: "Lighting Mode" },
-];
-
 type WindowState = {
     isMaximized: boolean;
     isMinimized: boolean;
@@ -21,6 +17,7 @@ type WindowState = {
 };
 
 function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopBarProps) {
+    const { t } = useI18n();
     const handleDragMouseDown = (event: MouseEvent<HTMLDivElement>) => {
         if (event.button !== 0) return;
         const target = event.target as HTMLElement | null;
@@ -51,7 +48,13 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
         handleDecksChange(event.target.value);
     };
 
-    const modeButtons = useMemo(() => MODES, []);
+    const modeButtons = useMemo(
+        () => [
+            { key: "dj" as const, label: t("topbar.mode.dj") },
+            { key: "lighting" as const, label: t("topbar.mode.lighting") },
+        ],
+        [t],
+    );
     const isMac = useMemo(() => {
         if (typeof navigator === "undefined") return false;
         const platform = navigator.platform || "";
@@ -140,12 +143,12 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
             <div className="flex gap-4 items-center">
                 {isMac ? (
                     windowState.isFullScreen ? (
-                        <h1 className="text-sm text-gray-500">NevealDJ</h1>
+                        <h1 className="text-sm text-gray-500">{t("app.name")}</h1>
                     ) : (
                         <div className="w-[50px] h-full"></div>
                     )
                 ) : (
-                    <h1 className="text-sm text-gray-500">NevealDJ</h1>
+                    <h1 className="text-sm text-gray-500">{t("app.name")}</h1>
                 )}
                 <label
                     data-no-drag="true"
@@ -160,13 +163,15 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                         id="topbar-decks"
                         className="border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
                     >
-                        <option value="2">2 Decks</option>
-                        <option value="4">4 Decks</option>
-                        <option value="6">6 Decks</option>
+                        <option value="2">{t("topbar.decks.2")}</option>
+                        <option value="4">{t("topbar.decks.4")}</option>
+                        <option value="6">{t("topbar.decks.6")}</option>
                     </select>
                     <i className="pi pi-angle-right"></i>
                 </label>
-                <button className="border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.6em] cursor-pointer">CONFIG</button>
+                <button className="border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.6em] cursor-pointer">
+                    {t("topbar.config")}
+                </button>
             </div>
             <main className="flex flex-row module-1 h-full">
                 {modeButtons.map((btn) => {
@@ -196,7 +201,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                         onClick={handleMinimize}
                         disabled={windowState.isMaximized || windowState.isFullScreen}
                         className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-gray-900 hover:border-red-800"
-                        title={"Minimize Window"}
+                        title={t("window.minimize")}
                     >
                         <i className="pi pi-minus text-[.8em] relative top-[1px] end-[1px]"></i>
                     </button>
@@ -208,7 +213,11 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                         onMouseEnter={handleSnapHover}
                         onMouseLeave={handleSnapHoverEnd}
                         className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-gray-900 hover:border-red-800"
-                        title={windowState.isMaximized || windowState.isFullScreen ? "Restore Window" : "Maximize Window"}
+                        title={
+                            windowState.isMaximized || windowState.isFullScreen
+                                ? t("window.restore")
+                                : t("window.maximize")
+                        }
                     >
                         <i className={`pi ${(windowState.isMaximized || windowState.isFullScreen) ? "pi-window-minimize" : "pi-window-maximize"} text-[.8em] relative top-[1px] end-[1px]`}></i>
                     </button>
@@ -218,7 +227,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                         type="button"
                         onClick={handleClose}
                         className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-[#E81123] hover:border-red-800"
-                        title={"Close Window"}
+                        title={t("window.close")}
                     >
                         <i className="pi pi-times text-[.8em] relative top-[1px] end-[1px]"></i>
                     </button>

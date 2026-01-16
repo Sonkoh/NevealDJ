@@ -1,4 +1,5 @@
 import React from 'react';
+import { I18nContext } from "../../i18n";
 
 type Props = {
   children: React.ReactNode;
@@ -10,6 +11,9 @@ type State = {
 };
 
 export default class ErrorBoundary extends React.Component<Props, State> {
+  static contextType = I18nContext;
+  declare context: React.ContextType<typeof I18nContext>;
+
   constructor(props: Props) {
     super(props);
     this.state = { error: null };
@@ -35,16 +39,18 @@ export default class ErrorBoundary extends React.Component<Props, State> {
   }
 
   render() {
+    const { t } = this.context || { t: (_key: string, fallback?: string) => fallback || _key };
+
     if (this.state.error) {
       return (
         <div className="p-4 text-sm text-red-700 bg-red-50 h-full overflow-auto">
-          <strong>Se ha producido un error en la interfaz.</strong>
+          <strong>{t("errorBoundary.title")}</strong>
           <div className="mt-2">
-            <div><strong>Mensaje:</strong> {this.state.error?.message}</div>
+            <div><strong>{t("errorBoundary.messageLabel")}</strong> {this.state.error?.message}</div>
             {this.state.info?.componentStack ? (
               <pre className="mt-2 text-xs whitespace-pre-wrap">{this.state.info.componentStack}</pre>
             ) : null}
-            <div className="mt-3 text-xs text-gray-600">Abre la consola para más detalles.</div>
+            <div className="mt-3 text-xs text-gray-600">{t("errorBoundary.consoleHint")}</div>
           </div>
         </div>
       );

@@ -61,7 +61,7 @@ const LightingSidebar = memo(function LightingSidebar({
                 onClick={onShowAutoAssign}
                 className="px-2 h-5 flex items-center text-[.6em] font-semibold rounded-sm border cursor-pointer border-gray-700 transition-colors bg-gray-800 hover:bg-gray-700 text-gray-400"
               >
-                <span className="flex items-center gap-1">Auto</span>
+                <span className="flex items-center gap-1">{t("lighting.devices.auto")}</span>
               </button>
               <button
                 type="button"

@@ -786,7 +786,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                     <div className="module flex p-2">
                         <div className="flex flex-col justify-end relative z-10 gap-1">
                             <button className="rounded-full border bg-transparent size-5 flex items-center justify-center cursor-pointer">
-                                <b className="text-[.5em]">CUE</b>
+                                <b className="text-[.5em]">{t("deck.cue")}</b>
                             </button>
                             <button className="rounded-full border bg-transparent size-5 flex items-center justify-center cursor-pointer" onClick={handlePlaybackToggle}>
                                 <Icon name={deckData?.isPlaying ? "stop_solid" : "play_solid"} className="size-4 text-white" />
@@ -810,14 +810,14 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                                         textAnchor="middle"
                                         dominantBaseline="middle">
                                         <textPath href="#circlePath" fill="#999" startOffset='25%'>
-                                            SLIP   REV   VINYL
+                                            {t("deck.platter.topText")}
                                         </textPath>
                                     </text>
                                     <text className="text-[.4em]"
                                         textAnchor="middle"
                                         dominantBaseline="middle">
                                         <textPath href="#circlePathReverse" fill="#999" startOffset='25%'>
-                                            SYNC          MASTER
+                                            {t("deck.platter.bottomText")}
                                         </textPath>
                                     </text>
                                 </svg>
@@ -833,7 +833,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                                                         {platterBpmParts.decimals}
                                                     </span>
                                                 </div>
-                                                <p className={(pitch != 0 ? "text-red-800" : "text-gray-400") + " text-[.7em] -mt-0.5 text-center"}>{`${(pitch >= 0 ? "+" : "")}${pitch}%`} <span className="text-[.6em] -ml-0.5 text-gray-400">TMP</span></p></>
+                                                <p className={(pitch != 0 ? "text-red-800" : "text-gray-400") + " text-[.7em] -mt-0.5 text-center"}>{`${(pitch >= 0 ? "+" : "")}${pitch}%`} <span className="text-[.6em] -ml-0.5 text-gray-400">{t("deck.pitchTemp")}</span></p></>
                                         ) : ""}
                                     </div>
                                 </div>
@@ -868,7 +868,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                         style={{ top: `${faderPositionPercent}%` }}
                     />
                 </div>
-                <b className="text-[.6em] text-gray-500">TEMPO</b>
+                <b className="text-[.6em] text-gray-500">{t("deck.tempo")}</b>
             </div>
 
         </main>

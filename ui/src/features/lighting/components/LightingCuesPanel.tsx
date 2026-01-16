@@ -99,7 +99,7 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
               <div className="h-px w-full bg-red-300/80"></div>
               <div className="flex justify-between py-1 text-[.8em] items-center">
                 <i className="pi pi-refresh text-[.8em] text-red-300"></i>
-                <div>RESET</div>
+                <div>{t("lighting.cues.reset")}</div>
               </div>
             </div>
             {cueSlots.map((slot) => {
@@ -152,7 +152,7 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
                   onPointerDown={(event) => onCuePointerDown(slot.id, event)}
                   onPointerUp={(event) => onCuePointerUp(slot.id, event)}
                   onPointerCancel={(event) => onCuePointerUp(slot.id, event)}
-                  title="Shift + Click para borrar."
+                  title={t("lighting.cues.resetHint")}
                 >
                   {hasTimelineCue && isTimelineCuePlaying ? (
                     <div className="h-px w-full bg-white/30 relative overflow-hidden">
@@ -179,7 +179,7 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
                             event.stopPropagation();
                           }}
                           className="border-0 bg-transparent p-0 m-0 cursor-pointer"
-                          title={isLoopEnabled ? "Loop on" : "Loop off"}
+                          title={isLoopEnabled ? t("lighting.cues.loopOn") : t("lighting.cues.loopOff")}
                         >
                           <i className={`pi pi-replay text-[.7em] ${loopIconClass}`}></i>
                         </button>
@@ -195,7 +195,7 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
       </main>
       <main>
         <div className="module flex items-center justify-center min-h-7">
-          <p className="text-sm text-gray-400 font-bold">Smooth</p>
+          <p className="text-sm text-gray-400 font-bold">{t("lighting.cues.smooth")}</p>
         </div>
         <div className="module-1 h-full py-2 flex flex-col">
           <span className="inline-flex items-center rounded-sm bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 m-2 mt-0">

@@ -156,7 +156,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
                             rangeColor="var(--color-gray-700)"
                             className="cursor-grab active:cursor-grabbing"
                         />
-                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">HIGH</p>
+                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">{t("mixer.eq.high")}</p>
                     </div>
                     <div>
                         <Knob
@@ -178,7 +178,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
                             rangeColor="var(--color-gray-700)"
                             className="cursor-grab active:cursor-grabbing"
                         />
-                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">MID</p>
+                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">{t("mixer.eq.mid")}</p>
                     </div>
                     <div>
                         <Knob
@@ -200,7 +200,7 @@ function MixerFader({ deck, onVolumeChange, onLoadTrack, canLoad, isLoadingTrack
                             rangeColor="var(--color-gray-700)"
                             className="cursor-grab active:cursor-grabbing"
                         />
-                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">LOW</p>
+                        <p className="text-center text-gray-500 text-[.6em] font-bold leading-[.8em]">{t("mixer.eq.low")}</p>
                     </div>
                 </div>
             </div>
