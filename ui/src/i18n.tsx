@@ -53,7 +53,7 @@ const DEFAULT_STRINGS: LocaleStrings = {
     "lighting.device.defaultName": "Device {index}",
     "lighting.device.generic": "Device",
     "lighting.tab.dmx": "DMX",
-    "lighting.tab.channels": "Channels",
+    "lighting.tab.channels": "Controls",
     "lighting.channels.empty": "Select a device to view channels.",
     "lighting.cues.title": "Cues",
     "lighting.cues.record": "Record",

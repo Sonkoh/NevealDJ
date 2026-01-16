@@ -1,14 +1,15 @@
-# NevealDJ UI
+﻿# NevealDJ UI
 
-Electron + React/Vite front-end. Two virtual decks, mixer, waveform visualizer, async metadata/BPM analysis (via Rust engine), and multi-window support for popping out individual decks.
+Tauri v2 + React/Vite front-end with a Rust backend (sound_engine + lighting_engine). Custom topbar with Windows Snap Layout hover (via tauri-plugin-decorum).
 
 ## Features
-- Dual decks with play/pause, pitch fader, BPM/duration, waveform seek.
-- Mixer with per-deck volume faders (visible decks configurable in config).
+- Dual/multi decks with play/pause, pitch, BPM/duration, waveform seek.
+- Mixer with per-deck volume and configurable visible deck count.
 - Browser with folder tree, async metadata fetch, mini wave previews, and global error banner.
 - Waveform renderer (FFT-based bands + intensity) with smooth animation and seek handle.
-- Multi-window: decks can open in their own Electron window.
-- i18n: UI strings and app title come from locale files.
+- Lighting mode: scenes, devices, DMX universe, cues, layout units, and scene folders.
+- Multi-window: decks can open in their own window.
+- i18n: UI strings and app title from locale files.
 
 ## Install & run
 ```bash
@@ -16,7 +17,7 @@ cd ui
 npm install
 npm run dev           # Vite dev server (renderer)
 # In another shell:
-npm run tauri dev     # start Tauri app
+npm run tauri -- dev  # start Tauri app
 ```
 
 ## Build
@@ -28,12 +29,12 @@ npm run build
 ## Configuration
 - Example (tracked): `config/app-config.example.json`
 - Runtime (auto-generated, git-ignored): `config/app-config.json`
-  - `language`: `"en"` or any locale in `config/locales/`
+  - `language`: "en" or any locale in `config/locales/`
   - `mixer.visibleDeckCount`: decks shown in mixer (max 6)
-- Locales: `config/locales/*.json` (`app.name`, labels, errors, etc.). Add your own language and set `language` accordingly.
+- Locales: `config/locales/*.json` (`app.name`, labels, errors, etc.).
 
 ## Notes
-- Requires the native `sound_engine` addon to be built/available for IPC calls (BPM/analysis/playback).
+- The Tauri backend lives in `src-tauri/` and talks directly to the Rust engines.
 - `app-config.json` is normalized on startup; edit the example to share defaults.
 
-Enjoy the mix. 🎚️🎛️🎚️
+Enjoy the mix.
