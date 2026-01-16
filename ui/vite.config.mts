@@ -8,6 +8,10 @@ export default defineConfig({
   define: {
     'process.env.NODE_ENV': '"production"',
   },
+  server: {
+    port: 5173,
+    strictPort: true,
+  },
   build: {
     outDir: 'dist',
     sourcemap: true,

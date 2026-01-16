@@ -14,7 +14,7 @@ cd ui
 npm install
 npm run dev           # Vite renderer
 # in another terminal
-npm run electron:dev  # start electron (if configured)
+npm run tauri dev     # start Tauri app
 ```
 
 ## Quick start (Rust engine)

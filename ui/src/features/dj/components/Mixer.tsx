@@ -380,7 +380,14 @@ function Mixer({ visibleDeckCount: visibleProp, onVisibleDeckCountChange }: Mixe
                 });
             } catch (err) {
                 console.error("Mixer: failed to load track", err);
-                dispatchAppError(t("errors.trackLoad"), "Mixer");
+                const message =
+                    typeof err === "string"
+                        ? err
+                        : (err as { message?: string })?.message;
+                dispatchAppError(
+                    message ? `${t("errors.trackLoad")} (${message})` : t("errors.trackLoad"),
+                    "Mixer",
+                );
             } finally {
                 setLoadingDeckId((current) => (current === deckId ? null : current));
             }

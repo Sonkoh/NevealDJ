@@ -51,6 +51,39 @@ main {
   background-color: #020409;
 }
 
+div[data-tauri-decorum-tb] {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+button.decorum-tb-btn,
+button#decorum-tb-minimize,
+button#decorum-tb-maximize,
+button#decorum-tb-close {
+  width: 48px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: rgba(156, 163, 175, 1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+button.decorum-tb-btn:hover,
+button#decorum-tb-minimize:hover,
+button#decorum-tb-maximize:hover {
+  background: #1f1f1f;
+  color: #ffffff;
+}
+
+button#decorum-tb-close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+
 #root #bottom_bar {
   height: 24px;
   width: 100%;

@@ -5,6 +5,7 @@ import '@fontsource/nunito/600.css';
 import '@fontsource/nunito/700.css';
 import '@fontsource/dseg7-classic/400.css';
 import './index.css';
+import './shared/utils/tauriBridge';
 import TopBar, { type ModeKey } from './shared/components/TopBar.tsx';
 import { I18nProvider, useI18n } from './i18n';
 import 'primereact/resources/primereact.min.css'
@@ -28,6 +29,20 @@ const App = () => {
   const { t } = useI18n();
   const [visible, setVisible] = useState(2);
   const [mode, setMode] = useState<ModeKey>("dj");
+  const handleOpenScene = (bridge: any, filePath: string) => {
+    if (typeof filePath !== "string" || !filePath.trim()) return;
+    const pathValue = filePath.trim();
+    setMode("lighting");
+    bridge?.setActiveLightingScene?.(pathValue)?.catch?.((err: any) =>
+      console.warn("lighting set active failed", err),
+    );
+    bridge?.setConfig?.({ lighting: { path: pathValue } })?.catch?.((err: any) => {
+      console.warn("lighting config update failed", err);
+    });
+    window.dispatchEvent(
+      new CustomEvent("nevealdj:open-scene", { detail: { path: pathValue } }),
+    );
+  };
 
   useEffect(() => {
     (async () => {
@@ -47,19 +62,18 @@ const App = () => {
     const bridge = (window as any).nevealdj;
     if (!bridge?.onOpenFile) return;
     const unsubscribe = bridge.onOpenFile((filePath: string) => {
-      if (typeof filePath !== "string" || !filePath.trim()) return;
-      const pathValue = filePath.trim();
-      setMode("lighting");
-      bridge?.setActiveLightingScene?.(pathValue)?.catch?.((err: any) =>
-        console.warn("lighting set active failed", err),
-      );
-      bridge?.setConfig?.({ lighting: { path: pathValue } })?.catch?.((err: any) => {
-        console.warn("lighting config update failed", err);
-      });
-      window.dispatchEvent(
-        new CustomEvent("nevealdj:open-scene", { detail: { path: pathValue } }),
-      );
+      handleOpenScene(bridge, filePath);
     });
+    if (bridge?.getPendingOpenScene) {
+      bridge
+        .getPendingOpenScene()
+        .then((pending: string | null) => {
+          if (pending) {
+            handleOpenScene(bridge, pending);
+          }
+        })
+        .catch((err: any) => console.warn("pending scene lookup failed", err));
+    }
     return () => {
       if (typeof unsubscribe === "function") unsubscribe();
     };

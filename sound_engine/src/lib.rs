@@ -29,6 +29,7 @@ pub fn init() -> Result<()> {
     Ok(())
 }
 
+#[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct DeckState {
     pub id: u8,
@@ -63,6 +64,7 @@ impl From<&Deck> for DeckState {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct MixerState {
     pub master_volume: f64,
@@ -78,6 +80,7 @@ impl From<&Mixer> for MixerState {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct EngineState {
     pub mixer: MixerState,
@@ -253,6 +256,7 @@ pub struct HotCueMetadata {
     pub label: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct TrackMetadata {
     pub path: String,
@@ -264,6 +268,7 @@ pub struct TrackMetadata {
     pub waveform: Option<TrackWaveform>,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct TrackMetadataUpdate {
     pub title: Option<String>,
@@ -272,6 +277,7 @@ pub struct TrackMetadataUpdate {
     pub hot_cues: Option<Vec<HotCueMetadata>>,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct TrackWaveformBin {
     pub min: f64,
@@ -282,6 +288,7 @@ pub struct TrackWaveformBin {
     pub high: f64,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
 pub struct TrackWaveform {
     pub bins: Vec<TrackWaveformBin>,

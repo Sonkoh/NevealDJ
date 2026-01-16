@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
 
 export type ModeKey = "dj" | "lighting" | "video";
 
@@ -21,6 +21,23 @@ type WindowState = {
 };
 
 function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopBarProps) {
+    const handleDragMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        const target = event.target as HTMLElement | null;
+        if (target?.closest("button, select, input, textarea, a, [data-no-drag='true']")) {
+            return;
+        }
+        (window as any).nevealdj?.startDragging?.()?.catch?.((err: Error) => {
+            console.warn("TopBar: failed to start dragging", err);
+        });
+    };
+    const handleDragDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest("button, select, input, textarea, a, [data-no-drag='true']")) {
+            return;
+        }
+        handleToggleMaximize();
+    };
     const handleDecksChange = (next: number | string) => {
         const parsed = Number(next);
         if (!Number.isFinite(parsed) || parsed <= 0) return;
@@ -45,6 +62,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
         isMinimized: false,
         isFullScreen: false,
     });
+    const snapHoverTimer = useRef<number | null>(null);
 
     useEffect(() => {
         let unsub: (() => void) | null = null;
@@ -97,8 +115,28 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
         });
     };
 
+    const handleSnapHover = () => {
+        if (snapHoverTimer.current !== null) return;
+        snapHoverTimer.current = window.setTimeout(() => {
+            snapHoverTimer.current = null;
+            (window as any).nevealdj?.showSnapOverlay?.()?.catch?.((err: Error) => {
+                console.warn("TopBar: failed to show snap overlay", err);
+            });
+        }, 400);
+    };
+
+    const handleSnapHoverEnd = () => {
+        if (snapHoverTimer.current === null) return;
+        window.clearTimeout(snapHoverTimer.current);
+        snapHoverTimer.current = null;
+    };
+
     return (
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center module-1 px-2 gap-3 cursor-grab active:cursor-grabbing app-drag h-[26px]">
+        <div
+            onMouseDown={handleDragMouseDown}
+            onDoubleClick={handleDragDoubleClick}
+            className="grid grid-cols-[1fr_auto_1fr] items-center module-1 ps-2 gap-3 h-[26px]"
+        >
             <div className="flex gap-4 items-center">
                 {isMac ? (
                     windowState.isFullScreen ? (
@@ -110,15 +148,17 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                     <h1 className="text-sm text-gray-500">NevealDJ</h1>
                 )}
                 <label
+                    data-no-drag="true"
                     htmlFor="topbar-decks"
-                    className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer app-no-drag"
+                    className="text-sm text-gray-500 w-100px flex items-center justify-between gap-2 cursor-pointer"
                 >
                     <i className="pi pi-angle-left"></i>
                     <select
+                        data-no-drag="true"
                         value={visibleCount}
                         onChange={handleSelectChange}
                         id="topbar-decks"
-                        className="border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer app-no-drag"
+                        className="border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
                     >
                         <option value="2">2 Decks</option>
                         <option value="4">4 Decks</option>
@@ -126,68 +166,67 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
                     </select>
                     <i className="pi pi-angle-right"></i>
                 </label>
+                <button className="border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.6em] cursor-pointer">CONFIG</button>
             </div>
             <main className="flex flex-row module-1 h-full">
                 {modeButtons.map((btn) => {
                     const active = btn.key === mode;
                     return (
                         <button
+                            data-no-drag="true"
                             key={btn.key}
                             type="button"
                             onClick={() => onChangeMode(btn.key)}
                             className={`module border-0 border-t-2  px-4 cursor-pointer flex items-center justify-center h-full ${active
                                 ? "border-emerald-400 text-emerald-200"
                                 : "border-transparent text-gray-500 hover:text-gray-300"
-                                } app-no-drag`}
+                                }`}
                         >
                             {btn.label}
                         </button>
                     );
                 })}
             </main>
-            <div className="flex justify-end gap-1">
-                {/* Settings */}
-                <button
-                    type="button"
-                    className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer app-no-drag"
-                    title={"Settings"}
-                >
-                    <i className="pi pi-cog text-gray-800 text-[.8em]"></i>
-                </button>
-                {/* Minimize Window */}
-                <button
-                    type="button"
-                    onClick={handleMinimize}
-                    disabled={windowState.isMaximized || windowState.isFullScreen}
-                    className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer app-no-drag disabled:opacity-40 disabled:cursor-not-allowed"
-                    title={"Minimize Window"}
-                >
-                    <i className="pi pi-minus text-gray-800 text-[.8em]"></i>
-                </button>
-                {/* Maximize / Restore */}
-                <button
-                    type="button"
-                    onClick={handleToggleMaximize}
-                    className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 hover:bg-gray-900 cursor-pointer app-no-drag"
-                    title={windowState.isMaximized || windowState.isFullScreen ? "Restore Window" : "Maximize Window"}
-                >
-                    <i
-                        className={`pi ${(windowState.isMaximized || windowState.isFullScreen) ? "pi-window-minimize" : "pi-window-maximize"} text-gray-800 text-[.8em]`}
-                    ></i>
-                </button>
-                {/* Close */}
-                <button
-                    type="button"
-                    onClick={handleClose}
-                    className="border-gray-900 border-solid border rounded size-6 flex items-center justify-center bg-gray-950 text-gray-800 hover:bg-red-950 hover:text-red-800 hover:border-red-800 cursor-pointer transition-colors app-no-drag"
-                    title={"Close Window"}
-                >
-                    <i className="pi pi-times text-[.8em]"></i>
-                </button>
-            </div>
-        </div>
+            {isMac ? null : (
+                <div className="flex h-full justify-end">
+                    {/* Minimize Window */}
+                    <button
+                        data-no-drag="true"
+                        type="button"
+                        onClick={handleMinimize}
+                        disabled={windowState.isMaximized || windowState.isFullScreen}
+                        className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-gray-900 hover:border-red-800"
+                        title={"Minimize Window"}
+                    >
+                        <i className="pi pi-minus text-[.8em] relative top-[1px] end-[1px]"></i>
+                    </button>
+                    {/* Maximize / Restore */}
+                    <button
+                        data-no-drag="true"
+                        type="button"
+                        onClick={handleToggleMaximize}
+                        onMouseEnter={handleSnapHover}
+                        onMouseLeave={handleSnapHoverEnd}
+                        className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-gray-900 hover:border-red-800"
+                        title={windowState.isMaximized || windowState.isFullScreen ? "Restore Window" : "Maximize Window"}
+                    >
+                        <i className={`pi ${(windowState.isMaximized || windowState.isFullScreen) ? "pi-window-minimize" : "pi-window-maximize"} text-[.8em] relative top-[1px] end-[1px]`}></i>
+                    </button>
+                    {/* Close */}
+                    <button
+                        data-no-drag="true"
+                        type="button"
+                        onClick={handleClose}
+                        className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-[#E81123] hover:border-red-800"
+                        title={"Close Window"}
+                    >
+                        <i className="pi pi-times text-[.8em] relative top-[1px] end-[1px]"></i>
+                    </button>
+                </div>
+            )}
+        </div >
     );
 }
 
 export default TopBar;
- 
+

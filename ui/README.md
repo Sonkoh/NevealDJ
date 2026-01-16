@@ -16,7 +16,7 @@ cd ui
 npm install
 npm run dev           # Vite dev server (renderer)
 # In another shell:
-npm run electron:dev  # start Electron if configured
+npm run tauri dev     # start Tauri app
 ```
 
 ## Build
