@@ -177,6 +177,9 @@ const bridge = {
   logError: (payload: { message: string; stack?: string; extra?: unknown }) =>
     invoke("log_error", { payload }),
   showSnapOverlay: async () => {
+    if (typeof navigator !== "undefined" && /mac os|macos|iphone|ipad|ipod/i.test(navigator.userAgent)) {
+      return;
+    }
     await appWindow.setFocus();
     return invoke("plugin:decorum|show_snap_overlay");
   },
