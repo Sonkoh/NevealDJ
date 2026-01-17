@@ -437,6 +437,11 @@ function DMXTimeline({
         return [...filled, emptyRow];
     }, []);
 
+    useEffect(() => {
+        if (timelineEditorData.length >= 2) return;
+        setTimelineEditorData((prev) => ensureTrailingEmptyRow(prev));
+    }, [ensureTrailingEmptyRow, setTimelineEditorData, timelineEditorData.length]);
+
     const handleActionSelect = useCallback((actionId: string | null) => {
         const ids = actionId ? [actionId] : [];
         try {
