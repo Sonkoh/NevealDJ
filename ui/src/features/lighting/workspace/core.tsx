@@ -309,7 +309,7 @@ function Workspace() {
         const device = deviceTypeEntry?.device ?? PALETTE.find((p) => p.ID === deviceId);
         const target = stageRef.current ?? (event.currentTarget as HTMLElement);
         const point = target ? Cursor.getRelativePoint(target, event.clientX, event.clientY, pan, zoom) : null;
-        const scene = selectedScene && selectedScene !== "none" ? selectedScene : null;
+        const scene = configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
         if (!device || !point || !scene) return;
         try {
             const created = await device.create(scene, point, deviceTypeEntry?.id);

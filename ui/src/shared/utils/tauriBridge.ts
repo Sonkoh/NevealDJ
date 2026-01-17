@@ -15,13 +15,28 @@ type WindowState = {
   isFullScreen: boolean;
 };
 
-const appWindow = getCurrentWindow();
+let appWindow: ReturnType<typeof getCurrentWindow> | null = null;
+const getAppWindow = () => {
+  if (appWindow) return appWindow;
+  try {
+    appWindow = getCurrentWindow();
+  } catch (err) {
+    return null;
+  }
+  return appWindow;
+};
 
-const getWindowState = async (): Promise<WindowState> => ({
-  isMaximized: await appWindow.isMaximized(),
-  isMinimized: await appWindow.isMinimized(),
-  isFullScreen: await appWindow.isFullscreen(),
-});
+const getWindowState = async (): Promise<WindowState> => {
+  const win = getAppWindow();
+  if (!win) {
+    return { isMaximized: false, isMinimized: false, isFullScreen: false };
+  }
+  return {
+    isMaximized: await win.isMaximized(),
+    isMinimized: await win.isMinimized(),
+    isFullScreen: await win.isFullscreen(),
+  };
+};
 
 const onWindowState = (callback: (state: WindowState) => void) => {
   let alive = true;
@@ -57,9 +72,12 @@ const onWindowState = (callback: (state: WindowState) => void) => {
       void emitState();
     }, 500);
   };
+  const win = getAppWindow();
   const unsubscribers: Array<() => void> = [];
-  appWindow.onResized(schedule).then((unsub) => unsubscribers.push(unsub));
-  appWindow.onFocusChanged(schedule).then((unsub) => unsubscribers.push(unsub));
+  if (win) {
+    win.onResized(schedule).then((unsub) => unsubscribers.push(unsub));
+    win.onFocusChanged(schedule).then((unsub) => unsubscribers.push(unsub));
+  }
   schedule();
   return () => {
     alive = false;
@@ -96,22 +114,24 @@ const openDeckWindow = async (payload: ExpandWindowPayload) => {
 const bridge = {
   ping: () => invoke<string>("ping_engine"),
   expandWindow: (payload: ExpandWindowPayload) => openDeckWindow(payload),
-  startDragging: () => appWindow.startDragging(),
-  minimizeWindow: () => appWindow.minimize(),
-  maximizeWindow: () => appWindow.maximize(),
+  startDragging: () => getAppWindow()?.startDragging(),
+  minimizeWindow: () => getAppWindow()?.minimize(),
+  maximizeWindow: () => getAppWindow()?.maximize(),
   restoreWindow: async () => {
-    if (await appWindow.isFullscreen()) {
-      return appWindow.setFullscreen(false);
+    const win = getAppWindow();
+    if (!win) return undefined;
+    if (await win.isFullscreen()) {
+      return win.setFullscreen(false);
     }
-    if (await appWindow.isMaximized()) {
-      return appWindow.unmaximize();
+    if (await win.isMaximized()) {
+      return win.unmaximize();
     }
-    if (await appWindow.isMinimized()) {
-      return appWindow.unminimize();
+    if (await win.isMinimized()) {
+      return win.unminimize();
     }
     return undefined;
   },
-  closeWindow: () => appWindow.close(),
+  closeWindow: () => getAppWindow()?.close(),
   getWindowState,
   onWindowState,
   onOpenFile: (callback: (filePath: string) => void) => {
@@ -210,7 +230,7 @@ const bridge = {
     if (typeof navigator !== "undefined" && /mac os|macos|iphone|ipad|ipod/i.test(navigator.userAgent)) {
       return;
     }
-    await appWindow.setFocus();
+    await getAppWindow()?.setFocus();
     return invoke("plugin:decorum|show_snap_overlay");
   },
 };

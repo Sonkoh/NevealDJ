@@ -29,6 +29,7 @@ const LightingSceneSync = function LightingSceneSync({
     setCueSmoothMs,
     setSceneLayoutUnit,
     setSceneLoadedPath,
+    setSceneName,
   } = useLightingContext();
   const lastLoadedSceneRef = useRef<string | null>(null);
   const lastRefreshRef = useRef<number | null>(null);
@@ -42,6 +43,7 @@ const LightingSceneSync = function LightingSceneSync({
       setCueSmoothMs(0);
       setSceneLayoutUnit(null);
       setSceneLoadedPath(null);
+      setSceneName(null);
       lastLoadedSceneRef.current = null;
       lastRefreshRef.current = null;
       return;
@@ -91,6 +93,10 @@ const LightingSceneSync = function LightingSceneSync({
         const cues = normalizeCues(Array.isArray(scene?.cues) ? scene.cues : []);
         const smoothRaw = scene?.cue_smooth_ms ?? scene?.cueSmoothMs ?? scene?.cueSmooth;
         const smoothMs = Number(smoothRaw);
+        const sceneName =
+          typeof scene?.name === "string" && scene.name.trim()
+            ? scene.name.trim()
+            : null;
         const layoutUnit =
           typeof scene?.layout_unit === "string"
             ? scene.layout_unit
@@ -104,6 +110,7 @@ const LightingSceneSync = function LightingSceneSync({
         setCueSmoothMs(Number.isFinite(smoothMs) ? Math.max(0, Math.round(smoothMs)) : 0);
         setSceneLayoutUnit(layoutUnit);
         setSceneLoadedPath(activeScene);
+        setSceneName(sceneName);
       } catch (err: any) {
         if (!mounted) return;
         const message =
@@ -117,6 +124,7 @@ const LightingSceneSync = function LightingSceneSync({
         setCueSmoothMs(0);
         setSceneLayoutUnit(null);
         setSceneLoadedPath(null);
+        setSceneName(null);
         onSceneError?.(message);
       }
     })();

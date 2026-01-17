@@ -443,26 +443,44 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     const {
         devices,
         setDevices,
+        setDeviceTypes,
         deviceFolders,
         setDeviceFolders,
+        configScenePath,
         selectedScene,
+        scenes,
+        sceneName,
+        setSceneName,
         selectedDeviceIds,
         setSelectedDeviceIds,
         activeDeviceId,
         setActiveDeviceId,
+        setCues,
+        setCueSmoothMs,
+        setSceneLayoutUnit,
+        setSceneLoadedPath,
     } = useLightingContext();
     const containerRef = useRef<HTMLDivElement>(null);
-    const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
+    const activeScene =
+        configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+    const [sceneTitleOverride, setSceneTitleOverride] = useState<string | null>(null);
     const sceneTitle = useMemo(() => {
+        if (sceneName && sceneName.trim()) return sceneName.trim();
+        if (sceneTitleOverride && sceneTitleOverride.trim()) return sceneTitleOverride.trim();
+        if (activeScene) {
+            const meta = scenes.find((scene) => scene.path === activeScene);
+            if (meta?.name && meta.name.trim()) return meta.name.trim();
+        }
         if (!activeScene) return t("lighting.scene.defaultName");
         const file = activeScene.split(/[\\/]/).pop();
         return file || t("lighting.scene.defaultName");
-    }, [activeScene, t]);
+    }, [activeScene, sceneName, sceneTitleOverride, scenes, t]);
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
     const lastDevicesKeyRef = useRef<string>("");
     const [channelInput, setChannelInput] = useState<string>("");
     const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>([]);
-    const [dndRootElement, setDndRootElement] = useState<Node | null>(null);
+    const [dndRootElement, setDndRootElement] = useState<HTMLElement | null>(null);
+    const [treeHeight, setTreeHeight] = useState<number>(300);
     const channelPlaceholder = t("lighting.placeholder.channel");
     const treeDevices = useMemo(() => devices.filter(isTreeDevice), [devices]);
     const treeDeviceIds = useMemo(
@@ -486,6 +504,179 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
         if (!containerRef.current) return;
         setDndRootElement(containerRef.current);
     }, []);
+
+    const fallbackLoadedSceneRef = useRef<string | null>(null);
+    const fallbackLoadingRef = useRef<boolean>(false);
+
+    useEffect(() => {
+        if (!activeScene) {
+            fallbackLoadedSceneRef.current = null;
+            return;
+        }
+        if (devices.length || treeDevices.length) {
+            fallbackLoadedSceneRef.current = activeScene;
+            return;
+        }
+        if (fallbackLoadingRef.current || fallbackLoadedSceneRef.current === activeScene) return;
+        const api = (window as any).nevealdj;
+        if (!api?.readLightingScene) return;
+        fallbackLoadingRef.current = true;
+        let mounted = true;
+        (async () => {
+            try {
+                const scene = await api.readLightingScene(activeScene);
+                if (!mounted) return;
+                const rawDeviceTypes = Array.isArray(scene?.device_types)
+                    ? scene.device_types
+                    : Array.isArray(scene?.deviceTypes)
+                        ? scene.deviceTypes
+                        : [];
+                const normalizedTypes = normalizeSceneDeviceTypes(rawDeviceTypes);
+                const deviceNameTemplate = t("lighting.device.defaultName", "Device {index}");
+                const getDefaultDeviceName = (index: number) =>
+                    deviceNameTemplate.replace("{index}", String(index + 1));
+                const list = normalizeDevices(
+                    Array.isArray(scene?.devices) ? scene.devices : [],
+                    normalizedTypes,
+                    getDefaultDeviceName,
+                );
+                const decorations = normalizeDecorations(
+                    Array.isArray(scene?.decorations)
+                        ? scene.decorations
+                        : Array.isArray(scene?.trusses)
+                            ? scene.trusses
+                            : [],
+                    t("lighting.deviceLabel.truss"),
+                );
+                const folders = normalizeDeviceFolders(
+                    Array.isArray(scene?.device_folders)
+                        ? scene.device_folders
+                        : Array.isArray(scene?.deviceFolders)
+                            ? scene.deviceFolders
+                            : [],
+                );
+                const cues = normalizeCues(Array.isArray(scene?.cues) ? scene.cues : []);
+                const smoothRaw = scene?.cue_smooth_ms ?? scene?.cueSmoothMs ?? scene?.cueSmooth;
+                const smoothMs = Number(smoothRaw);
+                const layoutUnit =
+                    typeof scene?.layout_unit === "string"
+                        ? scene.layout_unit
+                        : typeof scene?.layoutUnit === "string"
+                            ? scene.layoutUnit
+                            : null;
+                const nextName =
+                    typeof scene?.name === "string" && scene.name.trim() ? scene.name.trim() : null;
+                setDevices([...decorations, ...list]);
+                setDeviceTypes(normalizedTypes);
+                setDeviceFolders(folders);
+                setCues(cues);
+                setCueSmoothMs(Number.isFinite(smoothMs) ? Math.max(0, Math.round(smoothMs)) : 0);
+                setSceneLayoutUnit(layoutUnit);
+                setSceneLoadedPath(activeScene);
+                setSceneName(nextName);
+            } catch (err) {
+                // ignore; LightingSceneSync will handle if available
+            } finally {
+                if (mounted) {
+                    fallbackLoadedSceneRef.current = activeScene;
+                    fallbackLoadingRef.current = false;
+                }
+            }
+        })();
+        return () => {
+            mounted = false;
+        };
+    }, [
+        activeScene,
+        devices.length,
+        treeDevices.length,
+        setCueSmoothMs,
+        setCues,
+        setDeviceFolders,
+        setDeviceTypes,
+        setDevices,
+        setSceneLayoutUnit,
+        setSceneLoadedPath,
+        setSceneName,
+        t,
+    ]);
+
+    useEffect(() => {
+        if (!activeScene) {
+            setSceneTitleOverride(null);
+            return;
+        }
+        if (sceneName && sceneName.trim()) {
+            setSceneTitleOverride(null);
+            return;
+        }
+        let mounted = true;
+        (async () => {
+            try {
+                const scene = await (window as any).nevealdj?.readLightingScene?.(activeScene);
+                if (!mounted) return;
+                const name =
+                    typeof scene?.name === "string" && scene.name.trim() ? scene.name.trim() : null;
+                setSceneTitleOverride(name);
+            } catch (err) {
+                if (!mounted) return;
+                setSceneTitleOverride(null);
+            }
+        })();
+        return () => {
+            mounted = false;
+        };
+    }, [activeScene, sceneName]);
+
+    useEffect(() => {
+        let raf: number | null = null;
+        let retryTimer: ReturnType<typeof setTimeout> | null = null;
+        const updateHeight = () => {
+            const node = containerRef.current;
+            if (!node) return;
+            const measure = () => {
+                const styles = getComputedStyle(node);
+                const padding =
+                    (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
+                const height = node.getBoundingClientRect().height || node.clientHeight || 0;
+                const next = height - padding;
+                setTreeHeight((prev) => {
+                    if (next <= 0) return prev;
+                    return prev === next ? prev : next;
+                });
+                if (next <= 0 && retryTimer === null) {
+                    retryTimer = setTimeout(() => {
+                        retryTimer = null;
+                        updateHeight();
+                    }, 50);
+                }
+            };
+            if (typeof requestAnimationFrame !== "undefined") {
+                raf = requestAnimationFrame(measure);
+            } else {
+                measure();
+            }
+        };
+        updateHeight();
+        const el = containerRef.current;
+        let observer: ResizeObserver | null = null;
+        if (typeof ResizeObserver !== "undefined" && el) {
+            observer = new ResizeObserver(updateHeight);
+            observer.observe(el);
+        }
+        if (typeof window === "undefined") return;
+        window.addEventListener("resize", updateHeight);
+        return () => {
+            observer?.disconnect();
+            if (raf !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(raf);
+            }
+            if (retryTimer) {
+                clearTimeout(retryTimer);
+            }
+            window.removeEventListener("resize", updateHeight);
+        };
+    }, [activeScene]);
 
     useEffect(() => {
         setSelectedFolderIds((prev) => {
@@ -1130,7 +1321,6 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     if (!activeScene) {
         return null;
     }
-
     return (
         <div
             ref={containerRef}
@@ -1140,6 +1330,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
         >
             <Tree
                 ref={internalTreeRef}
+                key={activeScene}
                 data={treeData}
                 openByDefault
                 dndRootElement={dndRootElement ?? undefined}
@@ -1150,7 +1341,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
                 onSelect={handleSelect}
                 onMove={handleMove}
                 onRename={handleRename}
-                height={Math.max(0, containerRef.current?.clientHeight ?? 300)}
+                height={treeHeight}
                 width="100%"
                 className="h-full"
             >
