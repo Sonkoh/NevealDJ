@@ -68,6 +68,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
     const snapHoverTimer = useRef<number | null>(null);
 
     useEffect(() => {
+        if (isMac) return;
         let unsub: (() => void) | null = null;
         (async () => {
             try {
@@ -95,15 +96,17 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
         return () => {
             if (unsub) unsub();
         };
-    }, []);
+    }, [isMac]);
 
     const handleMinimize = () => {
+        if (isMac) return;
         (window as any).nevealdj?.minimizeWindow?.()?.catch?.((err: Error) => {
             console.warn("TopBar: failed to minimize window", err);
         });
     };
 
     const handleToggleMaximize = () => {
+        if (isMac) return;
         const api = (window as any).nevealdj;
         const isZoomed = windowState.isMaximized || windowState.isFullScreen;
         const action = isZoomed ? api?.restoreWindow : api?.maximizeWindow;
@@ -113,6 +116,7 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
     };
 
     const handleClose = () => {
+        if (isMac) return;
         (window as any).nevealdj?.closeWindow?.()?.catch?.((err: Error) => {
             console.warn("TopBar: failed to close window", err);
         });
@@ -238,4 +242,3 @@ function TopBar({ visibleCount, onChangeVisibleCount, mode, onChangeMode }: TopB
 }
 
 export default TopBar;
-

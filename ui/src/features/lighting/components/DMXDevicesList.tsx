@@ -437,37 +437,33 @@ function Node({ node, style, dragHandle, channelDigits, placeholder }: NodeRende
 
 // devices and selectedDeviceIds are managed inside the component (hooks must not run at module scope)
 
-function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
+function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<TreeItem>>(null);
     const { t } = useI18n();
     const {
         devices,
         setDevices,
-        setDeviceTypes,
         deviceFolders,
         setDeviceFolders,
         selectedScene,
         selectedDeviceIds,
         setSelectedDeviceIds,
+        activeDeviceId,
         setActiveDeviceId,
-        setSceneLayoutUnit,
-        setSceneLoadedPath,
-        setCues,
-        setCueSmoothMs,
     } = useLightingContext();
     const containerRef = useRef<HTMLDivElement>(null);
-    const [containerHeight, setContainerHeight] = useState<number>(300);
-    const [sceneTitle, setSceneTitle] = useState<string>(() => t("lighting.scene.defaultName"));
-    const [loading, setLoading] = useState<boolean>(false);
-    const [error, setError] = useState<string | null>(null);
+    const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
+    const sceneTitle = useMemo(() => {
+        if (!activeScene) return t("lighting.scene.defaultName");
+        const file = activeScene.split(/[\\/]/).pop();
+        return file || t("lighting.scene.defaultName");
+    }, [activeScene, t]);
     const [channelsById, setChannelsById] = useState<Record<string, string>>({});
+    const lastDevicesKeyRef = useRef<string>("");
     const [channelInput, setChannelInput] = useState<string>("");
     const [selectedFolderIds, setSelectedFolderIds] = useState<string[]>([]);
     const [dndRootElement, setDndRootElement] = useState<Node | null>(null);
     const channelPlaceholder = t("lighting.placeholder.channel");
-    const activeScene = selectedScene && selectedScene !== "none" ? selectedScene : null;
-    const lastLoadedSceneRef = useRef<string | null>(null);
-    const lastRefreshRef = useRef<number | null>(null);
     const treeDevices = useMemo(() => devices.filter(isTreeDevice), [devices]);
     const treeDeviceIds = useMemo(
         () => new Set(treeDevices.map((device) => String(device.id))),
@@ -487,71 +483,6 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
     );
 
     useEffect(() => {
-        const tree = internalTreeRef.current;
-        if (!tree) return;
-        const folderIds = selectedFolderIds.filter((id) => id && folderIdSet.has(id));
-        const ids = Array.from(
-            new Set([...selectedTreeIds, ...folderIds].filter((id) => id && id !== "root")),
-        );
-        const current = Array.from(tree.selectedIds ?? []);
-        const isSame =
-            ids.length === current.length && ids.every((id) => tree.selectedIds.has(id));
-        if (isSame) return;
-        if (!ids.length) {
-            tree.deselectAll();
-            return;
-        }
-        tree.setSelection({ ids, anchor: ids[0], mostRecent: ids[0] });
-    }, [folderIdSet, selectedFolderIds, selectedTreeIds]);
-
-    useEffect(() => {
-        if (!activeScene) return;
-        let raf: number | null = null;
-        let retryTimer: ReturnType<typeof setTimeout> | null = null;
-        const updateHeight = () => {
-            const node = containerRef.current;
-            if (!node) return;
-            const measure = () => {
-                const styles = getComputedStyle(node);
-                const padding =
-                    (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
-                const height = node.getBoundingClientRect().height || node.clientHeight || 0;
-                const next = height - padding;
-                setContainerHeight(next > 0 ? next : 0);
-                if (next <= 0 && retryTimer === null) {
-                    retryTimer = setTimeout(() => {
-                        retryTimer = null;
-                        updateHeight();
-                    }, 50);
-                }
-            };
-            if (typeof requestAnimationFrame !== "undefined") {
-                raf = requestAnimationFrame(measure);
-            } else {
-                measure();
-            }
-        };
-        updateHeight();
-        const el = containerRef.current;
-        let observer: ResizeObserver | null = null;
-        if (typeof ResizeObserver !== "undefined" && el) {
-            observer = new ResizeObserver(updateHeight);
-            observer.observe(el);
-        }
-        window.addEventListener("resize", updateHeight);
-        return () => {
-            observer?.disconnect();
-            if (raf !== null && typeof cancelAnimationFrame !== "undefined") {
-                cancelAnimationFrame(raf);
-            }
-            if (retryTimer) {
-                clearTimeout(retryTimer);
-            }
-            window.removeEventListener("resize", updateHeight);
-        };
-    }, [activeScene]);
-
-    useEffect(() => {
         if (!containerRef.current) return;
         setDndRootElement(containerRef.current);
     }, []);
@@ -569,116 +500,11 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
     // palette-created is handled by DevicesScenesProvider; selection handled here via Tree onSelect
 
     useEffect(() => {
-        if (!activeScene) {
-            setDevices([]);
-            setDeviceTypes([]);
-            setDeviceFolders([]);
-            setCues([]);
-            setCueSmoothMs(0);
-            setError(null);
-            setSceneLayoutUnit(null);
-            setSceneLoadedPath(null);
-            lastLoadedSceneRef.current = null;
-            lastRefreshRef.current = null;
-            return;
-        }
-
-        if (lastLoadedSceneRef.current === activeScene && lastRefreshRef.current === refreshToken) {
-            return;
-        }
-
-        let mounted = true;
-        setSceneLoadedPath(null);
-        (async () => {
-            const shouldShowLoading = lastLoadedSceneRef.current !== activeScene;
-            if (shouldShowLoading) {
-                setLoading(true);
-            }
-            setError(null);
-            try {
-                const scene = await (window as any).nevealdj?.readLightingScene?.(activeScene);
-                if (!mounted) return;
-                const rawDeviceTypes = Array.isArray(scene?.device_types)
-                    ? scene.device_types
-                    : Array.isArray(scene?.deviceTypes)
-                        ? scene.deviceTypes
-                        : [];
-                const normalizedTypes = normalizeSceneDeviceTypes(rawDeviceTypes);
-                const deviceNameTemplate = t("lighting.device.defaultName", "Device {index}");
-                const getDefaultDeviceName = (index: number) =>
-                    deviceNameTemplate.replace("{index}", String(index + 1));
-                const list = normalizeDevices(
-                    Array.isArray(scene?.devices) ? scene.devices : [],
-                    normalizedTypes,
-                    getDefaultDeviceName,
-                );
-                const decorations = normalizeDecorations(
-                    Array.isArray(scene?.decorations)
-                        ? scene.decorations
-                        : Array.isArray(scene?.trusses)
-                            ? scene.trusses
-                            : [],
-                    t("lighting.deviceLabel.truss"),
-                );
-                const folders = normalizeDeviceFolders(
-                    Array.isArray(scene?.device_folders)
-                        ? scene.device_folders
-                        : Array.isArray(scene?.deviceFolders)
-                            ? scene.deviceFolders
-                            : [],
-                );
-                const cues = normalizeCues(Array.isArray(scene?.cues) ? scene.cues : []);
-                const smoothRaw =
-                    scene?.cue_smooth_ms ?? scene?.cueSmoothMs ?? scene?.cueSmooth;
-                const smoothMs = Number(smoothRaw);
-                const title = typeof scene?.name === "string" && scene.name.trim()
-                    ? scene.name.trim()
-                    : activeScene.split(/[\\/]/).pop() || t("lighting.scene.defaultName");
-                setDevices([...decorations, ...list]);
-                setDeviceTypes(normalizedTypes);
-                setDeviceFolders(folders);
-                setCues(cues);
-                setCueSmoothMs(Number.isFinite(smoothMs) ? Math.max(0, Math.round(smoothMs)) : 0);
-                const layoutUnit =
-                    typeof scene?.layout_unit === "string"
-                        ? scene.layout_unit
-                        : typeof scene?.layoutUnit === "string"
-                            ? scene.layoutUnit
-                            : null;
-                setSceneLayoutUnit(layoutUnit);
-                setSceneTitle(title);
-                setSceneLoadedPath(activeScene);
-                lastLoadedSceneRef.current = activeScene;
-                lastRefreshRef.current = refreshToken;
-            } catch (err: any) {
-                console.warn("Failed to load devices from scene", err);
-                if (!mounted) return;
-                const message =
-                    typeof err?.message === "string" && err.message.trim()
-                        ? err.message.trim()
-                        : t("lighting.error.sceneLoadFailed");
-                setError(message);
-                onSceneError?.(message);
-                setDevices([]);
-                setDeviceTypes([]);
-                setDeviceFolders([]);
-                setCues([]);
-                setCueSmoothMs(0);
-                setSceneLayoutUnit(null);
-                setSceneLoadedPath(null);
-                lastLoadedSceneRef.current = null;
-                lastRefreshRef.current = null;
-            } finally {
-                if (mounted) setLoading(false);
-            }
-        })();
-
-        return () => {
-            mounted = false;
-        };
-    }, [activeScene, refreshToken, setCueSmoothMs, setCues, setDeviceFolders, setDeviceTypes, setDevices, t]);
-
-    useEffect(() => {
+        const key = treeDevices
+            .map((device) => `${String(device.id)}:${String(getAssignedChannel(device) ?? "")}`)
+            .join("|");
+        if (key === lastDevicesKeyRef.current) return;
+        lastDevicesKeyRef.current = key;
         setChannelsById((prev) => {
             const next: Record<string, string> = {};
             let changed = false;
@@ -1138,10 +964,12 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 children.forEach((child: any) => collectFromNode(child));
             };
             (nodes ?? []).forEach((node) => collectFromNode(node));
-            const nonTreeSelected = selectedDeviceIds.filter(
-                (id) => !treeDeviceIds.has(String(id)),
-            );
-            const merged = Array.from(new Set([...nonTreeSelected, ...ids]));
+            const nextIds = [...ids].sort();
+            const nextFolderIds = [...folderIds].sort();
+            const nonTreeSelected = selectedDeviceIds
+                .filter((id) => !treeDeviceIds.has(String(id)))
+                .sort();
+            const merged = Array.from(new Set([...nonTreeSelected, ...nextIds]));
             const isSame =
                 merged.length === selectedDeviceIds.length &&
                 merged.every((id, index) => id === selectedDeviceIds[index]);
@@ -1149,8 +977,8 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 setSelectedDeviceIds(merged);
                 setChannelInput("");
             }
-            if (folderIds.length || selectedFolderIds.length) {
-                const uniqueFolders = Array.from(new Set(folderIds));
+            if (nextFolderIds.length || selectedFolderIds.length) {
+                const uniqueFolders = Array.from(new Set(nextFolderIds));
                 const foldersSame =
                     uniqueFolders.length === selectedFolderIds.length &&
                     uniqueFolders.every((id, index) => id === selectedFolderIds[index]);
@@ -1158,10 +986,13 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                     setSelectedFolderIds(uniqueFolders);
                 }
             }
-            const first = ids[0] ?? null;
-            setActiveDeviceId(first);
+            const first = nextIds[0] ?? null;
+            if (first !== activeDeviceId) {
+                setActiveDeviceId(first);
+            }
         },
         [
+            activeDeviceId,
             selectedDeviceIds,
             selectedFolderIds,
             setActiveDeviceId,
@@ -1300,14 +1131,6 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
         return null;
     }
 
-    if (loading) {
-        return <p className="text-xs text-gray-500">{t("lighting.devices.loading")}</p>;
-    }
-
-    if (error) {
-        return <p className="text-xs text-red-400">{error}</p>;
-    }
-
     return (
         <div
             ref={containerRef}
@@ -1327,7 +1150,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef, onSceneError }: Props) {
                 onSelect={handleSelect}
                 onMove={handleMove}
                 onRename={handleRename}
-                height={containerHeight || 0}
+                height={Math.max(0, containerRef.current?.clientHeight ?? 300)}
                 width="100%"
                 className="h-full"
             >

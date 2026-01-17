@@ -624,7 +624,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     };
   }, [loadScenes]);
 
-  const handleSceneError = (raw: unknown) => {
+  const handleSceneError = useCallback((raw: unknown) => {
     const message =
       typeof raw === "string" && raw.trim()
         ? raw.trim()
@@ -641,7 +641,15 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     (window as any).nevealdj?.setConfig?.({ lighting: { path: null } }).catch?.((err: any) => {
       console.warn("lighting config update failed", err);
     });
-  };
+  }, [
+    setActiveDeviceId,
+    setConfigError,
+    setConfigScenePath,
+    setSelectedDeviceIds,
+    setSelectedScene,
+    setShowConfigDevicesWindow,
+    t,
+  ]);
 
   const activeDevice =
     activeDeviceId !== null
@@ -1796,13 +1804,13 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     ],
   );
 
-  const sceneSync = variant !== "full" ? (
+  const sceneSync = (
     <LightingSceneSync
       activeScene={activeScenePath}
       refreshToken={sceneSyncToken}
       onSceneError={handleSceneError}
     />
-  ) : null;
+  );
 
   const workspacePanel = (
     <LightingWorkspacePanel

@@ -25,17 +25,47 @@ const getWindowState = async (): Promise<WindowState> => ({
 
 const onWindowState = (callback: (state: WindowState) => void) => {
   let alive = true;
-  const handler = async () => {
-    if (!alive) return;
-    callback(await getWindowState());
+  let scheduled: number | null = null;
+  let inFlight = false;
+  let lastState: WindowState | null = null;
+  const emitState = async () => {
+    if (!alive || inFlight) return;
+    inFlight = true;
+    try {
+      const next = await getWindowState();
+      const changed =
+        !lastState
+        || lastState.isMaximized !== next.isMaximized
+        || lastState.isMinimized !== next.isMinimized
+        || lastState.isFullScreen !== next.isFullScreen;
+      if (changed) {
+        lastState = next;
+        callback(next);
+      }
+    } finally {
+      inFlight = false;
+    }
+  };
+  const schedule = () => {
+    if (!alive || scheduled !== null) return;
+    if (typeof window === "undefined") {
+      void emitState();
+      return;
+    }
+    scheduled = window.setTimeout(() => {
+      scheduled = null;
+      void emitState();
+    }, 500);
   };
   const unsubscribers: Array<() => void> = [];
-  appWindow.onResized(handler).then((unsub) => unsubscribers.push(unsub));
-  appWindow.onMoved(handler).then((unsub) => unsubscribers.push(unsub));
-  appWindow.onFocusChanged(handler).then((unsub) => unsubscribers.push(unsub));
-  appWindow.onScaleChanged(handler).then((unsub) => unsubscribers.push(unsub));
+  appWindow.onResized(schedule).then((unsub) => unsubscribers.push(unsub));
+  appWindow.onFocusChanged(schedule).then((unsub) => unsubscribers.push(unsub));
+  schedule();
   return () => {
     alive = false;
+    if (scheduled !== null && typeof window !== "undefined") {
+      window.clearTimeout(scheduled);
+    }
     unsubscribers.forEach((unsub) => unsub());
   };
 };
