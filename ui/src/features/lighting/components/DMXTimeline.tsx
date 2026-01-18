@@ -151,6 +151,13 @@ function DMXTimeline({
     const timelineMarkerTimeByIdRef = useRef<Map<string, number>>(new Map());
     const cuePlaybackRef = useRef<Map<string, { raf: number | null; startMs: number | null; snapshot: TimelineCueSnapshot }>>(new Map());
     const heldCueIdRef = useRef<string | null>(null);
+    const recordIndexCacheRef = useRef(
+        new WeakMap<object, {
+            recordsByActionId: Map<string, Array<{ time: number; deviceId: string; channelId: string; value: number; actionId: string }>>;
+            keys: Map<string, { deviceId: string; channelId: string }>;
+        }>(),
+    );
+    const actionsCacheRef = useRef(new WeakMap<object, TimelineAction[]>());
     const [timelineAutomationById, setTimelineAutomationById] = useState<
         Record<string, AutomationPoint[]>
     >({});
@@ -177,7 +184,11 @@ function DMXTimeline({
     const [audioClipWaveformBins, setAudioClipWaveformBins] = useState<Record<string, AudioWaveBin[] | null>>({});
     const audioClipActionIdRef = useRef<string | null>(null);
     const audioClipBaseBpmRef = useRef<number | null>(null);
+    const audioClipBaseDurationRef = useRef<number | null>(null);
+    const audioClipRateRef = useRef(1);
     const audioClipOffsetSecondsRef = useRef(0);
+    const audioClipStartRef = useRef(0);
+    const isTrackLoaded = Boolean(audioClipActionIdRef.current);
     const waveformDisabled = false;
     const [timelineRenderKey, setTimelineRenderKey] = useState(0);
     const pendingTimelineRestoreRef = useRef<{ time: number; left: number; top: number } | null>(null);
@@ -190,6 +201,8 @@ function DMXTimeline({
     const timelineScrollLeftRef = useRef(0);
     const timelineScrollTopRef = useRef(0);
     const pauseCenterTimeRef = useRef<number | null>(null);
+    const scrubRafRef = useRef<number | null>(null);
+    const pendingScrubTimeRef = useRef<number | null>(null);
     const timelineMoveBase = timelineMode === "tempo" ? timelineScale : 1;
     const timelineMoveStep = timelineMoveBase / timelineSnapSplitCount;
     const timelinePointDuration = Math.max(0.01, timelineMoveStep);
@@ -420,18 +433,43 @@ function DMXTimeline({
 
     useEffect(() => {
         if (!audioClipActionIdRef.current) return;
-        if (timelineMode !== "tempo") {
-            void setLightingAudioRate(1);
-            return;
-        }
         const baseBpm = audioClipBaseBpmRef.current;
-        if (!baseBpm || !Number.isFinite(baseBpm) || baseBpm <= 0) {
-            void setLightingAudioRate(1);
-            return;
-        }
-        const nextRate = Math.max(0.25, Math.min(4, tempoBpmSafe / baseBpm));
+        const nextRate =
+            timelineMode === "tempo" && baseBpm && Number.isFinite(baseBpm) && baseBpm > 0
+                ? Math.max(0.25, Math.min(4, tempoBpmSafe / baseBpm))
+                : 1;
+        audioClipRateRef.current = nextRate;
         void setLightingAudioRate(nextRate);
-    }, [setLightingAudioRate, tempoBpmSafe, timelineMode]);
+        if (timelinePlayingRef.current) {
+            const clipStart = audioClipStartRef.current || 0;
+            const time = timelineTimeRef.current || 0;
+            const audioTime = Math.max(0, (time - clipStart) * nextRate);
+            void seekLightingAudio(audioTime);
+        }
+        const baseDuration = audioClipBaseDurationRef.current;
+        if (!baseDuration || !Number.isFinite(baseDuration) || baseDuration <= 0) return;
+        const nextDuration = Math.max(0.01, baseDuration / nextRate);
+        const clipId = audioClipActionIdRef.current;
+        setTimelineEditorData((prev) =>
+            prev.map((row) => ({
+                ...row,
+                actions: row.actions.map((action) => {
+                    if (action.id !== clipId) return action;
+                    const end = Math.max(action.start + 0.01, action.start + nextDuration);
+                    if (Math.abs(end - action.end) < 1e-6) return action;
+                    const clip = (action as any).clip ?? {};
+                    return {
+                        ...action,
+                        end,
+                        clip: {
+                            ...clip,
+                            durationSeconds: nextDuration,
+                        },
+                    };
+                }),
+            })),
+        );
+    }, [seekLightingAudio, setLightingAudioRate, setTimelineEditorData, tempoBpmSafe, timelineMode]);
 
     useEffect(() => {
         onTimelineRecordingChange?.(isRecording);
@@ -858,8 +896,14 @@ function DMXTimeline({
             clipboard.items.forEach((item) => {
                 const newActionId = `rec-${timelineActionIdRef.current++}`;
                 const duration = item.action.end - item.action.start;
-                const newStart = Math.max(0, Math.round((item.action.start + timeOffset) * 1000) / 1000);
-                const newEnd = Math.max(newStart, Math.round((newStart + duration) * 1000) / 1000);
+                const rawStart = Math.max(0, Math.round((item.action.start + timeOffset) * 1000) / 1000);
+                const rawEnd = Math.max(rawStart, Math.round((rawStart + duration) * 1000) / 1000);
+                const shouldSnap = !isAudioClipEffect(item.action.effectId);
+                const newStart = shouldSnap ? snapTimelineTime(rawStart, false) : rawStart;
+                const snappedEnd = shouldSnap ? snapTimelineTime(rawEnd, false) : rawEnd;
+                const newEnd = snappedEnd <= newStart
+                    ? Math.max(newStart + timelinePointDuration, newStart + 0.001)
+                    : snappedEnd;
                 const targetRow = Math.max(0, Math.min(next.length - 1, item.rowIndex + rowOffset));
                 const newAction: TimelineAction = applyPointEffect({
                     ...item.action,
@@ -891,7 +935,14 @@ function DMXTimeline({
         setSelectedActionId(newActionIds[0] ?? null);
         setTimelineAutomationById((prev) => ({ ...prev, ...newAutomation }));
         timelineRecordsRef.current = [...timelineRecordsRef.current, ...newRecords].sort((a, b) => a.time - b.time);
-    }, [applyActionSelection, pushTimelineHistory, resolveTimelineOverlaps]);
+    }, [
+        applyActionSelection,
+        isAudioClipEffect,
+        pushTimelineHistory,
+        resolveTimelineOverlaps,
+        snapTimelineTime,
+        timelinePointDuration,
+    ]);
 
     const renderTimelineAction = useCallback((action: TimelineAction) => {
         if (action.effectId === audioClipEffectId) {
@@ -972,20 +1023,40 @@ function DMXTimeline({
             if (heldCueId && sourceCueId !== heldCueId) return;
             const records = snapshot?.records ?? timelineRecordsRef.current;
             if (!records.length) return;
-            const actions = (snapshot?.actions ?? timelineEditorData.flatMap((row) => row.actions ?? []))
-                .filter((action) => isRecordPointEffect(action.effectId))
-                .sort((a, b) => a.start - b.start);
+            let actions: TimelineAction[];
+            if (snapshot?.actions) {
+                actions = snapshot.actions
+                    .filter((action) => isRecordPointEffect(action.effectId))
+                    .sort((a, b) => a.start - b.start);
+            } else {
+                const cachedActions = actionsCacheRef.current.get(timelineEditorData as object);
+                if (cachedActions) {
+                    actions = cachedActions;
+                } else {
+                    actions = timelineEditorData
+                        .flatMap((row) => row.actions ?? [])
+                        .filter((action) => isRecordPointEffect(action.effectId))
+                        .sort((a, b) => a.start - b.start);
+                    actionsCacheRef.current.set(timelineEditorData as object, actions);
+                }
+            }
             if (!actions.length) return;
             const automation = snapshot?.automation ?? timelineAutomationById;
-            const recordsByActionId = new Map<string, typeof records>();
-            const keys = new Map<string, { deviceId: string; channelId: string }>();
-            records.forEach((record) => {
-                const key = `${record.deviceId}::${record.channelId}`;
-                keys.set(key, { deviceId: record.deviceId, channelId: record.channelId });
-                const list = recordsByActionId.get(record.actionId) ?? [];
-                list.push(record);
-                recordsByActionId.set(record.actionId, list);
-            });
+            let cachedRecords = recordIndexCacheRef.current.get(records as object);
+            if (!cachedRecords) {
+                const recordsByActionId = new Map<string, typeof records>();
+                const keys = new Map<string, { deviceId: string; channelId: string }>();
+                records.forEach((record) => {
+                    const key = `${record.deviceId}::${record.channelId}`;
+                    keys.set(key, { deviceId: record.deviceId, channelId: record.channelId });
+                    const list = recordsByActionId.get(record.actionId) ?? [];
+                    list.push(record);
+                    recordsByActionId.set(record.actionId, list);
+                });
+                cachedRecords = { recordsByActionId, keys };
+                recordIndexCacheRef.current.set(records as object, cachedRecords);
+            }
+            const { recordsByActionId, keys } = cachedRecords;
             const values = new Map<string, number>();
             actions.forEach((action) => {
                 if (time < action.start) return;
@@ -1038,13 +1109,37 @@ function DMXTimeline({
             timelinePlaybackTimeRef.current = time;
             timelineTimeRef.current = time;
             recordBatchRef.current.time = null;
-            if (audioClipActionIdRef.current) {
-                void seekLightingAudio(time);
+            if (timelinePlayingRef.current) {
+                if (audioClipActionIdRef.current) {
+                    const clipStart = audioClipStartRef.current || 0;
+                    const rate = audioClipRateRef.current || 1;
+                    const audioTime = Math.max(0, (time - clipStart) * rate);
+                    void seekLightingAudio(audioTime);
+                }
+                applyTimelineStateAt(time, null);
             }
-            applyTimelineStateAt(time, null);
         },
         [applyTimelineStateAt, pauseLightingAudio, seekLightingAudio],
     );
+
+    const handleTimelineScrub = useCallback((time: number) => {
+        if (timelinePlayingRef.current) {
+            pauseCenterTimeRef.current = time;
+            timelineRef.current?.pause?.();
+            timelinePlayingRef.current = false;
+            setIsPlaying(false);
+            void pauseLightingAudio();
+        }
+        timelinePlaybackTimeRef.current = time;
+        timelineTimeRef.current = time;
+        recordBatchRef.current.time = null;
+    }, [pauseLightingAudio]);
+
+    useEffect(() => () => {
+        if (scrubRafRef.current !== null) {
+            window.cancelAnimationFrame(scrubRafRef.current);
+        }
+    }, []);
 
     const captureTimelineCueSnapshot = useCallback((): TimelineCueSnapshot | null => {
         const actions = timelineEditorData
@@ -2069,8 +2164,10 @@ function DMXTimeline({
             }
         };
         if (audioClipActionIdRef.current) {
-            const offset = audioClipOffsetSecondsRef.current || 0;
-            await playLightingAudio(Math.max(0, effectiveStart + offset));
+            const clipStart = audioClipStartRef.current || 0;
+            const rate = audioClipRateRef.current || 1;
+            const audioTime = Math.max(0, (effectiveStart - clipStart) * rate);
+            await playLightingAudio(audioTime);
             startTimeline();
             return;
         }
@@ -2108,10 +2205,13 @@ function DMXTimeline({
             timelinePlaybackTimeRef.current = time;
             timelineTimeRef.current = time;
             recordBatchRef.current.time = null;
-        if (audioClipActionIdRef.current) {
-            const offset = audioClipOffsetSecondsRef.current || 0;
-            void seekLightingAudio(Math.max(0, time + offset));
-        }
+            if (!timelinePlayingRef.current) return;
+            if (audioClipActionIdRef.current) {
+                const clipStart = audioClipStartRef.current || 0;
+                const rate = audioClipRateRef.current || 1;
+                const audioTime = Math.max(0, (time - clipStart) * rate);
+                void seekLightingAudio(audioTime);
+            }
         };
         const handlePaused = () => {
             setIsPlaying(false);
@@ -2195,6 +2295,9 @@ function DMXTimeline({
         void clearLightingAudio();
         audioClipActionIdRef.current = null;
         audioClipBaseBpmRef.current = null;
+        audioClipBaseDurationRef.current = null;
+        audioClipRateRef.current = 1;
+        audioClipStartRef.current = 0;
         timelineRecordsRef.current = [];
         timelineMarkerTimeByIdRef.current = new Map();
         timelineLastMarkerTimeRef.current = null;
@@ -2207,6 +2310,9 @@ function DMXTimeline({
         setTimelineAutomationById({});
         setTimelineEditorData(() => ensureTrailingEmptyRow([]));
         setAudioClipWaveformBins({});
+        audioClipBaseDurationRef.current = null;
+        audioClipRateRef.current = 1;
+        audioClipStartRef.current = 0;
         timelinePlaybackTimeRef.current = 0;
         timelineTimeRef.current = 0;
         timelineRef.current?.setTime?.(0);
@@ -2238,13 +2344,21 @@ function DMXTimeline({
         setSelectedActionIds([]);
         setTimelineAutomationById({});
         setAudioClipWaveformBins({});
+        audioClipBaseDurationRef.current = null;
+        audioClipRateRef.current = 1;
+        setTimelineEditorData(() => ensureTrailingEmptyRow([]));
+        timelinePlaybackTimeRef.current = 0;
+        timelineTimeRef.current = 0;
+        timelineRef.current?.setTime?.(0);
     }, [
         clearLightingAudio,
+        ensureTrailingEmptyRow,
         setAudioClipWaveformBins,
         setIsPlaying,
         setSelectedActionId,
         setSelectedActionIds,
         setTimelineAutomationById,
+        setTimelineEditorData,
     ]);
 
     const initialModeRef = useRef<"time" | "tempo">("time");
@@ -2308,8 +2422,9 @@ function DMXTimeline({
                     audioClipBaseBpmRef.current =
                         typeof bpmValue === "number" && Number.isFinite(bpmValue) && bpmValue > 0
                             ? bpmValue
-                            : null;
+                            : tempoBpmSafe;
                     const duration = Math.max(1, Number(durationSeconds) || 1);
+                    audioClipBaseDurationRef.current = pendingDuration ?? duration;
                     const clipAction: TimelineAction = {
                         id: `audio-${Date.now()}`,
                         start: 0,
@@ -2330,30 +2445,24 @@ function DMXTimeline({
                     clearTimelineForAudio();
                     audioClipActionIdRef.current = clipAction.id;
                     audioClipOffsetSecondsRef.current = 0;
+                    audioClipRateRef.current = 1;
+                    audioClipStartRef.current = 0;
                     void loadLightingAudio(detail.path);
                     setAudioClipWaveformBins((prev) => ({
                         ...prev,
                         [clipAction.id]: waveformBins ?? null,
                     }));
                     setTimelineEditorData((prev) => {
-                        const audioRows = prev
-                            .map((row) => {
-                                const audioActions = row.actions.filter((action) => isAudioClipEffect(action.effectId));
-                                if (!audioActions.length) return null;
-                                return { ...row, actions: audioActions };
-                            })
-                            .filter(Boolean) as TimelineRow[];
                         const nextRow: TimelineRow = {
                             id: `audio-row-${timelineRowIdRef.current++}`,
                             actions: [clipAction],
                         };
-                        const next = [...audioRows, nextRow];
-                        return ensureTrailingEmptyRow(next);
+                        return ensureTrailingEmptyRow([nextRow]);
                     });
                 } catch (err) {
                     // ignore load errors for now
                 } finally {
-                if (!shouldGenerateWaveform) {
+                    if (!shouldGenerateWaveform) {
                         setIsAudioClipLoading(false);
                     }
                 }
@@ -2387,15 +2496,15 @@ function DMXTimeline({
                             Array.isArray(nextBins) && Number.isFinite(binDuration)
                                 ? deriveBeatOffsetSeconds(nextBins, Number(binDuration))
                                 : 0;
-                        const startIndex =
-                            Array.isArray(nextBins) && Number.isFinite(binDuration) && offsetSeconds > 0
-                                ? Math.max(0, Math.floor(offsetSeconds / Number(binDuration)))
-                                : 0;
-                        const slicedBins =
-                            Array.isArray(nextBins) && startIndex > 0 ? nextBins.slice(startIndex) : nextBins;
+                        const bins = Array.isArray(nextBins) ? nextBins : null;
                         const derivedDuration =
-                            Number.isFinite(binDuration) && Array.isArray(slicedBins)
-                                ? Math.max(1, Number(binDuration) * slicedBins.length)
+                            Number.isFinite(binDuration) && Array.isArray(bins)
+                                ? Math.max(1, Number(binDuration) * bins.length)
+                                : null;
+                        const rate = audioClipRateRef.current || 1;
+                        const scaledDuration =
+                            derivedDuration && Number.isFinite(derivedDuration)
+                                ? Math.max(0.01, derivedDuration / rate)
                                 : null;
                         console.debug(
                             "[lighting] waveform bins",
@@ -2403,11 +2512,18 @@ function DMXTimeline({
                             Array.isArray(nextBins) ? nextBins.length : "none",
                         );
                         console.debug("[lighting] waveform duration", binDuration, derivedDuration);
-                        if (!slicedBins?.length) return;
+                        if (!bins?.length) return;
                         audioClipOffsetSecondsRef.current = offsetSeconds;
+                        if (derivedDuration) {
+                            audioClipBaseDurationRef.current = derivedDuration;
+                        }
+                        const barDuration = Math.max(0.0001, timelineScale);
+                        const targetBar = Math.ceil(offsetSeconds / barDuration) * barDuration;
+                        const clipStart = Math.max(0, targetBar - offsetSeconds);
+                        audioClipStartRef.current = clipStart;
                         setAudioClipWaveformBins((prev) => ({
                             ...prev,
-                            [clipId]: slicedBins,
+                            [clipId]: bins,
                         }));
                         setTimelineEditorData((prev) =>
                             prev.map((row) => ({
@@ -2417,17 +2533,23 @@ function DMXTimeline({
                                     const clip = (action as any).clip ?? {};
                                     const updated = {
                                         ...clip,
-                                        waveformBins: slicedBins,
+                                        waveformBins: bins,
                                         durationSeconds:
-                                            derivedDuration ?? pendingDuration ?? clip.durationSeconds,
+                                            scaledDuration ?? pendingDuration ?? clip.durationSeconds,
                                         beatOffsetSeconds: offsetSeconds,
                                         bpm: pendingBpm ?? clip.bpm,
                                         title: pendingTitle ?? clip.title,
                                     };
-                                    if (derivedDuration && derivedDuration !== action.end) {
+                                    const nextStart = Math.max(0, clipStart);
+                                    const nextEnd =
+                                        scaledDuration && scaledDuration > 0
+                                            ? Math.max(nextStart + 0.01, nextStart + scaledDuration)
+                                            : action.end;
+                                    if (nextStart !== action.start || nextEnd !== action.end) {
                                         return {
                                             ...action,
-                                            end: Math.max(action.start + 0.01, derivedDuration),
+                                            start: nextStart,
+                                            end: nextEnd,
                                             clip: updated,
                                         };
                                     }
@@ -2455,7 +2577,23 @@ function DMXTimeline({
         isAudioClipEffect,
         loadLightingAudio,
         setTimelineEditorData,
+        tempoBpmSafe,
+        timelineScale,
     ]);
+
+    useEffect(() => {
+        const handlePause = () => {
+            if (!timelinePlayingRef.current) return;
+            timelineRef.current?.pause?.();
+            timelinePlayingRef.current = false;
+            setIsPlaying(false);
+            void pauseLightingAudio();
+        };
+        window.addEventListener("nevealdj:timeline:pause", handlePause as EventListener);
+        return () => {
+            window.removeEventListener("nevealdj:timeline:pause", handlePause as EventListener);
+        };
+    }, [pauseLightingAudio]);
 
     const handleTimelineWheel = useCallback((event: WheelEvent) => {
         if (event.deltaY === 0) return;
@@ -2498,7 +2636,7 @@ function DMXTimeline({
 
     useEffect(() => {
         refreshTimelineLayout();
-    }, [refreshTimelineLayout, timelineMode, tempoBpmSafe, timelineScaleWidth]);
+    }, [refreshTimelineLayout, tempoBpmSafe, timelineMode]);
 
     useEffect(() => {
         const root = timelineRootRef.current;
@@ -2621,22 +2759,24 @@ function DMXTimeline({
                     </button>
                 </main>
                 <div className="flex flex-row module-1 ">
-                    <select
-                        value={timelineMode}
-                        onChange={(event) => {
-                            const next = event.target.value === "tempo" ? "tempo" : "time";
-                            setTimelineMode(next);
-                        }}
-                        className="module border border-gray-700 bg-gray-900 text-gray-300 text-xs rounded px-2 py-1 mx-1"
-                        aria-label="Timeline mode"
-                        disabled={isAudioClipLoading}
-                    >
-                        <option value="time">Time</option>
-                        <option value="tempo">Tempo</option>
-                    </select>
+                    <div className="module border-0 border-t-2 cursor-pointer border-transparent text-gray-500 hover:text-gray-300">
+                        <select
+                            value={timelineMode}
+                            onChange={(event) => {
+                                const next = event.target.value === "tempo" ? "tempo" : "time";
+                                setTimelineMode(next);
+                            }}
+                            className="border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer py-2 px-4 text-center"
+                            aria-label="Timeline mode"
+                            disabled={isAudioClipLoading}
+                        >
+                            <option value="time">Time</option>
+                            <option value="tempo">Tempo</option>
+                        </select>
+                    </div>
                     {timelineMode === "tempo" ? (
-                        <label className="flex items-center gap-1 text-xs text-gray-400 mx-1">
-                            <span>BPM</span>
+                        <div className="module border-0 border-t-2 flex items-center px-4 cursor-pointer border-transparent text-gray-500 hover:text-gray-300">
+                            <span className='text-xs'>BPM:</span>
                             <input
                                 type="number"
                                 min={1}
@@ -2644,14 +2784,15 @@ function DMXTimeline({
                                 step={1}
                                 value={tempoBpm}
                                 onChange={(event) => {
+                                    if (isTrackLoaded) return;
                                     const next = Number(event.target.value);
                                     if (!Number.isFinite(next)) return;
                                     setTempoBpm(Math.max(1, Math.min(400, Math.round(next))));
                                 }}
-                                className="w-16 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200"
-                                disabled={isAudioClipLoading}
+                                className="border-0 bg-transparent outline-0 ps-1 text-end"
+                                disabled={isAudioClipLoading || isTrackLoaded}
                             />
-                        </label>
+                        </div>
                     ) : null}
                     <Fader
                         value={timelineScaleWidth}
@@ -2736,7 +2877,7 @@ function DMXTimeline({
                             onActionResizeStart={handleTimelineActionResizeStart}
                             onActionResizeEnd={handleTimelineActionResizeEnd}
                             onChange={handleTimelineDataChange}
-                            onCursorDrag={handleTimelineSeek}
+                            onCursorDrag={handleTimelineScrub}
                             onCursorDragEnd={handleTimelineSeek}
                             onClickActionOnly={(_, { action }) => {
                                 actionClickGuardRef.current = true;

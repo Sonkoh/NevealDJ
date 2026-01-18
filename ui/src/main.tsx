@@ -84,6 +84,9 @@ const App = () => {
       const detail = (event as CustomEvent)?.detail;
       const nextMode = detail?.mode === "lighting" ? "lighting" : detail?.mode === "dj" ? "dj" : null;
       if (!nextMode) return;
+      if (nextMode === "dj") {
+        window.dispatchEvent(new CustomEvent("nevealdj:timeline:pause"));
+      }
       setMode(nextMode);
     };
     window.addEventListener("nevealdj:switch-mode", handler as EventListener);

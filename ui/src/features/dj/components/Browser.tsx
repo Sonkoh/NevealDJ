@@ -378,14 +378,14 @@ function Browser() {
                     }`}
                 aria-selected={selected}
             >
-                <td className="py-2 w-32">
+                <td className="w-32">
                     <MiniWave bins={bins} />
                 </td>
-                <td className="py-2 px-3">{file.title || file.name.replace(/\.[^.]+$/, "")}</td>
-                <td className="py-2 px-3 text-gray-300">{file.artist?.trim() || t("browser.unknownArtist")}</td>
-                <td className="py-2 px-3">{formatBpm(file.bpm)}</td>
-                <td className="py-2 px-3">{formatDuration(file.durationSeconds)}</td>
-                <td className="py-2 px-3 text-right">
+                <td className="px-3">{file.title || file.name.replace(/\.[^.]+$/, "")}</td>
+                <td className="px-3 text-gray-300">{file.artist?.trim() || t("browser.unknownArtist")}</td>
+                <td className="px-3">{formatBpm(file.bpm)}</td>
+                <td className="px-3">{formatDuration(file.durationSeconds)}</td>
+                <td className="px-3 text-right">
                     <button
                         type="button"
                         onClick={(event) => {
@@ -436,18 +436,18 @@ function Browser() {
                 <table className="w-full text-left text-sm">
                     <thead className="text-gray-400">
                         <tr>
-                            <th className="py-1 px-3 w-32">{t("browser.wave")}</th>
-                            <th className="py-1 px-3">{t("browser.title")}</th>
-                            <th className="py-1 px-3">{t("browser.artist")}</th>
-                            <th className="py-1 px-3">{t("browser.bpm")}</th>
-                            <th className="py-1 px-3">{t("browser.time")}</th>
-                            <th className="py-1 px-3 text-right">{t("browser.lighting", "Lighting")}</th>
+                            <th className="px-3 w-32">{t("browser.wave")}</th>
+                            <th className="px-3">{t("browser.title")}</th>
+                            <th className="px-3">{t("browser.artist")}</th>
+                            <th className="px-3">{t("browser.bpm")}</th>
+                            <th className="px-3">{t("browser.time")}</th>
+                            <th className="px-3 text-right">{t("browser.lighting", "Lighting")}</th>
                         </tr>
                     </thead>
                     <tbody>
                         {selectedFiles.length === 0 ? (
                             <tr>
-                                <td colSpan={6} className="py-2 px-3 text-gray-500 text-sm">
+                                <td colSpan={6} className="px-3 text-gray-500 text-sm">
                                     {t("browser.noFiles")}
                                 </td>
                             </tr>

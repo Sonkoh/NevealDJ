@@ -46,7 +46,7 @@ const AudioWaveformClip = ({ bins, title, bpm }: AudioWaveformClipProps) => {
   }, [bins]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-sm bg-[#0b0f16] border border-white/10">
+    <div className="relative h-full w-full overflow-hidden rounded-sm">
       {view ? (
         <svg
           viewBox={`0 0 ${view.width} ${view.height}`}
