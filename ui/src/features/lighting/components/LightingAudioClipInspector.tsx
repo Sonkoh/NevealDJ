@@ -26,7 +26,7 @@ function LightingAudioClipInspector({
   loopCount,
   onLoopCountChange,
 }: LightingAudioClipInspectorProps) {
-  const loopMax = 8;
+  const loopMax = 16;
   const segmentWidth = 240;
   const segmentHeight = 120;
   const loopPath = useMemo(() => {
@@ -53,7 +53,7 @@ function LightingAudioClipInspector({
               <button
                 type="button"
                 className="h-6 w-6 rounded border border-gray-700 bg-gray-900 text-gray-300 hover:bg-gray-800"
-                onClick={() => onLoopCountChange(Math.max(0, loopCount - 1))}
+                onClick={() => onLoopCountChange(Math.max(1, loopCount - 1))}
                 aria-label="Decrease loop"
               >
                 –
@@ -72,10 +72,10 @@ function LightingAudioClipInspector({
             {loopPath && loopCount > 0 ? (
               <div className="absolute inset-0 flex items-center px-2 overflow-hidden">
                 <svg
-                  viewBox={`0 0 ${segmentWidth * (loopCount + 1)} ${segmentHeight}`}
+                  viewBox={`0 0 ${segmentWidth * loopCount} ${segmentHeight}`}
                   className="h-full w-full"
                 >
-                  {Array.from({ length: loopCount + 1 }).map((_, idx) => (
+                  {Array.from({ length: loopCount }).map((_, idx) => (
                     <g
                       key={idx}
                       transform={`translate(${idx * segmentWidth} 0)`}

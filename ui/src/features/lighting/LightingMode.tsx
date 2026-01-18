@@ -121,7 +121,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   const timelineCueLoopOverrideRef = useRef<Map<string, boolean>>(new Map());
   const [activeInspector, setActiveInspector] = useState<"device" | "clip" | null>(null);
   const [autoClipPoints, setAutoClipPoints] = useState<AutomationPoint[] | null>(null);
-  const [autoClipLoopCount, setAutoClipLoopCount] = useState(0);
+  const [autoClipLoopCount, setAutoClipLoopCount] = useState(1);
   const autoClipActionIdRef = useRef<string | null>(null);
   const autoClipLoopByIdRef = useRef(new Map<string, number>());
   const layoutRef = useRef<HTMLElement>(null);
@@ -428,14 +428,16 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         setAutoClipPoints(Array.isArray(detail?.points) ? detail.points : null);
         autoClipActionIdRef.current = typeof detail?.actionId === "string" ? detail.actionId : null;
         const actionId = autoClipActionIdRef.current;
-        const loopValue = actionId ? autoClipLoopByIdRef.current.get(actionId) ?? 0 : 0;
+        const loopValue = actionId
+          ? Math.max(1, autoClipLoopByIdRef.current.get(actionId) ?? 1)
+          : 1;
         setAutoClipLoopCount(loopValue);
         setActiveInspector("clip");
         return;
       }
       setAutoClipPoints(null);
       autoClipActionIdRef.current = null;
-      setAutoClipLoopCount(0);
+      setAutoClipLoopCount(1);
       if (activeDeviceId) {
         setActiveInspector("device");
         return;
@@ -460,13 +462,14 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   }, []);
 
   const handleAutoClipLoopChange = useCallback((next: number) => {
-    setAutoClipLoopCount(next);
+    const normalized = Math.max(1, Math.min(16, Math.floor(next)));
+    setAutoClipLoopCount(normalized);
     const actionId = autoClipActionIdRef.current;
     if (!actionId) return;
-    autoClipLoopByIdRef.current.set(actionId, next);
+    autoClipLoopByIdRef.current.set(actionId, normalized);
     window.dispatchEvent(
       new CustomEvent("nevealdj:lighting:update-autoclip-loop", {
-        detail: { actionId, loopCount: next },
+        detail: { actionId, loopCount: normalized },
       }),
     );
   }, []);

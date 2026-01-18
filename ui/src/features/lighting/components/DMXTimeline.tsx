@@ -226,6 +226,7 @@ function DMXTimeline({
         startTime: number;
         startRowIndex: number;
         selectedIds: string[];
+        moveIds: string[];
         positions: Map<string, { start: number; end: number; rowIndex: number; action: TimelineAction }>;
         minStart: number;
         minRow: number;
@@ -629,10 +630,11 @@ function DMXTimeline({
             const expanded = [...baseActions];
             baseActions.forEach((action) => {
                 if (action.effectId !== recordPointEffectId) return;
-                const loopCount = autoClipLoopById[action.id] ?? 0;
-                if (!loopCount) return;
+                const loopCount = Math.max(1, autoClipLoopById[action.id] ?? 1);
+                const repeatCount = Math.max(0, loopCount - 1);
+                if (!repeatCount) return;
                 const duration = Math.max(0.001, action.end - action.start);
-                for (let i = 1; i <= loopCount; i += 1) {
+                for (let i = 1; i <= repeatCount; i += 1) {
                     expanded.push({
                         ...action,
                         id: `${action.id}-loop-${i}`,
@@ -666,33 +668,51 @@ function DMXTimeline({
             ...row,
             actions: [],
         }));
-        const ordered = rows
-            .flatMap((row, rowIndex) =>
-                row.actions.map((action) => ({
-                    rowIndex,
-                    action: { ...action },
-                })),
-            )
-            .sort((a, b) => a.rowIndex - b.rowIndex || a.action.start - b.action.start);
-        const placeAction = (action: TimelineAction, startRow: number) => {
+        const grouped = new Map<
+            string,
+            { actions: TimelineAction[]; anchorRow: number; minStart: number }
+        >();
+        rows.forEach((row, rowIndex) => {
+            row.actions.forEach((action) => {
+                const baseId = ((action as any)?.loopCloneOf as string | undefined) ?? action.id;
+                const entry = grouped.get(baseId);
+                if (!entry) {
+                    grouped.set(baseId, {
+                        actions: [{ ...action }],
+                        anchorRow: rowIndex,
+                        minStart: action.start,
+                    });
+                } else {
+                    entry.actions.push({ ...action });
+                    entry.anchorRow = Math.min(entry.anchorRow, rowIndex);
+                    entry.minStart = Math.min(entry.minStart, action.start);
+                }
+            });
+        });
+        const ordered = Array.from(grouped.values()).sort(
+            (a, b) => a.anchorRow - b.anchorRow || a.minStart - b.minStart,
+        );
+        const groupOverlaps = (rowActions: TimelineAction[], groupActions: TimelineAction[]) =>
+            rowActions.some((existing) =>
+                groupActions.some(
+                    (action) => !(action.end <= existing.start || action.start >= existing.end),
+                ),
+            );
+        const placeGroup = (groupActions: TimelineAction[], startRow: number) => {
             let rowIndex = Math.max(0, startRow);
             while (true) {
                 if (!baseRows[rowIndex]) {
                     baseRows.push({ id: `record-${timelineRowIdRef.current++}`, actions: [] });
                 }
                 const row = baseRows[rowIndex];
-                const overlaps = row.actions.some(
-                    (existing) => !(action.end <= existing.start || action.start >= existing.end),
-                );
-                if (!overlaps) {
-                    row.actions.push(action);
-                    row.actions.sort((a, b) => a.start - b.start);
+                if (!groupOverlaps(row.actions, groupActions)) {
+                    row.actions = [...row.actions, ...groupActions].sort((a, b) => a.start - b.start);
                     return;
                 }
                 rowIndex += 1;
             }
         };
-        ordered.forEach(({ action, rowIndex }) => placeAction(action, rowIndex));
+        ordered.forEach(({ actions, anchorRow }) => placeGroup(actions, anchorRow));
         return ensureTrailingEmptyRow(baseRows);
     }, [ensureTrailingEmptyRow]);
 
@@ -850,11 +870,24 @@ function DMXTimeline({
         const baseActionId = (action as any)?.loopCloneOf ? (action as any).loopCloneOf : actionId;
         const currentSelection = selectedActionIdsRef.current;
         const hasSelection = currentSelection.includes(baseActionId);
-        const selectedIds = hasSelection ? currentSelection : [baseActionId];
+        const baseIds = hasSelection ? currentSelection : [baseActionId];
         if (!hasSelection) {
             setSelectionFromIds([baseActionId]);
         }
-        const selectedSet = new Set(selectedIds);
+        const baseIdSet = new Set(baseIds);
+        const selectedIds: string[] = [];
+        const moveIds: string[] = [];
+        timelineEditorData.forEach((row) => {
+            row.actions.forEach((item) => {
+                const loopBaseId = ((item as any)?.loopCloneOf as string | undefined) ?? item.id;
+                if (!baseIdSet.has(loopBaseId)) return;
+                selectedIds.push(item.id);
+                if (!(item as any)?.loopCloneOf) {
+                    moveIds.push(item.id);
+                }
+            });
+        });
+        const moveSet = new Set(moveIds);
         const positions = new Map<string, { start: number; end: number; rowIndex: number; action: TimelineAction }>();
         let minStart = Number.POSITIVE_INFINITY;
         let minRow = Number.POSITIVE_INFINITY;
@@ -863,7 +896,7 @@ function DMXTimeline({
         let anchorStart = 0;
         timelineEditorData.forEach((row, rowIndex) => {
             row.actions.forEach((item) => {
-                if (!selectedSet.has(item.id)) return;
+                if (!moveSet.has(item.id)) return;
                 positions.set(item.id, {
                     start: item.start,
                     end: item.end,
@@ -890,6 +923,7 @@ function DMXTimeline({
             startTime: anchorStart,
             startRowIndex: anchorRowIndex,
             selectedIds,
+            moveIds,
             positions,
             minStart: Number.isFinite(minStart) ? minStart : 0,
             minRow: Number.isFinite(minRow) ? minRow : 0,
@@ -1785,7 +1819,7 @@ function DMXTimeline({
                     actions: row.actions.filter((item) => !selectedSet.has(item.id)),
                 }));
                 const maxRowIndex = next.length - 1;
-                drag.selectedIds.forEach((id) => {
+                drag.moveIds.forEach((id) => {
                     const info = drag.positions.get(id);
                     if (!info) return;
                     const duration = info.end - info.start;
@@ -1800,15 +1834,15 @@ function DMXTimeline({
                     next[targetRow].actions = [...next[targetRow].actions, updatedAction].sort((a, b) => a.start - b.start);
                 });
                 const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
-                return applyActionSelection(normalized, new Set(drag.selectedIds));
+                return applyActionSelection(normalized, new Set(drag.moveIds));
             });
         };
         const handleUp = (event: PointerEvent) => {
             const drag = dragActionRef.current;
             if (!drag || event.pointerId !== drag.pointerId) return;
-            const selectedSet = new Set(drag.selectedIds);
+            const selectedSet = new Set(drag.moveIds);
             const updatedTimes = new Map<string, number>();
-            drag.selectedIds.forEach((id) => {
+            drag.moveIds.forEach((id) => {
                 const info = drag.positions.get(id);
                 if (!info) return;
                 const markerTime = Math.round((info.start + drag.currentDeltaTime) * 1000) / 1000;
@@ -2243,8 +2277,8 @@ function DMXTimeline({
             const detail = (event as CustomEvent)?.detail;
             const actionId = typeof detail?.actionId === "string" ? detail.actionId : null;
             const loopCount = Number.isFinite(Number(detail?.loopCount))
-                ? Math.max(0, Math.floor(Number(detail.loopCount)))
-                : 0;
+                ? Math.max(1, Math.min(16, Math.floor(Number(detail.loopCount))))
+                : 1;
             if (!actionId) return;
             setAutoClipLoopById((prev) => ({ ...prev, [actionId]: loopCount }));
         };
