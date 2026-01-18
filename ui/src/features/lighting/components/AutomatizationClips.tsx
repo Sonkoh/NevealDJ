@@ -14,6 +14,7 @@ type AutomationClipsProps = {
   minGap?: number;
   snapStep?: number;
   gridDivisions?: number;
+  highlight?: boolean;
   onGrabPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
   onBodyPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
 };
@@ -93,6 +94,7 @@ function AutomatizationClips({
   minGap = 0.02,
   snapStep,
   gridDivisions,
+  highlight = false,
   onGrabPointerDown,
   onBodyPointerDown,
 }: AutomationClipsProps) {
@@ -160,6 +162,42 @@ function AutomatizationClips({
           { x: 0, y: 1 },
           { x: 0.5, y: 0 },
           { x: 1, y: 1 },
+        ],
+      },
+      {
+        id: "peaks-2",
+        title: "2 peaks (down)",
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.49, y: 0 },
+          { x: 0.5, y: 1 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "peaks-3",
+        title: "3 peaks (down)",
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.32, y: 0 },
+          { x: 0.33, y: 1 },
+          { x: 0.65, y: 0 },
+          { x: 0.66, y: 1 },
+          { x: 1, y: 0 },
+        ],
+      },
+      {
+        id: "peaks-4",
+        title: "4 peaks (down)",
+        points: [
+          { x: 0, y: 1 },
+          { x: 0.24, y: 0 },
+          { x: 0.25, y: 1 },
+          { x: 0.49, y: 0 },
+          { x: 0.5, y: 1 },
+          { x: 0.74, y: 0 },
+          { x: 0.75, y: 1 },
+          { x: 1, y: 0 },
         ],
       },
     ]),
@@ -347,7 +385,7 @@ function AutomatizationClips({
     return () => window.removeEventListener("pointerdown", handleOutsideClick);
   }, [isPresetMenuOpen]);
   const gridLines = useMemo(() => {
-    const divisions = Math.max(1, Math.round(gridDivisions ?? 10));
+    const divisions = Math.max(1, Math.round(gridDivisions ?? 12));
     return Array.from({ length: divisions + 1 }, (_, idx) => idx / divisions);
   }, [gridDivisions]);
   const path = useMemo(() => toPath(points, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, 12, curve), [curve, points]);
@@ -381,7 +419,7 @@ function AutomatizationClips({
       onPointerLeave={handlePointerUp}
     >
       <div
-        className="module cursor-grab active:cursor-grabbing flex justify-center items-center"
+        className={`module cursor-grab active:cursor-grabbing flex justify-center items-center rounded-t-sm ${highlight ? "bg-white!" : ""}`}
         onPointerDown={handleGrabPointerDown}
       >
         <i className="pi pi-ellipsis-h text-gray-500"></i>

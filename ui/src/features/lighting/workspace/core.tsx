@@ -88,6 +88,7 @@ function Workspace() {
             setSelectedDeviceIds([]);
             setActiveDeviceId(null);
         }
+        window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-timeline-selection"));
         try {
             stageRef.current?.focus();
         } catch (err) {
@@ -117,6 +118,7 @@ function Workspace() {
             setSelectedDeviceIds([]);
             setActiveDeviceId(null);
         }
+        window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-timeline-selection"));
     };
 
     useEffect(() => {

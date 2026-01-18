@@ -776,7 +776,7 @@ function Deck({ id, disableExpand = false }: DeckProps) {
                 <main className="flex-row">
                     {["A", "B", "C", "D", "E", "F", "G", "H"].map((hotCue) => (
                         <div key={hotCue} className="module-1 flex-1 cursor-pointer px-2 pt-2 active:bg-[#0e1116]">
-                            <div className="h-px w-full bg-white"></div>
+                            <div className="h-px w-full bg-white/40"></div>
                             <div className="py-1 text-[.8em]">{hotCue}</div>
                         </div>
                     ))}

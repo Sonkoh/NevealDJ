@@ -14,6 +14,7 @@ import LightingCuesPanel from './components/LightingCuesPanel';
 import LightingDmxPanel from './components/LightingDmxPanel';
 import LightingTimelinePanel from './components/LightingTimelinePanel';
 import LightingSceneSync from './components/LightingSceneSync';
+import type { AutomationPoint } from './components/AutomatizationClips';
 
 type LightingModeProps = {
   variant?: "full" | "bottom" | "cues" | "workspace";
@@ -118,6 +119,11 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   const timelineCueSnapshotsRef = useRef<Record<string, TimelineCueSnapshot>>({});
   const [timelineCueProgress, setTimelineCueProgress] = useState<Record<string, { progress: number; playing: boolean }>>({});
   const timelineCueLoopOverrideRef = useRef<Map<string, boolean>>(new Map());
+  const [activeInspector, setActiveInspector] = useState<"device" | "clip" | null>(null);
+  const [autoClipPoints, setAutoClipPoints] = useState<AutomationPoint[] | null>(null);
+  const [autoClipLoopCount, setAutoClipLoopCount] = useState(0);
+  const autoClipActionIdRef = useRef<string | null>(null);
+  const autoClipLoopByIdRef = useRef(new Map<string, number>());
   const layoutRef = useRef<HTMLElement>(null);
   const mainGroupRef = useGroupRef();
   const topGroupRef = useGroupRef();
@@ -376,6 +382,8 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         const id = String(node.id);
         setSelectedDeviceIds([id]);
         setActiveDeviceId(id);
+        setActiveInspector("device");
+        window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-timeline-selection"));
       }
     },
     [setActiveDeviceId, setSelectedDeviceIds],
@@ -387,10 +395,81 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         const id = String(deviceId);
         setSelectedDeviceIds([id]);
         setActiveDeviceId(id);
+        setActiveInspector("device");
+        window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-timeline-selection"));
       }
     },
     [setActiveDeviceId, setSelectedDeviceIds],
   );
+
+  useEffect(() => {
+    if (!selectedDeviceIds.length) return;
+    window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-timeline-selection"));
+    setActiveInspector("device");
+  }, [selectedDeviceIds]);
+
+  useEffect(() => {
+    const handleClearDevices = () => {
+      setSelectedDeviceIds([]);
+      setActiveDeviceId(null);
+      setActiveInspector((prev) => (prev === "clip" ? "clip" : null));
+    };
+    window.addEventListener("nevealdj:lighting:clear-device-selection", handleClearDevices as EventListener);
+    return () => {
+      window.removeEventListener("nevealdj:lighting:clear-device-selection", handleClearDevices as EventListener);
+    };
+  }, [setActiveDeviceId, setSelectedDeviceIds]);
+
+  useEffect(() => {
+    const handleSelectClip = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const selected = Boolean(detail?.selected);
+      if (selected) {
+        setAutoClipPoints(Array.isArray(detail?.points) ? detail.points : null);
+        autoClipActionIdRef.current = typeof detail?.actionId === "string" ? detail.actionId : null;
+        const actionId = autoClipActionIdRef.current;
+        const loopValue = actionId ? autoClipLoopByIdRef.current.get(actionId) ?? 0 : 0;
+        setAutoClipLoopCount(loopValue);
+        setActiveInspector("clip");
+        return;
+      }
+      setAutoClipPoints(null);
+      autoClipActionIdRef.current = null;
+      setAutoClipLoopCount(0);
+      if (activeDeviceId) {
+        setActiveInspector("device");
+        return;
+      }
+      setActiveInspector(null);
+    };
+    window.addEventListener("nevealdj:lighting:select-autoclip", handleSelectClip as EventListener);
+    return () => {
+      window.removeEventListener("nevealdj:lighting:select-autoclip", handleSelectClip as EventListener);
+    };
+  }, [activeDeviceId]);
+
+  const handleAutoClipPointsChange = useCallback((points: AutomationPoint[]) => {
+    setAutoClipPoints(points);
+    const actionId = autoClipActionIdRef.current;
+    if (!actionId) return;
+    window.dispatchEvent(
+      new CustomEvent("nevealdj:lighting:update-autoclip", {
+        detail: { actionId, points },
+      }),
+    );
+  }, []);
+
+  const handleAutoClipLoopChange = useCallback((next: number) => {
+    setAutoClipLoopCount(next);
+    const actionId = autoClipActionIdRef.current;
+    if (!actionId) return;
+    autoClipLoopByIdRef.current.set(actionId, next);
+    window.dispatchEvent(
+      new CustomEvent("nevealdj:lighting:update-autoclip-loop", {
+        detail: { actionId, loopCount: next },
+      }),
+    );
+  }, []);
 
   const handleProvideTimelineRecorder = useCallback(
     (fn: ((channelId: string, raw: number, deviceId?: string) => void) | null) => {
@@ -1990,6 +2069,11 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
                 configScenePath={configScenePath}
                 configError={configError}
                 activeDevice={activeDevice}
+                showAudioClipInspector={activeInspector === "clip"}
+                autoClipPoints={autoClipPoints}
+                onAutoClipPointsChange={handleAutoClipPointsChange}
+                autoClipLoopCount={autoClipLoopCount}
+                onAutoClipLoopChange={handleAutoClipLoopChange}
                 onChannelChange={recordChannelForDevice}
               />
             </Panel>

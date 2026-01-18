@@ -92,7 +92,7 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
         <div className="module-1 h-full">
           <main ref={cueGridRef} className="grid grid-cols-3 h-full">
             <div
-              className="module-1 flex-1 cursor-pointer px-2 pt-2 bg-red-500/10"
+              className="module-1 flex-1 cursor-pointer px-2 pt-2 bg-red-500/10 active:bg-[#0e1116]"
               onClick={onResetCue}
               title="RESET"
             >
@@ -118,7 +118,7 @@ const LightingCuesPanel = memo(function LightingCuesPanel({
               const highlight = (isCueRecording || isTimelineCueRecording) && !isSet;
               const canDelete = shiftHeld && isSet;
               const label = cue?.name ?? slot.name;
-              const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 ${
+              const cellClass = `module-1 flex-1 cursor-pointer px-2 pt-2 active:bg-[#0e1116] ${
                 isTimelineCuePlaying
                   ? "bg-gray-500/20"
                   : isSet

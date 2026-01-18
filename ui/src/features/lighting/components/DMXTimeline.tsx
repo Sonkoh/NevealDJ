@@ -58,6 +58,7 @@ type AutomationClipActionProps = {
     points: AutomationPoint[];
     snapStep: number;
     gridDivisions: number;
+    highlight?: boolean;
     onChangePoints: (actionId: string, next: AutomationPoint[]) => void;
     onGrab: (event: React.PointerEvent<HTMLDivElement>, actionId: string) => void;
     onSelect: (actionId: string) => void;
@@ -68,6 +69,7 @@ const AutomationClipAction = React.memo(function AutomationClipAction({
     points,
     snapStep,
     gridDivisions,
+    highlight = false,
     onChangePoints,
     onGrab,
     onSelect,
@@ -91,6 +93,7 @@ const AutomationClipAction = React.memo(function AutomationClipAction({
                     value={points}
                     snapStep={snapStep}
                     gridDivisions={gridDivisions}
+                    highlight={highlight}
                     onChange={handleChange}
                     onGrabPointerDown={handleGrab}
                     onBodyPointerDown={handleSelect}
@@ -188,6 +191,8 @@ function DMXTimeline({
     const audioClipRateRef = useRef(1);
     const audioClipOffsetSecondsRef = useRef(0);
     const audioClipStartRef = useRef(0);
+    const audioClipStartedRef = useRef(false);
+    const [autoClipLoopById, setAutoClipLoopById] = useState<Record<string, number>>({});
     const isTrackLoaded = Boolean(audioClipActionIdRef.current);
     const waveformDisabled = false;
     const [timelineRenderKey, setTimelineRenderKey] = useState(0);
@@ -565,6 +570,42 @@ function DMXTimeline({
             })),
         }))
     ), []);
+    const findActionById = useCallback((id: string) => {
+        for (const row of timelineEditorData) {
+            const action = row.actions.find((item) => item.id === id);
+            if (action) return action;
+        }
+        return null;
+    }, [timelineEditorData]);
+    const notifyAutoClipSelection = useCallback((ids: string[]) => {
+        let selectedAction: TimelineAction | null = null;
+        for (const id of ids) {
+            const action = findActionById(id);
+            if (action && isRecordPointEffect(action.effectId)) {
+                selectedAction = action;
+                break;
+            }
+        }
+        if (!selectedAction) {
+            window.dispatchEvent(
+                new CustomEvent("nevealdj:lighting:select-autoclip", { detail: { selected: false } }),
+            );
+            return;
+        }
+        const points = timelineAutomationById[selectedAction.id] ?? [
+            { id: `${selectedAction.id}-start`, x: 0, y: 1 },
+            { id: `${selectedAction.id}-end`, x: 1, y: 1 },
+        ];
+        window.dispatchEvent(
+            new CustomEvent("nevealdj:lighting:select-autoclip", {
+                detail: { selected: true, actionId: selectedAction.id, points },
+            }),
+        );
+    }, [findActionById, isRecordPointEffect, timelineAutomationById]);
+
+    useEffect(() => {
+        notifyAutoClipSelection(selectedActionIds);
+    }, [notifyAutoClipSelection, selectedActionIds, timelineAutomationById]);
 
     const ensureTrailingEmptyRow = useCallback((rows: TimelineRow[]) => {
         const normalized = rows.map((row) => ({
@@ -581,6 +622,45 @@ function DMXTimeline({
         const emptyRow = existingEmpty ?? { id: `record-${timelineRowIdRef.current++}`, actions: [] };
         return [...filled, emptyRow];
     }, []);
+    const applyAutoClipLoops = useCallback((rows: TimelineRow[]) => {
+        let changed = false;
+        const nextRows = rows.map((row) => {
+            const baseActions = row.actions.filter((action) => !(action as any).loopCloneOf);
+            const expanded = [...baseActions];
+            baseActions.forEach((action) => {
+                if (action.effectId !== recordPointEffectId) return;
+                const loopCount = autoClipLoopById[action.id] ?? 0;
+                if (!loopCount) return;
+                const duration = Math.max(0.001, action.end - action.start);
+                for (let i = 1; i <= loopCount; i += 1) {
+                    expanded.push({
+                        ...action,
+                        id: `${action.id}-loop-${i}`,
+                        start: action.start + duration * i,
+                        end: action.end + duration * i,
+                        movable: false,
+                        flexible: false,
+                        selected: false,
+                        loopCloneOf: action.id,
+                    } as TimelineAction & { loopCloneOf: string });
+                }
+            });
+            const sorted = expanded.sort((a, b) => a.start - b.start);
+            if (sorted.length !== row.actions.length) {
+                changed = true;
+            } else {
+                for (let i = 0; i < sorted.length; i += 1) {
+                    if (sorted[i].id !== row.actions[i].id) {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            return { ...row, actions: sorted };
+        });
+        if (!changed) return rows;
+        return ensureTrailingEmptyRow(nextRows);
+    }, [autoClipLoopById, ensureTrailingEmptyRow, recordPointEffectId]);
     const resolveTimelineOverlaps = useCallback((rows: TimelineRow[]) => {
         const baseRows: TimelineRow[] = rows.map((row) => ({
             ...row,
@@ -622,7 +702,15 @@ function DMXTimeline({
     }, [ensureTrailingEmptyRow, setTimelineEditorData, timelineEditorData.length]);
 
     const handleActionSelect = useCallback((actionId: string | null) => {
-        const ids = actionId ? [actionId] : [];
+        let nextId = actionId;
+        if (nextId) {
+            const action = findActionById(nextId);
+            const originalId = (action as any)?.loopCloneOf as string | undefined;
+            if (originalId) {
+                nextId = originalId;
+            }
+        }
+        const ids = nextId ? [nextId] : [];
         try {
             timelineRootRef.current?.focus();
         } catch (err) {
@@ -631,14 +719,26 @@ function DMXTimeline({
         setSelectedActionId(actionId);
         setSelectedActionIds(ids);
         setTimelineEditorData((prev) => applyActionSelection(prev, new Set(ids)));
-    }, [applyActionSelection]);
+        notifyAutoClipSelection(ids);
+        if (ids.length) {
+            window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-device-selection"));
+        }
+    }, [applyActionSelection, findActionById, notifyAutoClipSelection]);
 
     const setSelectionFromIds = useCallback((ids: string[]) => {
-        const unique = Array.from(new Set(ids));
+        const mapped = ids.map((id) => {
+            const action = findActionById(id);
+            return ((action as any)?.loopCloneOf as string | undefined) ?? id;
+        });
+        const unique = Array.from(new Set(mapped));
         setSelectedActionIds(unique);
         setSelectedActionId(unique[0] ?? null);
         setTimelineEditorData((prev) => applyActionSelection(prev, new Set(unique)));
-    }, [applyActionSelection]);
+        notifyAutoClipSelection(unique);
+        if (unique.length) {
+            window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-device-selection"));
+        }
+    }, [applyActionSelection, findActionById, notifyAutoClipSelection]);
 
     const getTimelinePoint = useCallback((clientX: number, clientY: number) => {
         const editArea = timelineRef.current?.target?.querySelector(".timeline-editor-edit-area") as HTMLElement | null;
@@ -746,11 +846,13 @@ function DMXTimeline({
         } catch (err) {
             // ignore focus errors
         }
+        const action = findActionById(actionId);
+        const baseActionId = (action as any)?.loopCloneOf ? (action as any).loopCloneOf : actionId;
         const currentSelection = selectedActionIdsRef.current;
-        const hasSelection = currentSelection.includes(actionId);
-        const selectedIds = hasSelection ? currentSelection : [actionId];
+        const hasSelection = currentSelection.includes(baseActionId);
+        const selectedIds = hasSelection ? currentSelection : [baseActionId];
         if (!hasSelection) {
-            setSelectionFromIds([actionId]);
+            setSelectionFromIds([baseActionId]);
         }
         const selectedSet = new Set(selectedIds);
         const positions = new Map<string, { start: number; end: number; rowIndex: number; action: TimelineAction }>();
@@ -771,7 +873,7 @@ function DMXTimeline({
                 minStart = Math.min(minStart, item.start);
                 minRow = Math.min(minRow, rowIndex);
                 maxRow = Math.max(maxRow, rowIndex);
-                if (item.id === actionId) {
+                if (item.id === baseActionId) {
                     anchorRowIndex = rowIndex;
                     anchorStart = item.start;
                 }
@@ -782,7 +884,7 @@ function DMXTimeline({
             event.currentTarget.setPointerCapture(event.pointerId);
         }
         dragActionRef.current = {
-            actionId,
+            actionId: baseActionId,
             pointerId: event.pointerId,
             startX: event.clientX,
             startTime: anchorStart,
@@ -795,21 +897,29 @@ function DMXTimeline({
             currentDeltaTime: 0,
             currentRowDelta: 0,
         };
-        setDraggingActionId(actionId);
-    }, [pushTimelineHistory, setSelectionFromIds, timelineEditorData]);
+        setDraggingActionId(baseActionId);
+    }, [findActionById, pushTimelineHistory, setSelectionFromIds, timelineEditorData]);
 
     const removeTimelineActions = useCallback((actionIds: string[]) => {
         if (!actionIds.length) return;
         pushTimelineHistory();
-        const idSet = new Set(actionIds);
+        const idSet = new Set<string>();
+        actionIds.forEach((id) => {
+            const action = findActionById(id);
+            const baseId = (action as any)?.loopCloneOf as string | undefined;
+            idSet.add(baseId ?? id);
+        });
         setSelectedActionId(null);
         setSelectedActionIds([]);
         setTimelineEditorData((prev) => {
             const next = prev.map((row) => ({
                 ...row,
-                actions: row.actions.filter((action) => !idSet.has(action.id)),
+                actions: row.actions.filter((action) => {
+                    const baseId = (action as any)?.loopCloneOf as string | undefined;
+                    return !idSet.has(action.id) && !idSet.has(baseId ?? "");
+                }),
             }));
-            const normalized = ensureTrailingEmptyRow(next);
+            const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
             return applyActionSelection(normalized, new Set());
         });
         setTimelineAutomationById((prev) => {
@@ -827,7 +937,7 @@ function DMXTimeline({
             timelineLastActionIdRef.current = null;
             timelineLastMarkerTimeRef.current = null;
         }
-    }, [applyActionSelection, applyPointEffect, ensureTrailingEmptyRow, pushTimelineHistory]);
+    }, [applyActionSelection, applyAutoClipLoops, findActionById, pushTimelineHistory, resolveTimelineOverlaps]);
 
     const copyTimelineSelection = useCallback((ids?: string[]) => {
         const actionIds = ids ?? selectedActionIdsRef.current;
@@ -928,7 +1038,7 @@ function DMXTimeline({
                     });
                 });
             });
-            const normalized = resolveTimelineOverlaps(next);
+            const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
             return applyActionSelection(normalized, new Set(newActionIds));
         });
         setSelectedActionIds(newActionIds);
@@ -937,6 +1047,7 @@ function DMXTimeline({
         timelineRecordsRef.current = [...timelineRecordsRef.current, ...newRecords].sort((a, b) => a.time - b.time);
     }, [
         applyActionSelection,
+        applyAutoClipLoops,
         isAudioClipEffect,
         pushTimelineHistory,
         resolveTimelineOverlaps,
@@ -945,6 +1056,27 @@ function DMXTimeline({
     ]);
 
     const renderTimelineAction = useCallback((action: TimelineAction) => {
+        const isSelected = Boolean((action as any).selected);
+        if ((action as any).loopCloneOf) {
+            const originalId = (action as any).loopCloneOf as string;
+            const points = timelineAutomationById[originalId] ?? [
+                { id: `${originalId}-start`, x: 0, y: 1 },
+                { id: `${originalId}-end`, x: 1, y: 1 },
+            ];
+            return (
+                <div className="h-full w-full opacity-30">
+                    <AutomationClipAction
+                        actionId={action.id}
+                        points={points}
+                        snapStep={0.01}
+                        gridDivisions={12}
+                        onChangePoints={() => {}}
+                        onGrab={() => {}}
+                        onSelect={() => {}}
+                    />
+                </div>
+            );
+        }
         if (action.effectId === audioClipEffectId) {
             const clip = (action as any)?.clip as {
                 title?: string | null;
@@ -962,8 +1094,11 @@ function DMXTimeline({
         if (!isRecordPointEffect(action.effectId)) return null;
         if (action.effectId === recordPointDotEffectId) {
             return (
-                <div className="timeline-record-point cursor-pointer relative -left-1/4" title='Double Click for expand'>
-                    <span className="timeline-record-point-diamond min-w-3 min-h-3 w-3 h-3" />
+                <div
+                    className={`timeline-record-point cursor-pointer relative -left-1/4`}
+                    title="Double Click for expand"
+                >
+                    <span className={`timeline-record-point-diamond min-w-3 min-h-3 w-3 h-3 border-transparent ${isSelected ? "bg-transparent" : "bg-white"}`} />
                 </div>
             );
         }
@@ -982,6 +1117,7 @@ function DMXTimeline({
                 points={points}
                 snapStep={snapStep}
                 gridDivisions={gridDivisions}
+                highlight={isSelected}
                 onChangePoints={(actionId, next) => {
                     setTimelineAutomationById((prev) => ({ ...prev, [actionId]: next }));
                 }}
@@ -996,6 +1132,7 @@ function DMXTimeline({
         handleGrabPointerDown,
         isRecordPointEffect,
         recordPointDotEffectId,
+        setTimelineAutomationById,
         timelineAutomationById,
         timelineScale,
         timelineScaleSplitCount,
@@ -1060,13 +1197,14 @@ function DMXTimeline({
             const values = new Map<string, number>();
             actions.forEach((action) => {
                 if (time < action.start) return;
-                const entries = recordsByActionId.get(action.id);
+                const recordId = (action as any)?.loopCloneOf ?? action.id;
+                const entries = recordsByActionId.get(recordId);
                 if (!entries || !entries.length) return;
                 const duration = Math.max(action.end - action.start, 1e-4);
                 const progress = Math.min(1, Math.max(0, (time - action.start) / duration));
-                const curvePoints = automation[action.id] ?? [
-                    { id: `${action.id}-start`, x: 0, y: 1 },
-                    { id: `${action.id}-end`, x: 1, y: 1 },
+                const curvePoints = automation[recordId] ?? [
+                    { id: `${recordId}-start`, x: 0, y: 1 },
+                    { id: `${recordId}-end`, x: 1, y: 1 },
                 ];
                 const curveValue = evaluateAutomationAt(curvePoints, progress);
                 entries.forEach((entry) => {
@@ -1103,6 +1241,7 @@ function DMXTimeline({
                 timelineTimeRef.current = time;
                 timelineRef.current?.pause?.();
                 timelinePlayingRef.current = false;
+                audioClipStartedRef.current = false;
                 setIsPlaying(false);
                 void pauseLightingAudio();
             }
@@ -1127,6 +1266,7 @@ function DMXTimeline({
             pauseCenterTimeRef.current = time;
             timelineRef.current?.pause?.();
             timelinePlayingRef.current = false;
+            audioClipStartedRef.current = false;
             setIsPlaying(false);
             void pauseLightingAudio();
         }
@@ -1392,7 +1532,7 @@ function DMXTimeline({
                     return { ...row, actions: actions.sort((a, b) => a.start - b.start) };
                 });
                 if (!changed) return prev;
-                const normalized = resolveTimelineOverlaps(next);
+                const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
                 return applyActionSelection(normalized, new Set(selectedActionIdsRef.current));
             });
             timelineMarkerTimeByIdRef.current.set(action.id, nextTime);
@@ -1403,7 +1543,7 @@ function DMXTimeline({
                 .map((record) => (record.actionId === action.id ? { ...record, time: nextTime } : record))
                 .sort((a, b) => a.time - b.time);
         },
-        [applyActionSelection, applyPointEffect, isRecordPointEffect, resolveTimelineOverlaps, snapTimelineTime],
+        [applyActionSelection, applyAutoClipLoops, applyPointEffect, isRecordPointEffect, resolveTimelineOverlaps, snapTimelineTime],
     );
 
     const handleTimelineActionResizeStart = useCallback(
@@ -1441,7 +1581,7 @@ function DMXTimeline({
                     return { ...row, actions: actions.sort((a, b) => a.start - b.start) };
                 });
                 if (!changed) return prev;
-                const normalized = resolveTimelineOverlaps(next);
+                const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
                 return applyActionSelection(normalized, new Set(selectedActionIdsRef.current));
             });
             if (nextTime === prevTime) return;
@@ -1455,6 +1595,7 @@ function DMXTimeline({
         },
         [
             applyActionSelection,
+            applyAutoClipLoops,
             applyPointEffect,
             isRecordPointEffect,
             resolveTimelineOverlaps,
@@ -1530,7 +1671,9 @@ function DMXTimeline({
             setSelectedActionIds(nextSelected);
             setSelectedActionId(nextSelected[0] ?? null);
         }
-        setTimelineEditorData(applyActionSelection(resolveTimelineOverlaps(snapped), new Set(nextSelected)));
+        setTimelineEditorData(
+            applyActionSelection(applyAutoClipLoops(resolveTimelineOverlaps(snapped)), new Set(nextSelected)),
+        );
         const nextMap = new Map<string, number>();
         snapped.forEach((row) => {
             row.actions.forEach((action) => {
@@ -1557,6 +1700,7 @@ function DMXTimeline({
         });
     }, [
         applyActionSelection,
+        applyAutoClipLoops,
         applyPointEffect,
         isAudioClipEffect,
         resolveTimelineOverlaps,
@@ -1578,10 +1722,10 @@ function DMXTimeline({
             const next = prev.map((row) => ({ ...row, actions: [...row.actions] }));
             next[sourceIndex].actions = next[sourceIndex].actions.filter((item) => item.id !== selectedActionId);
             next[targetIndex].actions = [...next[targetIndex].actions, action].sort((a, b) => a.start - b.start);
-            const normalized = resolveTimelineOverlaps(next);
+            const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
             return applyActionSelection(normalized, new Set(selectedActionIdsRef.current));
         });
-    }, [applyActionSelection, resolveTimelineOverlaps, selectedActionId]);
+    }, [applyActionSelection, applyAutoClipLoops, resolveTimelineOverlaps, selectedActionId]);
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -1655,7 +1799,7 @@ function DMXTimeline({
                     });
                     next[targetRow].actions = [...next[targetRow].actions, updatedAction].sort((a, b) => a.start - b.start);
                 });
-                const normalized = resolveTimelineOverlaps(next);
+                const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
                 return applyActionSelection(normalized, new Set(drag.selectedIds));
             });
         };
@@ -1695,6 +1839,7 @@ function DMXTimeline({
         };
     }, [
         applyActionSelection,
+        applyAutoClipLoops,
         applyPointEffect,
         draggingActionId,
         resolveTimelineOverlaps,
@@ -1982,7 +2127,7 @@ function DMXTimeline({
                     const actions = [...row.actions, action].sort((a, b) => a.start - b.start);
                     const next = [...prev];
                     next[0] = { ...row, actions };
-                    const normalized = resolveTimelineOverlaps(next);
+                    const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
                     return applyActionSelection(normalized, new Set(selectedActionIdsRef.current));
                 });
             }
@@ -2002,6 +2147,7 @@ function DMXTimeline({
         },
         [
             applyActionSelection,
+            applyAutoClipLoops,
             applyPointEffect,
             buildActiveChannelMap,
             centerTimelineOnTime,
@@ -2064,6 +2210,53 @@ function DMXTimeline({
         stopAllCuePlayback,
         stopCuePlayback,
     ]);
+
+    useEffect(() => {
+        const handleClearSelection = () => {
+            setSelectedActionId(null);
+            setSelectedActionIds([]);
+            setTimelineEditorData((prev) => applyActionSelection(prev, new Set()));
+            notifyAutoClipSelection([]);
+        };
+        window.addEventListener("nevealdj:lighting:clear-timeline-selection", handleClearSelection as EventListener);
+        return () => {
+            window.removeEventListener("nevealdj:lighting:clear-timeline-selection", handleClearSelection as EventListener);
+        };
+    }, [applyActionSelection, notifyAutoClipSelection, setTimelineEditorData]);
+
+    useEffect(() => {
+        const handleUpdateAutoClip = (event: Event) => {
+            const detail = (event as CustomEvent)?.detail;
+            const actionId = typeof detail?.actionId === "string" ? detail.actionId : null;
+            const points = Array.isArray(detail?.points) ? detail.points : null;
+            if (!actionId || !points) return;
+            setTimelineAutomationById((prev) => ({ ...prev, [actionId]: points }));
+        };
+        window.addEventListener("nevealdj:lighting:update-autoclip", handleUpdateAutoClip as EventListener);
+        return () => {
+            window.removeEventListener("nevealdj:lighting:update-autoclip", handleUpdateAutoClip as EventListener);
+        };
+    }, [setTimelineAutomationById]);
+
+    useEffect(() => {
+        const handleUpdateLoop = (event: Event) => {
+            const detail = (event as CustomEvent)?.detail;
+            const actionId = typeof detail?.actionId === "string" ? detail.actionId : null;
+            const loopCount = Number.isFinite(Number(detail?.loopCount))
+                ? Math.max(0, Math.floor(Number(detail.loopCount)))
+                : 0;
+            if (!actionId) return;
+            setAutoClipLoopById((prev) => ({ ...prev, [actionId]: loopCount }));
+        };
+        window.addEventListener("nevealdj:lighting:update-autoclip-loop", handleUpdateLoop as EventListener);
+        return () => {
+            window.removeEventListener("nevealdj:lighting:update-autoclip-loop", handleUpdateLoop as EventListener);
+        };
+    }, []);
+
+    useEffect(() => {
+        setTimelineEditorData((prev) => applyAutoClipLoops(prev));
+    }, [applyAutoClipLoops, setTimelineEditorData]);
 
     useEffect(() => {
         return () => {
@@ -2141,6 +2334,7 @@ function DMXTimeline({
         if (timelinePlayingRef.current) {
             timeline.pause();
             setIsPlaying(false);
+            audioClipStartedRef.current = false;
             void pauseLightingAudio();
             return;
         }
@@ -2166,8 +2360,14 @@ function DMXTimeline({
         if (audioClipActionIdRef.current) {
             const clipStart = audioClipStartRef.current || 0;
             const rate = audioClipRateRef.current || 1;
-            const audioTime = Math.max(0, (effectiveStart - clipStart) * rate);
-            await playLightingAudio(audioTime);
+            if (effectiveStart >= clipStart) {
+                const audioTime = Math.max(0, (effectiveStart - clipStart) * rate);
+                await playLightingAudio(audioTime);
+                audioClipStartedRef.current = true;
+            } else {
+                audioClipStartedRef.current = false;
+                void pauseLightingAudio();
+            }
             startTimeline();
             return;
         }
@@ -2185,6 +2385,18 @@ function DMXTimeline({
         let attachedListener: TimelineState["listener"] | null = null;
         const handleTick = ({ time }: { time: number }) => {
             if (!timelinePlayingRef.current) return;
+            if (audioClipActionIdRef.current) {
+                const clipStart = audioClipStartRef.current || 0;
+                const rate = audioClipRateRef.current || 1;
+                if (!audioClipStartedRef.current && time >= clipStart) {
+                    const audioTime = Math.max(0, (time - clipStart) * rate);
+                    audioClipStartedRef.current = true;
+                    void playLightingAudio(audioTime);
+                } else if (audioClipStartedRef.current && time < clipStart) {
+                    audioClipStartedRef.current = false;
+                    void pauseLightingAudio();
+                }
+            }
             const lastTime = timelinePlaybackTimeRef.current;
             if (time === lastTime) return;
             if (!timelineRecordsRef.current.length) {
@@ -2209,12 +2421,23 @@ function DMXTimeline({
             if (audioClipActionIdRef.current) {
                 const clipStart = audioClipStartRef.current || 0;
                 const rate = audioClipRateRef.current || 1;
+                if (time < clipStart) {
+                    audioClipStartedRef.current = false;
+                    void pauseLightingAudio();
+                    return;
+                }
                 const audioTime = Math.max(0, (time - clipStart) * rate);
+                if (!audioClipStartedRef.current) {
+                    audioClipStartedRef.current = true;
+                    void playLightingAudio(audioTime);
+                    return;
+                }
                 void seekLightingAudio(audioTime);
             }
         };
         const handlePaused = () => {
             setIsPlaying(false);
+            audioClipStartedRef.current = false;
             void pauseLightingAudio();
             const timeline = timelineRef.current;
             if (!timeline?.setScrollLeft) return;
@@ -2236,6 +2459,7 @@ function DMXTimeline({
         };
         const handleEnded = () => {
             setIsPlaying(false);
+            audioClipStartedRef.current = false;
             void pauseLightingAudio();
         };
         const attach = () => {
@@ -2291,6 +2515,7 @@ function DMXTimeline({
         timelineRef.current?.pause?.();
         timelineRecordingRef.current = false;
         timelinePlayingRef.current = false;
+        audioClipStartedRef.current = false;
         setIsPlaying(false);
         void clearLightingAudio();
         audioClipActionIdRef.current = null;
@@ -2331,6 +2556,7 @@ function DMXTimeline({
         timelineRef.current?.pause?.();
         timelineRecordingRef.current = false;
         timelinePlayingRef.current = false;
+        audioClipStartedRef.current = false;
         setIsPlaying(false);
         void clearLightingAudio();
         audioClipActionIdRef.current = null;
@@ -2518,7 +2744,9 @@ function DMXTimeline({
                             audioClipBaseDurationRef.current = derivedDuration;
                         }
                         const barDuration = Math.max(0.0001, timelineScale);
-                        const targetBar = Math.ceil(offsetSeconds / barDuration) * barDuration;
+                        const targetBar = offsetSeconds <= 1e-3
+                            ? 0
+                            : Math.max(barDuration, Math.ceil(offsetSeconds / barDuration) * barDuration);
                         const clipStart = Math.max(0, targetBar - offsetSeconds);
                         audioClipStartRef.current = clipStart;
                         setAudioClipWaveformBins((prev) => ({
@@ -2708,6 +2936,21 @@ function DMXTimeline({
         undoTimelineChange,
     ]);
 
+    const handleTimelineBackgroundPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        const target = event.target as HTMLElement | null;
+        if (!target) return;
+        if (
+            target.closest(".timeline-editor-action") ||
+            target.closest(".timeline-scale-label") ||
+            target.closest("button, input, textarea, select, [data-drag-ignore]")
+        ) {
+            return;
+        }
+        setSelectionFromIds([]);
+        window.dispatchEvent(new CustomEvent("nevealdj:lighting:clear-device-selection"));
+    }, [setSelectionFromIds]);
+
     const handleTimelineActionDoubleClick = useCallback((action: TimelineAction) => {
         if (action.effectId !== recordPointDotEffectId) return;
         const nextStart = action.start;
@@ -2838,6 +3081,7 @@ function DMXTimeline({
                         tabIndex={0}
                         data-timeline-root
                         onPointerDown={() => timelineRootRef.current?.focus()}
+                        onPointerDownCapture={handleTimelineBackgroundPointerDown}
                         onKeyDown={handleTimelineKeyDown}
                     >
                         {isAudioClipLoading ? (
@@ -2890,7 +3134,8 @@ function DMXTimeline({
                                         actionClickGuardRef.current = false;
                                     }, 0);
                                 }
-                                handleActionSelect(action.id);
+                                const originalId = (action as any)?.loopCloneOf as string | undefined;
+                                handleActionSelect(originalId ?? action.id);
                             }}
                             onDoubleClickAction={(_, { action }) => {
                                 handleTimelineActionDoubleClick(action);
@@ -2903,6 +3148,9 @@ function DMXTimeline({
                                 handleTimelineSeek(time);
                                 if (!event.shiftKey) {
                                     setSelectionFromIds([]);
+                                    window.dispatchEvent(
+                                        new CustomEvent("nevealdj:lighting:clear-device-selection"),
+                                    );
                                 }
                                 return true;
                             }}

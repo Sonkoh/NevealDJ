@@ -167,8 +167,7 @@ button#decorum-tb-close:hover {
 
 .timeline-record-point-diamond {
   transform: rotate(45deg);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95));
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  border: 2px solid rgba(255, 255, 255, 0.7);
   box-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
 }
 
