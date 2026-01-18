@@ -19,6 +19,7 @@ mod engine;
 
 use engine::{
     analysis::{AnalysisEngine, Waveform},
+    clip::ClipPlayer,
     deck::Deck,
     mixer::Mixer,
 };
@@ -66,6 +67,26 @@ impl From<&Deck> for DeckState {
 
 #[derive(Serialize, Deserialize, Clone)]
 #[napi(object)]
+pub struct LightingAudioState {
+    pub is_playing: bool,
+    pub position_seconds: f64,
+    pub playback_rate: f64,
+    pub loaded_track: Option<String>,
+}
+
+impl From<&ClipPlayer> for LightingAudioState {
+    fn from(player: &ClipPlayer) -> Self {
+        Self {
+            is_playing: player.is_playing(),
+            position_seconds: player.position_seconds() as f64,
+            playback_rate: player.playback_rate() as f64,
+            loaded_track: player.loaded_track().cloned(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[napi(object)]
 pub struct MixerState {
     pub master_volume: f64,
     pub deck_channels: Vec<u8>,
@@ -91,6 +112,7 @@ pub struct EngineState {
 pub struct DjEngine {
     mixer: Mixer,
     decks: Vec<Deck>,
+    lighting_player: ClipPlayer,
     #[allow(dead_code)]
     output_stream: OutputStream,
 }
@@ -112,6 +134,49 @@ impl DjEngine {
     }
 }
 
+impl DjEngine {
+    pub fn lighting_state(&self) -> LightingAudioState {
+        LightingAudioState::from(&self.lighting_player)
+    }
+
+    pub fn lighting_load(&mut self, file_path: String) -> Result<LightingAudioState> {
+        let path = Path::new(&file_path);
+        self.lighting_player
+            .load_track(path)
+            .map_err(|err| Error::from_reason(err))?;
+        Ok(self.lighting_state())
+    }
+
+    pub fn lighting_clear(&mut self) -> LightingAudioState {
+        self.lighting_player.clear_track();
+        self.lighting_state()
+    }
+
+    pub fn lighting_play(&mut self) -> Result<LightingAudioState> {
+        self.lighting_player
+            .play()
+            .map_err(|err| Error::from_reason(err))?;
+        Ok(self.lighting_state())
+    }
+
+    pub fn lighting_pause(&mut self) -> LightingAudioState {
+        self.lighting_player.pause();
+        self.lighting_state()
+    }
+
+    pub fn lighting_seek(&mut self, position_seconds: f64) -> Result<LightingAudioState> {
+        self.lighting_player
+            .set_position_seconds(position_seconds as f32)
+            .map_err(|err| Error::from_reason(err))?;
+        Ok(self.lighting_state())
+    }
+
+    pub fn lighting_set_rate(&mut self, rate: f64) -> LightingAudioState {
+        self.lighting_player.set_playback_rate(rate as f32);
+        self.lighting_state()
+    }
+}
+
 #[napi]
 impl DjEngine {
     #[napi(constructor)]
@@ -123,10 +188,12 @@ impl DjEngine {
             .collect();
         let deck_ids: Vec<u8> = decks.iter().map(|deck| deck.id()).collect();
         let mixer = Mixer::new(deck_ids);
+        let lighting_player = ClipPlayer::new(output_handle.clone());
 
         DjEngine {
             mixer,
             decks,
+            lighting_player,
             output_stream,
         }
     }
@@ -292,6 +359,7 @@ pub struct TrackWaveformBin {
 #[napi(object)]
 pub struct TrackWaveform {
     pub bins: Vec<TrackWaveformBin>,
+    pub bin_duration_seconds: f64,
 }
 
 #[napi]
@@ -396,6 +464,78 @@ pub fn get_track_metadata(file_path: String) -> Result<TrackMetadata> {
     })
 }
 
+pub fn generate_track_waveform(file_path: String) -> Result<TrackWaveform> {
+    let path = Path::new(&file_path);
+    if !path.exists() {
+        return Err(Error::from_reason(format!("File not found: {}", file_path)));
+    }
+    let waveform = AnalysisEngine::analyze_waveform_only(path)
+        .map_err(|err| Error::from_reason(format!("Waveform analysis failed: {}", err)))?;
+    Ok(to_track_waveform(&waveform))
+}
+
+#[napi]
+pub fn get_track_bpm(file_path: String) -> Result<Option<f64>> {
+    let path = Path::new(&file_path);
+    if !path.exists() {
+        return Err(Error::from_reason(format!("File not found: {}", file_path)));
+    }
+
+    let tagged_file = read_from_path(path).map_err(|err| {
+        Error::from_reason(format!("Failed to read metadata from {}: {}", file_path, err))
+    })?;
+
+    let selected_tag = tagged_file
+        .primary_tag()
+        .or_else(|| tagged_file.tags().first());
+
+    let bpm_from_tags = selected_tag
+        .and_then(parse_bpm)
+        .or_else(|| tagged_file.tags().iter().find_map(parse_bpm));
+    let file_mtime = file_modified_timestamp(path);
+    let stored_timestamp = selected_tag
+        .and_then(read_bpm_timestamp)
+        .or_else(|| tagged_file.tags().iter().find_map(read_bpm_timestamp));
+
+    let mut bpm = bpm_from_tags;
+    let mut should_persist_bpm = false;
+
+    match (bpm_from_tags, file_mtime, stored_timestamp) {
+        (None, _, _) => {
+            if let Ok(analysis_value) = AnalysisEngine::analyze_bpm_only(path) {
+                bpm = analysis_value;
+                should_persist_bpm = bpm.is_some();
+            }
+        }
+        (Some(_), Some(current_ts), stored) => {
+            let matches = stored
+                .map(|stored_ts| timestamps_close(stored_ts, current_ts))
+                .unwrap_or(false);
+            if !matches {
+                if let Ok(analysis_value) = AnalysisEngine::analyze_bpm_only(path) {
+                    bpm = analysis_value;
+                    should_persist_bpm = bpm.is_some();
+                }
+            }
+        }
+        (Some(_), None, stored) if stored.is_none() => {
+            if let Ok(analysis_value) = AnalysisEngine::analyze_bpm_only(path) {
+                bpm = analysis_value;
+                should_persist_bpm = bpm.is_some();
+            }
+        }
+        _ => {}
+    }
+
+    if should_persist_bpm {
+        if let Some(value) = bpm {
+            persist_bpm_metadata(path, value, None);
+        }
+    }
+
+    Ok(bpm.map(|value| (value * 100.0).round() / 100.0))
+}
+
 #[napi]
 pub fn update_track_metadata(
     file_path: String,
@@ -484,7 +624,10 @@ fn to_track_waveform(source: &Waveform) -> TrackWaveform {
             high: bin.high as f64,
         })
         .collect();
-    TrackWaveform { bins }
+    TrackWaveform {
+        bins,
+        bin_duration_seconds: source.bin_duration_seconds,
+    }
 }
 
 fn parse_bpm_value(value: &ItemValue) -> Option<f64> {

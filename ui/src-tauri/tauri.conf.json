@@ -27,6 +27,11 @@
       }
     ],
     "security": {
+      "assetProtocol": {
+        "scope": [
+          "$HOME/**"
+        ]
+      },
       "capabilities": [
         "default"
       ]
@@ -37,7 +42,8 @@
       "../public/icon.png"
     ],
     "resources": [
-      "../config/locales"
+      "../config/locales",
+      "bin/ffmpeg/**/*"
     ]
   }
 }

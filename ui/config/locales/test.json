@@ -12,6 +12,8 @@
   "browser.artist": "browser.artist",
   "browser.bpm": "browser.bpm",
   "browser.time": "browser.time",
+  "browser.lighting": "browser.lighting",
+  "browser.toLighting": "browser.toLighting",
   "browser.statusPrefix": "browser.statusPrefix",
   "errors.loadRoot": "errors.loadRoot",
   "errors.readFolder": "errors.readFolder",

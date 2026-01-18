@@ -161,6 +161,22 @@ const bridge = {
     invoke("browser_list_directories", { targetPath }),
   getTrackMetadata: (filePath: string) =>
     invoke("metadata_get_track", { filePath }),
+  getTrackBpm: (filePath: string) =>
+    invoke("metadata_get_track_bpm", { filePath }),
+  generateTrackWaveform: (filePath: string) =>
+    invoke("audio_generate_waveform", { filePath }),
+  readAudioBytes: (filePath: string) =>
+    invoke("audio_read_bytes", { filePath }),
+  lightingAudioState: () => invoke("lighting_audio_state"),
+  lightingAudioLoad: (filePath: string) => invoke("lighting_audio_load", { filePath }),
+  lightingAudioPlay: (positionSeconds: number) =>
+    invoke("lighting_audio_play", { positionSeconds }),
+  lightingAudioPause: () => invoke("lighting_audio_pause"),
+  lightingAudioSeek: (positionSeconds: number) =>
+    invoke("lighting_audio_seek", { positionSeconds }),
+  lightingAudioSetRate: (rate: number) =>
+    invoke("lighting_audio_set_rate", { rate }),
+  lightingAudioClear: () => invoke("lighting_audio_clear"),
   setConfig: (partial: unknown) => invoke("config_set", { partial }),
   getConfig: () => invoke("config_get"),
   getLocale: () => invoke("config_get_locale"),

@@ -183,7 +183,7 @@ function Browser() {
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
     const [waveformCache, setWaveformCache] = useState<Record<string, MiniWaveBin[]>>({});
     const pendingMetadataQueue = useRef<string[]>([]);
-    const idleRequestId = useRef<number | null>(null);
+    const metadataRunId = useRef(0);
 
     useEffect(() => {
         const loadRoot = async () => {
@@ -221,85 +221,51 @@ function Browser() {
 
     useEffect(() => {
         const api = (window as any).nevealdj;
-        if (!api?.getTrackMetadata) return;
+        if (!api?.getTrackBpm) return;
+        if (!selectedFiles.length) return;
 
         let cancelled = false;
-        if (idleRequestId.current !== null) {
-            if ("cancelIdleCallback" in window) {
-                (window as any).cancelIdleCallback(idleRequestId.current);
-            } else {
-                window.clearTimeout(idleRequestId.current);
-            }
-            idleRequestId.current = null;
-        }
-
+        const runId = ++metadataRunId.current;
         pendingMetadataQueue.current = selectedFiles.filter((file) => !file.metadataLoaded).map((f) => f.path);
         if (pendingMetadataQueue.current.length === 0) return;
 
-        const schedule = (cb: (deadline: { timeRemaining: () => number }) => void) => {
-            if (typeof (window as any).requestIdleCallback === "function") {
-                idleRequestId.current = (window as any).requestIdleCallback(cb, { timeout: 100 });
-            } else {
-                idleRequestId.current = window.setTimeout(() => cb({ timeRemaining: () => 0 }), 16);
-            }
-        };
-
-        const processIndex = (idx: number) => {
-            if (cancelled || idx >= pendingMetadataQueue.current.length) return;
-            const pathValue = pendingMetadataQueue.current[idx];
-            if (!pathValue) return;
-            const run = async () => {
-                try {
-                    const metadata = await api.getTrackMetadata(pathValue);
-                    if (cancelled) return;
-                    setSelectedFiles((prev) =>
-                        prev.map((f) =>
-                            f.path === pathValue
-                                ? {
-                                    ...f,
-                                    title: metadata?.title ?? f.title,
-                                    artist: metadata?.artist ?? f.artist,
-                                    bpm: metadata?.bpm ?? f.bpm,
-                                    durationSeconds: metadata?.durationSeconds ?? f.durationSeconds,
-                                    hotCues: metadata?.hotCues ?? f.hotCues,
-                                    waveform: metadata?.waveform ?? f.waveform,
-                                    metadataLoaded: true,
-                                }
-                                : f,
-                        ),
-                    );
-                    if (metadata?.waveform?.bins) {
-                        setWaveformCache((prev) => {
-                            if (prev[pathValue]) return prev;
-                            return { ...prev, [pathValue]: metadata.waveform.bins };
-                        });
-                    }
-                } catch {
-                    // ignore errors per file
-                } finally {
-                    if (!cancelled && idx + 1 < pendingMetadataQueue.current.length) {
-                        schedule(() => processIndex(idx + 1));
+        const loadAll = async () => {
+            const paths = pendingMetadataQueue.current.filter(Boolean);
+            if (!paths.length) return;
+            const concurrency = 6;
+            let index = 0;
+            const runNext = async () => {
+                while (index < paths.length) {
+                    const pathValue = paths[index++];
+                    if (cancelled || metadataRunId.current !== runId) return;
+                    try {
+                        const bpm = await api.getTrackBpm(pathValue);
+                        if (cancelled || metadataRunId.current !== runId) return;
+                        setSelectedFiles((prev) =>
+                            prev.map((f) =>
+                                f.path === pathValue
+                                    ? {
+                                        ...f,
+                                        bpm: bpm ?? f.bpm,
+                                        metadataLoaded: true,
+                                    }
+                                    : f,
+                            ),
+                        );
+                    } catch {
+                        // ignore errors per file
                     }
                 }
             };
-
-            run();
+            await Promise.all(Array.from({ length: concurrency }, () => runNext()));
         };
 
-        schedule(() => processIndex(0));
+        void loadAll();
 
         return () => {
             cancelled = true;
-            if (idleRequestId.current !== null) {
-                if ("cancelIdleCallback" in window) {
-                    (window as any).cancelIdleCallback(idleRequestId.current);
-                } else {
-                    window.clearTimeout(idleRequestId.current);
-                }
-                idleRequestId.current = null;
-            }
         };
-    }, [selectedFiles]);
+    }, [selectedFiles.length, selectedPath]);
 
     const handleToggleNode = async (pathValue: string) => {
         setSelectedPath(pathValue);
@@ -374,17 +340,37 @@ function Browser() {
         dispatchFileSelection(pathValue);
     };
 
+    const handleSendToLighting = async (file: BrowserFile, bins?: MiniWaveBin[]) => {
+        if (!file?.path) return;
+        window.dispatchEvent(
+            new CustomEvent("nevealdj:switch-mode", { detail: { mode: "lighting" } }),
+        );
+        window.dispatchEvent(
+            new CustomEvent("nevealdj:timeline:load-audio-clip", {
+                detail: {
+                    path: file.path,
+                    title: file.title || file.name.replace(/\.[^.]+$/, ""),
+                    bpm: file.bpm ?? null,
+                    durationSeconds: file.durationSeconds ?? null,
+                    waveformBins: bins ?? null,
+                },
+            }),
+        );
+    };
+
     const TableRow = memo(
         ({
             file,
             selected,
             bins,
             onSelect,
+            onSendToLighting,
         }: {
             file: BrowserFile;
             selected: boolean;
             bins?: MiniWaveBin[];
             onSelect: (path: string) => void;
+            onSendToLighting: (file: BrowserFile, bins?: MiniWaveBin[]) => void;
         }) => (
             <tr
                 onClick={() => onSelect(file.path)}
@@ -399,6 +385,19 @@ function Browser() {
                 <td className="py-2 px-3 text-gray-300">{file.artist?.trim() || t("browser.unknownArtist")}</td>
                 <td className="py-2 px-3">{formatBpm(file.bpm)}</td>
                 <td className="py-2 px-3">{formatDuration(file.durationSeconds)}</td>
+                <td className="py-2 px-3 text-right">
+                    <button
+                        type="button"
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            onSendToLighting(file, bins);
+                        }}
+                        className="border border-gray-700 bg-gray-900 hover:bg-gray-800 text-gray-300 rounded px-2 py-1"
+                        title={t("browser.toLighting", "Send to lighting")}
+                    >
+                        <i className="pi pi-lightbulb text-[0.75rem]" />
+                    </button>
+                </td>
             </tr>
         ),
         (prev, next) =>
@@ -412,7 +411,7 @@ function Browser() {
         <div key={node.path} className="text-sm">
             <button
                 onClick={() => handleToggleNode(node.path)}
-                className={`w-full text-left flex items-center gap-2 py-1 px-2 border-0 cursor-pointer ${selectedPath === node.path ? "module text-white" : "text-gray-200 module-1 hover:bg-white/5"
+                className={`w-full text-left flex items-center gap-2 py-0.5 px-2 border-0 cursor-pointer ${selectedPath === node.path ? "module text-white" : "text-gray-200 module-1 hover:bg-white/5"
                     }`}
                 style={{ paddingLeft: depth * 12 + 8 }}
             >
@@ -442,12 +441,13 @@ function Browser() {
                             <th className="py-1 px-3">{t("browser.artist")}</th>
                             <th className="py-1 px-3">{t("browser.bpm")}</th>
                             <th className="py-1 px-3">{t("browser.time")}</th>
+                            <th className="py-1 px-3 text-right">{t("browser.lighting", "Lighting")}</th>
                         </tr>
                     </thead>
                     <tbody>
                         {selectedFiles.length === 0 ? (
                             <tr>
-                                <td colSpan={5} className="py-2 px-3 text-gray-500 text-sm">
+                                <td colSpan={6} className="py-2 px-3 text-gray-500 text-sm">
                                     {t("browser.noFiles")}
                                 </td>
                             </tr>
@@ -459,6 +459,7 @@ function Browser() {
                                     selected={selectedFilePath === file.path}
                                     bins={waveformCache[file.path]}
                                     onSelect={handleFileSelection}
+                                    onSendToLighting={handleSendToLighting}
                                 />
                             ))
                         )}

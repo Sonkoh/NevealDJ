@@ -12,6 +12,8 @@
   "browser.artist": "Artista",
   "browser.bpm": "BPM",
   "browser.time": "Tiempo",
+  "browser.lighting": "Iluminacion",
+  "browser.toLighting": "Enviar a iluminacion",
   "browser.statusPrefix": "Browser:",
   "errors.loadRoot": "No se pudo cargar el directorio raíz",
   "errors.readFolder": "No se pudo leer la carpeta seleccionada",

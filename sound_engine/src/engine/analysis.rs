@@ -22,7 +22,7 @@ const TARGET_FLUX_RATE: f64 = 220.0;
 const FLUX_WINDOW: usize = 4096;
 const FLUX_HOP: usize = 256;
 
-const WAVEFORM_TARGET_BINS: usize = 800;
+const WAVEFORM_TARGET_BINS: usize = 12000;
 const WAVEFORM_FFT_SIZE: usize = 1024;
 const LOW_MAX_HZ: f32 = 200.0;
 const MID_MAX_HZ: f32 = 2000.0;
@@ -56,6 +56,16 @@ impl AnalysisEngine {
         let bpm = Self::estimate_bpm_from_samples(&samples, sample_rate);
         let waveform = Self::compute_waveform(&samples, sample_rate);
         Ok(AnalysisResult { bpm, waveform })
+    }
+
+    pub fn analyze_waveform_only<P: AsRef<Path>>(path: P) -> Result<Waveform, String> {
+        let (samples, sample_rate) = Self::decode_mono_samples(path)?;
+        Self::compute_waveform(&samples, sample_rate).ok_or_else(|| "Waveform unavailable".into())
+    }
+
+    pub fn analyze_bpm_only<P: AsRef<Path>>(path: P) -> Result<Option<f64>, String> {
+        let (samples, sample_rate) = Self::decode_mono_samples(path)?;
+        Ok(Self::estimate_bpm_from_samples(&samples, sample_rate))
     }
 
     fn decode_mono_samples<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, usize), String> {
@@ -149,7 +159,7 @@ impl AnalysisEngine {
         Self::estimate_bpm_from_envelope(&flux, flux_rate)
     }
 
-fn compute_waveform(samples: &[f32], sample_rate: usize) -> Option<Waveform> {
+    fn compute_waveform(samples: &[f32], sample_rate: usize) -> Option<Waveform> {
         if samples.is_empty() || sample_rate == 0 {
             return None;
         }
@@ -163,7 +173,7 @@ fn compute_waveform(samples: &[f32], sample_rate: usize) -> Option<Waveform> {
         let mut planner = FftPlanner::<f32>::new();
         let fft = planner.plan_fft_forward(fft_len);
         let mut buffer = vec![Complex32::new(0.0, 0.0); fft_len];
-        let mut hann: Vec<f32> = (0..fft_len)
+        let hann: Vec<f32> = (0..fft_len)
             .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / fft_len as f32).cos())
             .collect();
 

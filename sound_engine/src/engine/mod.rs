@@ -1,4 +1,5 @@
 pub mod analysis;
+pub mod clip;
 pub mod deck;
 pub mod mixer;
 

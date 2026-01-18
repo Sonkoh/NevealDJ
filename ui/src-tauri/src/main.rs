@@ -5,6 +5,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    process::Command,
     sync::mpsc,
     thread,
     time::{Duration, UNIX_EPOCH},
@@ -15,7 +16,8 @@ use tauri_plugin_opener::OpenerExt;
 
 use nevealdj_lighting_engine as lighting;
 use nevealdj_sound_engine::{
-    DjEngine, EngineState, HotCueMetadata, TrackMetadata, TrackMetadataUpdate, TrackWaveform,
+    DjEngine, EngineState, HotCueMetadata, LightingAudioState, TrackMetadata, TrackMetadataUpdate,
+    TrackWaveform, TrackWaveformBin,
 };
 
 const SUPPORTED_AUDIO_EXTENSIONS: [&str; 2] = [".mp3", ".wav"];
@@ -242,6 +244,31 @@ enum EngineRequest {
         high_db: f64,
         respond_to: mpsc::Sender<EngineResponse>,
     },
+    LightingState {
+        respond_to: mpsc::Sender<EngineResponse>,
+    },
+    LightingLoad {
+        file_path: String,
+        respond_to: mpsc::Sender<EngineResponse>,
+    },
+    LightingPlay {
+        position_seconds: f64,
+        respond_to: mpsc::Sender<EngineResponse>,
+    },
+    LightingPause {
+        respond_to: mpsc::Sender<EngineResponse>,
+    },
+    LightingSeek {
+        position_seconds: f64,
+        respond_to: mpsc::Sender<EngineResponse>,
+    },
+    LightingSetRate {
+        rate: f64,
+        respond_to: mpsc::Sender<EngineResponse>,
+    },
+    LightingClear {
+        respond_to: mpsc::Sender<EngineResponse>,
+    },
 }
 
 enum EngineResponse {
@@ -250,6 +277,7 @@ enum EngineResponse {
     State(EngineState),
     Deck(Option<nevealdj_sound_engine::DeckState>),
     DeckState(nevealdj_sound_engine::DeckState),
+    LightingState(LightingAudioState),
     Error(String),
 }
 
@@ -371,6 +399,62 @@ impl EngineHandle {
             _ => Err("unexpected engine response".to_string()),
         }
     }
+
+    fn lighting_state(&self) -> Result<LightingAudioState, String> {
+        match self.request(|tx| EngineRequest::LightingState { respond_to: tx })? {
+            EngineResponse::LightingState(value) => Ok(value),
+            EngineResponse::Error(err) => Err(err),
+            _ => Err("unexpected engine response".to_string()),
+        }
+    }
+
+    fn lighting_load(&self, file_path: String) -> Result<LightingAudioState, String> {
+        match self.request(|tx| EngineRequest::LightingLoad { file_path, respond_to: tx })? {
+            EngineResponse::LightingState(value) => Ok(value),
+            EngineResponse::Error(err) => Err(err),
+            _ => Err("unexpected engine response".to_string()),
+        }
+    }
+
+    fn lighting_play(&self, position_seconds: f64) -> Result<LightingAudioState, String> {
+        match self.request(|tx| EngineRequest::LightingPlay { position_seconds, respond_to: tx })? {
+            EngineResponse::LightingState(value) => Ok(value),
+            EngineResponse::Error(err) => Err(err),
+            _ => Err("unexpected engine response".to_string()),
+        }
+    }
+
+    fn lighting_pause(&self) -> Result<LightingAudioState, String> {
+        match self.request(|tx| EngineRequest::LightingPause { respond_to: tx })? {
+            EngineResponse::LightingState(value) => Ok(value),
+            EngineResponse::Error(err) => Err(err),
+            _ => Err("unexpected engine response".to_string()),
+        }
+    }
+
+    fn lighting_seek(&self, position_seconds: f64) -> Result<LightingAudioState, String> {
+        match self.request(|tx| EngineRequest::LightingSeek { position_seconds, respond_to: tx })? {
+            EngineResponse::LightingState(value) => Ok(value),
+            EngineResponse::Error(err) => Err(err),
+            _ => Err("unexpected engine response".to_string()),
+        }
+    }
+
+    fn lighting_set_rate(&self, rate: f64) -> Result<LightingAudioState, String> {
+        match self.request(|tx| EngineRequest::LightingSetRate { rate, respond_to: tx })? {
+            EngineResponse::LightingState(value) => Ok(value),
+            EngineResponse::Error(err) => Err(err),
+            _ => Err("unexpected engine response".to_string()),
+        }
+    }
+
+    fn lighting_clear(&self) -> Result<LightingAudioState, String> {
+        match self.request(|tx| EngineRequest::LightingClear { respond_to: tx })? {
+            EngineResponse::LightingState(value) => Ok(value),
+            EngineResponse::Error(err) => Err(err),
+            _ => Err("unexpected engine response".to_string()),
+        }
+    }
 }
 
 fn start_engine_thread() -> EngineHandle {
@@ -452,21 +536,54 @@ fn start_engine_thread() -> EngineHandle {
                     };
                     let _ = respond_to.send(response);
                 }
-                EngineRequest::SetDeckEq {
-                    deck_id,
-                    low_db,
-                    mid_db,
-                    high_db,
-                    respond_to,
-                } => {
-                    let response = match engine.set_deck_eq(deck_id, low_db, mid_db, high_db) {
-                        Ok(state) => EngineResponse::DeckState(state),
-                        Err(err) => EngineResponse::Error(err.to_string()),
-                    };
-                    let _ = respond_to.send(response);
-                }
+            EngineRequest::SetDeckEq {
+                deck_id,
+                low_db,
+                mid_db,
+                high_db,
+                respond_to,
+            } => {
+                let response = match engine.set_deck_eq(deck_id, low_db, mid_db, high_db) {
+                    Ok(state) => EngineResponse::DeckState(state),
+                    Err(err) => EngineResponse::Error(err.to_string()),
+                };
+                let _ = respond_to.send(response);
+            }
+            EngineRequest::LightingState { respond_to } => {
+                let _ = respond_to.send(EngineResponse::LightingState(engine.lighting_state()));
+            }
+            EngineRequest::LightingLoad { file_path, respond_to } => {
+                let response = match engine.lighting_load(file_path) {
+                    Ok(state) => EngineResponse::LightingState(state),
+                    Err(err) => EngineResponse::Error(err.to_string()),
+                };
+                let _ = respond_to.send(response);
+            }
+            EngineRequest::LightingPlay { position_seconds, respond_to } => {
+                let response = match engine.lighting_seek(position_seconds).and_then(|_| engine.lighting_play()) {
+                    Ok(state) => EngineResponse::LightingState(state),
+                    Err(err) => EngineResponse::Error(err.to_string()),
+                };
+                let _ = respond_to.send(response);
+            }
+            EngineRequest::LightingPause { respond_to } => {
+                let _ = respond_to.send(EngineResponse::LightingState(engine.lighting_pause()));
+            }
+            EngineRequest::LightingSeek { position_seconds, respond_to } => {
+                let response = match engine.lighting_seek(position_seconds) {
+                    Ok(state) => EngineResponse::LightingState(state),
+                    Err(err) => EngineResponse::Error(err.to_string()),
+                };
+                let _ = respond_to.send(response);
+            }
+            EngineRequest::LightingSetRate { rate, respond_to } => {
+                let _ = respond_to.send(EngineResponse::LightingState(engine.lighting_set_rate(rate)));
+            }
+            EngineRequest::LightingClear { respond_to } => {
+                let _ = respond_to.send(EngineResponse::LightingState(engine.lighting_clear()));
             }
         }
+    }
     });
     EngineHandle { sender: tx }
 }
@@ -590,6 +707,127 @@ fn resolve_locale_path(app: &AppHandle, code: &str) -> Option<PathBuf> {
     app.path().resolve(candidate, BaseDirectory::Resource).ok()
 }
 
+fn resolve_ffmpeg_path(app: &AppHandle) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let candidate = "bin/ffmpeg/macos/ffmpeg";
+    #[cfg(target_os = "windows")]
+    let candidate = "bin/ffmpeg/windows/ffmpeg.exe";
+    #[cfg(target_os = "linux")]
+    let candidate = "bin/ffmpeg/linux/ffmpeg";
+
+    let path = app.path().resolve(candidate, BaseDirectory::Resource).ok();
+    if let Some(resolved) = path.as_ref() {
+        if resolved.exists() {
+            return path;
+        }
+    }
+
+    find_in_path("ffmpeg")
+}
+
+fn find_in_path(binary: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for path in std::env::split_paths(&path_var) {
+        let candidate = path.join(binary);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let candidate = path.join(format!("{}.exe", binary));
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn generate_waveform_with_ffmpeg(
+    ffmpeg_path: &Path,
+    input_path: &Path,
+    width: usize,
+    sample_rate: u32,
+) -> Result<TrackWaveform, String> {
+    let output = Command::new(ffmpeg_path)
+        .arg("-hide_banner")
+        .arg("-loglevel")
+        .arg("error")
+        .arg("-i")
+        .arg(input_path)
+        .arg("-vn")
+        .arg("-ac")
+        .arg("2")
+        .arg("-ar")
+        .arg(sample_rate.to_string())
+        .arg("-f")
+        .arg("f32le")
+        .arg("pipe:1")
+        .output()
+        .map_err(|err| format!("ffmpeg failed: {}", err))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("ffmpeg error: {}", stderr));
+    }
+
+    let pcm = output.stdout;
+    if pcm.is_empty() {
+        return Err("ffmpeg produced no audio data".to_string());
+    }
+
+    let sample_count = pcm.len() / 4;
+    let frame_count = sample_count / 2;
+    if frame_count == 0 {
+        return Err("ffmpeg produced empty audio stream".to_string());
+    }
+
+    let frames_per_col = std::cmp::max(1, frame_count / width.max(1));
+    let duration_seconds = frame_count as f64 / sample_rate as f64;
+    let bin_duration_seconds = duration_seconds / width.max(1) as f64;
+
+    let mut bins = Vec::with_capacity(width);
+    let mut frame = 0usize;
+
+    for _ in 0..width {
+        let end = std::cmp::min(frame_count, frame + frames_per_col);
+        let mut peak = 0.0f32;
+        while frame < end {
+            let idx = frame * 2;
+            let l = read_f32_le(&pcm, idx);
+            let r = read_f32_le(&pcm, idx + 1);
+            let a = l.abs().max(r.abs());
+            if a > peak {
+                peak = a;
+            }
+            frame += 1;
+        }
+        let amp = peak.clamp(0.0, 1.0) as f64;
+        bins.push(TrackWaveformBin {
+            min: -amp,
+            max: amp,
+            rms: amp,
+            low: 0.0,
+            mid: 0.0,
+            high: 0.0,
+        });
+    }
+
+    Ok(TrackWaveform {
+        bins,
+        bin_duration_seconds,
+    })
+}
+
+fn read_f32_le(bytes: &[u8], frame_index: usize) -> f32 {
+    let start = frame_index * 4;
+    if start + 4 > bytes.len() {
+        return 0.0;
+    }
+    let raw = [bytes[start], bytes[start + 1], bytes[start + 2], bytes[start + 3]];
+    f32::from_le_bytes(raw)
+}
+
 fn load_locale(app: &AppHandle, code: &str) -> serde_json::Value {
     let defaults = config_defaults();
     let safe_code = if code.trim().is_empty() {
@@ -646,11 +884,6 @@ fn extract_scene_path(args: &[String]) -> Option<String> {
 
 fn emit_engine_state(app: &AppHandle, state: EngineState) {
     let _ = app.emit("engine:state", state);
-}
-
-fn emit_open_scene(app: &AppHandle, state: &AppState, path: String) {
-    *state.pending_open_scene.lock() = Some(path.clone());
-    let _ = app.emit("app:open-file", path);
 }
 
 fn directory_mtime(path: &Path) -> Option<u64> {
@@ -943,6 +1176,95 @@ async fn metadata_get_track(file_path: String) -> Result<TrackMetadata, String> 
     })
     .await
     .map_err(|err| format!("Metadata task failed: {}", err))?
+}
+
+#[tauri::command]
+async fn metadata_get_track_bpm(file_path: String) -> Result<Option<f64>, String> {
+    let resolved = resolve_file_path(&file_path)
+        .ok_or_else(|| "File path is required".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        nevealdj_sound_engine::get_track_bpm(resolved.to_string_lossy().to_string())
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("Metadata task failed: {}", err))?
+}
+
+#[tauri::command]
+async fn audio_generate_waveform(app: AppHandle, file_path: String) -> Result<TrackWaveform, String> {
+    let resolved = resolve_file_path(&file_path)
+        .ok_or_else(|| "File path is required".to_string())?;
+    let ffmpeg_path = resolve_ffmpeg_path(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(ffmpeg) = ffmpeg_path {
+            if let Ok(waveform) = generate_waveform_with_ffmpeg(&ffmpeg, &resolved, 12000, 44_100) {
+                eprintln!(
+                    "[lighting] generated waveform {} bins with ffmpeg",
+                    waveform.bins.len()
+                );
+                return Ok(waveform);
+            }
+        }
+        let path = resolved.to_string_lossy().to_string();
+        let waveform =
+            nevealdj_sound_engine::generate_track_waveform(path.clone()).map_err(|err| err.to_string())?;
+        eprintln!(
+            "[lighting] generated waveform {} bins for {}",
+            waveform.bins.len(),
+            path
+        );
+        Ok(waveform)
+    })
+    .await
+    .map_err(|err| format!("Waveform task failed: {}", err))?
+}
+
+#[tauri::command]
+async fn audio_read_bytes(file_path: String) -> Result<Vec<u8>, String> {
+    let resolved = resolve_file_path(&file_path)
+        .ok_or_else(|| "File path is required".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::read(resolved).map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("Audio read task failed: {}", err))?
+}
+
+#[tauri::command]
+fn lighting_audio_state(state: State<AppState>) -> Result<LightingAudioState, String> {
+    state.engine.lighting_state()
+}
+
+#[tauri::command]
+fn lighting_audio_load(state: State<AppState>, file_path: String) -> Result<LightingAudioState, String> {
+    let resolved = resolve_file_path(&file_path)
+        .ok_or_else(|| "File path is required".to_string())?;
+    state.engine.lighting_load(resolved.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn lighting_audio_play(state: State<AppState>, position_seconds: f64) -> Result<LightingAudioState, String> {
+    state.engine.lighting_play(position_seconds)
+}
+
+#[tauri::command]
+fn lighting_audio_pause(state: State<AppState>) -> Result<LightingAudioState, String> {
+    state.engine.lighting_pause()
+}
+
+#[tauri::command]
+fn lighting_audio_seek(state: State<AppState>, position_seconds: f64) -> Result<LightingAudioState, String> {
+    state.engine.lighting_seek(position_seconds)
+}
+
+#[tauri::command]
+fn lighting_audio_set_rate(state: State<AppState>, rate: f64) -> Result<LightingAudioState, String> {
+    state.engine.lighting_set_rate(rate)
+}
+
+#[tauri::command]
+fn lighting_audio_clear(state: State<AppState>) -> Result<LightingAudioState, String> {
+    state.engine.lighting_clear()
 }
 
 #[tauri::command]
@@ -1243,7 +1565,7 @@ fn start_meter_broadcast(app: AppHandle) {
 }
 
 fn main() {
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
 
     #[cfg(target_os = "windows")]
     {
@@ -1303,6 +1625,16 @@ fn main() {
             engine_set_deck_eq,
             browser_list_directories,
             metadata_get_track,
+            metadata_get_track_bpm,
+            audio_generate_waveform,
+            audio_read_bytes,
+            lighting_audio_state,
+            lighting_audio_load,
+            lighting_audio_play,
+            lighting_audio_pause,
+            lighting_audio_seek,
+            lighting_audio_set_rate,
+            lighting_audio_clear,
             metadata_update_track,
             deck_get_track_metadata,
             config_get,

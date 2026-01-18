@@ -14,6 +14,8 @@ const DEFAULT_STRINGS: LocaleStrings = {
     "browser.artist": "Artist",
     "browser.bpm": "BPM",
     "browser.time": "Time",
+    "browser.lighting": "Lighting",
+    "browser.toLighting": "Send to lighting",
     "browser.statusPrefix": "Browser:",
     "errors.loadRoot": "Failed to load root directory",
     "errors.readFolder": "Failed to read the selected folder",

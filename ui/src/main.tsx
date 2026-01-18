@@ -79,6 +79,19 @@ const App = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const nextMode = detail?.mode === "lighting" ? "lighting" : detail?.mode === "dj" ? "dj" : null;
+      if (!nextMode) return;
+      setMode(nextMode);
+    };
+    window.addEventListener("nevealdj:switch-mode", handler as EventListener);
+    return () => {
+      window.removeEventListener("nevealdj:switch-mode", handler as EventListener);
+    };
+  }, []);
+
   if (isDeckOnlyView) {
     document.title = `${t('app.name')} - ${t('deck.label')} ${deckId}`;
   } else {
