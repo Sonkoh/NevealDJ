@@ -219,6 +219,7 @@ function DMXTimeline({
     const selectedActionIdsRef = useRef<string[]>([]);
     const timelineRowIdRef = useRef(3);
     const [draggingActionId, setDraggingActionId] = useState<string | null>(null);
+    const dragRafRef = useRef<number | null>(null);
     const dragActionRef = useRef<{
         actionId: string;
         pointerId: number;
@@ -562,15 +563,22 @@ function DMXTimeline({
         lastScaleWidthRef.current = timelineScaleWidth;
     }, [getTimelineTime, timelineScale, timelineScaleWidth]);
 
-    const applyActionSelection = useCallback((data: TimelineRow[], actionIds: Set<string>) => (
-        data.map((row) => ({
-            ...row,
-            actions: row.actions.map((action) => ({
-                ...action,
-                selected: actionIds.has(action.id),
-            })),
-        }))
-    ), []);
+    const applyActionSelection = useCallback((data: TimelineRow[], actionIds: Set<string>) => {
+        let changed = false;
+        const next = data.map((row) => {
+            let rowChanged = false;
+            const actions = row.actions.map((action) => {
+                const shouldSelect = actionIds.has(action.id);
+                if (Boolean((action as any).selected) === shouldSelect) return action;
+                rowChanged = true;
+                return { ...action, selected: shouldSelect };
+            });
+            if (!rowChanged) return row;
+            changed = true;
+            return { ...row, actions };
+        });
+        return changed ? next : data;
+    }, []);
     const findActionById = useCallback((id: string) => {
         for (const row of timelineEditorData) {
             const action = row.actions.find((item) => item.id === id);
@@ -1266,6 +1274,31 @@ function DMXTimeline({
             timelineEditorData,
         ],
     );
+    const lastApplyStateRef = useRef<{ time: number; at: number } | null>(null);
+    const applyTimelineStateAtThrottled = useCallback(
+        (time: number, snapshot?: TimelineCueSnapshot | null, sourceCueId?: string, force = false) => {
+            if (force || typeof performance === "undefined") {
+                applyTimelineStateAt(time, snapshot, sourceCueId);
+                if (typeof performance !== "undefined") {
+                    lastApplyStateRef.current = { time, at: performance.now() };
+                }
+                return;
+            }
+            const now = performance.now();
+            const last = lastApplyStateRef.current;
+            const minDelta = 1 / 30;
+            const minIntervalMs = 33;
+            if (last) {
+                const delta = Math.abs(time - last.time);
+                if (delta < minDelta && now - last.at < minIntervalMs) {
+                    return;
+                }
+            }
+            lastApplyStateRef.current = { time, at: now };
+            applyTimelineStateAt(time, snapshot, sourceCueId);
+        },
+        [applyTimelineStateAt],
+    );
 
     const handleTimelineSeek = useCallback(
         (time: number) => {
@@ -1780,6 +1813,37 @@ function DMXTimeline({
 
     useEffect(() => {
         if (!draggingActionId) return;
+        const applyDragUpdate = () => {
+            const drag = dragActionRef.current;
+            if (!drag) return;
+            setTimelineEditorData((prev) => {
+                const selectedSet = new Set(drag.selectedIds);
+                const next = prev.map((row) => ({
+                    ...row,
+                    actions: row.actions.filter((item) => !selectedSet.has(item.id)),
+                }));
+                const maxRowIndex = next.length - 1;
+                drag.moveIds.forEach((id) => {
+                    const info = drag.positions.get(id);
+                    if (!info) return;
+                    const duration = info.end - info.start;
+                    const nextStart = Math.max(
+                        0,
+                        Math.round((info.start + drag.currentDeltaTime) * 1000) / 1000,
+                    );
+                    const nextEnd = nextStart + duration;
+                    const targetRow = Math.max(0, Math.min(maxRowIndex, info.rowIndex + drag.currentRowDelta));
+                    const updatedAction: TimelineAction = applyPointEffect({
+                        ...info.action,
+                        start: nextStart,
+                        end: nextEnd,
+                    });
+                    next[targetRow].actions = [...next[targetRow].actions, updatedAction].sort((a, b) => a.start - b.start);
+                });
+                const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
+                return applyActionSelection(normalized, new Set(drag.moveIds));
+            });
+        };
         const handleMove = (event: PointerEvent) => {
             const drag = dragActionRef.current;
             if (!drag || event.pointerId !== drag.pointerId) return;
@@ -1812,34 +1876,26 @@ function DMXTimeline({
             if (deltaTime === drag.currentDeltaTime && rowDelta === drag.currentRowDelta) return;
             drag.currentDeltaTime = deltaTime;
             drag.currentRowDelta = rowDelta;
-            setTimelineEditorData((prev) => {
-                const selectedSet = new Set(drag.selectedIds);
-                const next = prev.map((row) => ({
-                    ...row,
-                    actions: row.actions.filter((item) => !selectedSet.has(item.id)),
-                }));
-                const maxRowIndex = next.length - 1;
-                drag.moveIds.forEach((id) => {
-                    const info = drag.positions.get(id);
-                    if (!info) return;
-                    const duration = info.end - info.start;
-                    const nextStart = Math.max(0, Math.round((info.start + deltaTime) * 1000) / 1000);
-                    const nextEnd = nextStart + duration;
-                    const targetRow = Math.max(0, Math.min(maxRowIndex, info.rowIndex + rowDelta));
-                    const updatedAction: TimelineAction = applyPointEffect({
-                        ...info.action,
-                        start: nextStart,
-                        end: nextEnd,
-                    });
-                    next[targetRow].actions = [...next[targetRow].actions, updatedAction].sort((a, b) => a.start - b.start);
+            if (dragRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(dragRafRef.current);
+            }
+            if (typeof requestAnimationFrame !== "undefined") {
+                dragRafRef.current = requestAnimationFrame(() => {
+                    dragRafRef.current = null;
+                    applyDragUpdate();
                 });
-                const normalized = applyAutoClipLoops(resolveTimelineOverlaps(next));
-                return applyActionSelection(normalized, new Set(drag.moveIds));
-            });
+            } else {
+                applyDragUpdate();
+            }
         };
         const handleUp = (event: PointerEvent) => {
             const drag = dragActionRef.current;
             if (!drag || event.pointerId !== drag.pointerId) return;
+            if (dragRafRef.current !== null && typeof cancelAnimationFrame !== "undefined") {
+                cancelAnimationFrame(dragRafRef.current);
+                dragRafRef.current = null;
+                applyDragUpdate();
+            }
             const selectedSet = new Set(drag.moveIds);
             const updatedTimes = new Map<string, number>();
             drag.moveIds.forEach((id) => {
@@ -2381,13 +2437,14 @@ function DMXTimeline({
             effectiveStart = minActionStart;
             timeline.setTime(effectiveStart);
         }
-        applyTimelineStateAt(effectiveStart, null);
+        applyTimelineStateAtThrottled(effectiveStart, null, undefined, true);
         timelinePlaybackTimeRef.current = effectiveStart;
         timelineTimeRef.current = effectiveStart;
         timeline.setPlayRate?.(1);
         const startTimeline = () => {
             const started = timeline.play({ autoEnd: false });
             if (started) {
+                timelinePlayingRef.current = true;
                 setIsPlaying(true);
             }
         };
@@ -2396,20 +2453,27 @@ function DMXTimeline({
             const rate = audioClipRateRef.current || 1;
             if (effectiveStart >= clipStart) {
                 const audioTime = Math.max(0, (effectiveStart - clipStart) * rate);
-                await playLightingAudio(audioTime);
                 audioClipStartedRef.current = true;
+                startTimeline();
+                void playLightingAudio(audioTime).then(() => {
+                    if (!timelinePlayingRef.current) return;
+                    const currentTime = Number(timelineRef.current?.getTime?.() ?? effectiveStart);
+                    const syncTime = Math.max(0, (currentTime - clipStart) * rate);
+                    void seekLightingAudio(syncTime);
+                });
             } else {
                 audioClipStartedRef.current = false;
                 void pauseLightingAudio();
+                startTimeline();
             }
-            startTimeline();
             return;
         }
         startTimeline();
     }, [
-        applyTimelineStateAt,
+        applyTimelineStateAtThrottled,
         pauseLightingAudio,
         playLightingAudio,
+        seekLightingAudio,
         stopTimelineRecording,
         timelineEditorData,
     ]);
@@ -2442,7 +2506,7 @@ function DMXTimeline({
             if (time < lastTime) {
                 timelinePlaybackTimeRef.current = time;
             }
-            applyTimelineStateAt(time, null);
+            applyTimelineStateAtThrottled(time, null);
             timelinePlaybackTimeRef.current = time;
             timelineTimeRef.current = time;
             recordBatchRef.current.time = null;
@@ -2525,7 +2589,7 @@ function DMXTimeline({
             }
         };
     }, [
-        applyTimelineStateAt,
+        applyTimelineStateAtThrottled,
         pauseLightingAudio,
         seekLightingAudio,
         timelineScale,

@@ -1196,12 +1196,30 @@ async fn audio_generate_waveform(app: AppHandle, file_path: String) -> Result<Tr
         .ok_or_else(|| "File path is required".to_string())?;
     let ffmpeg_path = resolve_ffmpeg_path(&app);
     tauri::async_runtime::spawn_blocking(move || {
+        let has_bands = |waveform: &TrackWaveform| {
+            waveform.bins.iter().any(|bin| {
+                bin.low.abs() > 0.0 || bin.mid.abs() > 0.0 || bin.high.abs() > 0.0
+            })
+        };
         if let Some(ffmpeg) = ffmpeg_path {
             if let Ok(waveform) = generate_waveform_with_ffmpeg(&ffmpeg, &resolved, 12000, 44_100) {
                 eprintln!(
                     "[lighting] generated waveform {} bins with ffmpeg",
                     waveform.bins.len()
                 );
+                if has_bands(&waveform) {
+                    return Ok(waveform);
+                }
+                eprintln!("[lighting] ffmpeg waveform missing bands, retrying with FFT");
+                let path = resolved.to_string_lossy().to_string();
+                if let Ok(waveform) = nevealdj_sound_engine::generate_track_waveform(path.clone()) {
+                    eprintln!(
+                        "[lighting] generated waveform {} bins for {}",
+                        waveform.bins.len(),
+                        path
+                    );
+                    return Ok(waveform);
+                }
                 return Ok(waveform);
             }
         }
