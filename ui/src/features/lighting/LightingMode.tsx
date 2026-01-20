@@ -82,6 +82,9 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   const cuePageStateKey = "nevealdj:lighting:cue-page";
   const windowIdRef = useRef<string>(Math.random().toString(36).slice(2));
   const externalCueEventRef = useRef<((payload: any) => void) | null>(null);
+  const keybindsLightingRef = useRef<Record<string, string>>({});
+  const keybindsByCodeRef = useRef<Record<string, string>>({});
+  const keybindsActiveRef = useRef<Set<string>>(new Set());
   const cuePlaybackOwnerRef = useRef<Set<string>>(new Set());
   const cuePageStateRef = useRef<string | null>(null);
   const cuePageStateIgnoreRef = useRef<boolean>(false);
@@ -1727,6 +1730,124 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     [broadcastCueEvent, isCueRecording, isTimelineCueRecording, setTimelineCueLoop],
   );
 
+  const triggerTimelineCueDown = useCallback(
+    (cueId: string) => {
+      if (isCueRecording || isTimelineCueRecording) return;
+      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      if (!snapshot) return;
+      const api = timelineCueApiRef.current;
+      if (api?.isRecording?.()) {
+        timelineCueLoopOverrideRef.current.delete(cueId);
+        api.loadCueSnapshot(snapshot);
+        return;
+      }
+      api?.cueKeyDown(cueId, snapshot);
+      broadcastCueEvent({ kind: "timeline-keydown", cueId });
+    },
+    [broadcastCueEvent, isCueRecording, isTimelineCueRecording],
+  );
+
+  const triggerTimelineCueUp = useCallback(
+    (cueId: string) => {
+      if (isCueRecording || isTimelineCueRecording) return;
+      const snapshot = timelineCueSnapshotsRef.current[cueId];
+      if (!snapshot) return;
+      const api = timelineCueApiRef.current;
+      if (api?.isRecording?.()) {
+        timelineCueLoopOverrideRef.current.delete(cueId);
+        return;
+      }
+      const loopEnabled = Boolean(snapshot.loop);
+      const playbackSnapshot = loopEnabled ? { ...snapshot, loop: true } : snapshot;
+      api?.cueKeyUp(cueId, playbackSnapshot);
+      api?.setCueLoop(cueId, loopEnabled);
+      broadcastCueEvent({ kind: "timeline-keyup", cueId, loop: loopEnabled });
+      cuePlaybackOwnerRef.current.add(cueId);
+    },
+    [broadcastCueEvent, isCueRecording, isTimelineCueRecording],
+  );
+
+  const updateLightingKeybinds = useCallback((lightingMap: Record<string, string>) => {
+    keybindsLightingRef.current = lightingMap;
+    const byCode: Record<string, string> = {};
+    Object.entries(lightingMap).forEach(([action, code]) => {
+      if (!code || typeof code !== "string") return;
+      const trimmed = code.trim();
+      if (!trimmed) return;
+      byCode[trimmed] = action;
+    });
+    keybindsByCodeRef.current = byCode;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const config = await (window as any).nevealdj?.getConfig?.();
+        if (!active || !config) return;
+        const lighting = typeof config?.keybinds?.lighting === "object" && config?.keybinds?.lighting
+          ? config.keybinds.lighting
+          : {};
+        updateLightingKeybinds(lighting);
+      } catch (err) {
+        // ignore config load failures
+      }
+    })();
+    const handleKeybinds = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const lighting = typeof detail?.lighting === "object" && detail?.lighting ? detail.lighting : {};
+      updateLightingKeybinds(lighting);
+    };
+    window.addEventListener("nevealdj:config:keybinds", handleKeybinds as EventListener);
+    return () => {
+      active = false;
+      window.removeEventListener("nevealdj:config:keybinds", handleKeybinds as EventListener);
+    };
+  }, [updateLightingKeybinds]);
+
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      if (el.closest("[data-config-modal='true']")) return true;
+      return Boolean(el.closest("input, textarea, select, [contenteditable='true']"));
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (isEditableTarget(event.target)) return;
+      if (event.repeat) return;
+      const action = keybindsByCodeRef.current[event.code];
+      if (!action) return;
+      if (keybindsActiveRef.current.has(event.code)) return;
+      keybindsActiveRef.current.add(event.code);
+      if (action === "reset") {
+        handleResetCue();
+        return;
+      }
+      if (action.startsWith("cue-")) {
+        const index = Number(action.split("-")[1]);
+        if (!Number.isFinite(index) || index <= 0) return;
+        triggerTimelineCueDown(`C${index}`);
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      const action = keybindsByCodeRef.current[event.code];
+      if (!action) return;
+      keybindsActiveRef.current.delete(event.code);
+      if (action.startsWith("cue-")) {
+        const index = Number(action.split("-")[1]);
+        if (!Number.isFinite(index) || index <= 0) return;
+        triggerTimelineCueUp(`C${index}`);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [handleResetCue, triggerTimelineCueDown, triggerTimelineCueUp]);
+
   const handleTimelineCueLoopClick = useCallback(
     (event: React.MouseEvent, cueId: string) => {
       event.preventDefault();
@@ -1907,6 +2028,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
       creating={creating}
       onSceneNameChange={handleSceneNameChange}
       onSceneChange={handleSceneChange}
+      onRefreshScenes={loadScenes}
       onOpenCreator={openCreator}
       onCloseCreator={closeCreator}
       onCreateScene={handleCreateScene}

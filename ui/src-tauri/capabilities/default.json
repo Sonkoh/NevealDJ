@@ -86,6 +86,7 @@
     "core:window:allow-unmaximize",
     "core:window:allow-unminimize",
     "decorum:allow-show-snap-overlay",
+    "dialog:allow-open",
     "opener:allow-open-path"
   ]
 }

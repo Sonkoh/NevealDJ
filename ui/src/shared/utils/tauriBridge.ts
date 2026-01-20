@@ -186,6 +186,7 @@ const bridge = {
   createLightingScene: (name: string) => invoke("lighting_create_scene", { name }),
   listLightingScenes: () => invoke("lighting_list_scenes"),
   getLightingScenesDir: () => invoke("lighting_get_scenes_dir"),
+  getLightingDefaultScenesDir: () => invoke("lighting_get_default_scenes_dir"),
   readLightingScene: (path?: string) => invoke("lighting_read_scene", { path }),
   createLightingDevice: () => invoke("lighting_new_device"),
   addLightingDevice: (path: string | undefined, device_type?: string, device_type_id?: string) =>

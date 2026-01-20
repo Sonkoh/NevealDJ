@@ -38,10 +38,16 @@ struct LightingConfig {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
+struct KeybindsConfig {
+    lighting: HashMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 struct AppConfig {
     language: String,
     mixer: MixerConfig,
     lighting: LightingConfig,
+    keybinds: KeybindsConfig,
 }
 
 #[derive(Deserialize)]
@@ -59,10 +65,16 @@ struct PartialLightingConfig {
 }
 
 #[derive(Deserialize)]
+struct PartialKeybindsConfig {
+    lighting: Option<HashMap<String, String>>,
+}
+
+#[derive(Deserialize)]
 struct PartialAppConfig {
     language: Option<String>,
     mixer: Option<PartialMixerConfig>,
     lighting: Option<PartialLightingConfig>,
+    keybinds: Option<PartialKeybindsConfig>,
 }
 
 #[derive(Serialize)]
@@ -597,6 +609,17 @@ struct AppState {
 }
 
 fn config_defaults() -> AppConfig {
+    let mut lighting_keybinds = HashMap::new();
+    lighting_keybinds.insert("cue-1".to_string(), "Digit1".to_string());
+    lighting_keybinds.insert("cue-2".to_string(), "Digit2".to_string());
+    lighting_keybinds.insert("cue-3".to_string(), "Digit3".to_string());
+    lighting_keybinds.insert("cue-4".to_string(), "Digit4".to_string());
+    lighting_keybinds.insert("cue-5".to_string(), "Digit5".to_string());
+    lighting_keybinds.insert("cue-6".to_string(), "Digit6".to_string());
+    lighting_keybinds.insert("cue-7".to_string(), "Digit7".to_string());
+    lighting_keybinds.insert("cue-8".to_string(), "Digit8".to_string());
+    lighting_keybinds.insert("cue-9".to_string(), "Digit9".to_string());
+    lighting_keybinds.insert("reset".to_string(), "Digit0".to_string());
     AppConfig {
         language: "en".to_string(),
         mixer: MixerConfig {
@@ -606,6 +629,9 @@ fn config_defaults() -> AppConfig {
             path: None,
             dir: None,
             panel_layouts: None,
+        },
+        keybinds: KeybindsConfig {
+            lighting: lighting_keybinds,
         },
     }
 }
@@ -636,6 +662,12 @@ fn normalize_config(mut config: AppConfig) -> AppConfig {
             config.lighting.dir = None;
         }
     }
+    config.keybinds.lighting = config
+        .keybinds
+        .lighting
+        .into_iter()
+        .filter(|(key, value)| !key.trim().is_empty() && !value.trim().is_empty())
+        .collect();
     config
 }
 
@@ -697,6 +729,11 @@ fn merge_config(current: AppConfig, partial: PartialAppConfig) -> AppConfig {
         }
         if lighting.panel_layouts.is_some() {
             next.lighting.panel_layouts = lighting.panel_layouts;
+        }
+    }
+    if let Some(keybinds) = partial.keybinds {
+        if let Some(lighting) = keybinds.lighting {
+            next.keybinds.lighting = lighting;
         }
     }
     normalize_config(next)
@@ -837,6 +874,20 @@ fn load_locale(app: &AppHandle, code: &str) -> serde_json::Value {
     };
     let primary = resolve_locale_path(app, &safe_code);
     let fallback = resolve_locale_path(app, "en");
+    let resolve_fs_locale = |lang: &str| -> Option<PathBuf> {
+        let cwd = std::env::current_dir().ok()?;
+        let candidates = [
+            cwd.join(format!("../config/locales/{}.json", lang)),
+            cwd.join(format!("../../config/locales/{}.json", lang)),
+            cwd.join(format!("config/locales/{}.json", lang)),
+        ];
+        for candidate in candidates {
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+        None
+    };
     let try_read = |path: Option<PathBuf>| -> Option<serde_json::Value> {
         let path = path?;
         let raw = fs::read_to_string(path).ok()?;
@@ -844,6 +895,8 @@ fn load_locale(app: &AppHandle, code: &str) -> serde_json::Value {
     };
     try_read(primary)
         .or_else(|| try_read(fallback))
+        .or_else(|| try_read(resolve_fs_locale(&safe_code)))
+        .or_else(|| try_read(resolve_fs_locale("en")))
         .unwrap_or_else(|| serde_json::json!({}))
 }
 
@@ -1322,7 +1375,14 @@ fn deck_get_track_metadata(
 
 #[tauri::command]
 fn config_get(state: State<AppState>) -> Result<AppConfig, String> {
-    Ok(load_config(&state.config_path))
+    let mut config = load_config(&state.config_path);
+    if config.lighting.dir.is_none() {
+        if let Ok(dir) = lighting::lighting_scenes_dir() {
+            config.lighting.dir = Some(dir);
+            persist_config(&state.config_path, &config);
+        }
+    }
+    Ok(config)
 }
 
 #[tauri::command]
@@ -1330,6 +1390,7 @@ fn config_set(state: State<AppState>, partial: PartialAppConfig) -> Result<AppCo
     let current = load_config(&state.config_path);
     let next = merge_config(current, partial);
     persist_config(&state.config_path, &next);
+    let _ = lighting::set_scenes_dir(next.lighting.dir.clone());
     Ok(next)
 }
 
@@ -1369,6 +1430,11 @@ fn lighting_list_scenes() -> Result<Vec<lighting::SceneMeta>, String> {
 #[tauri::command]
 fn lighting_get_scenes_dir() -> Result<String, String> {
     lighting::lighting_scenes_dir().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn lighting_get_default_scenes_dir() -> Result<String, String> {
+    lighting::lighting_default_scenes_dir().map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -1583,7 +1649,9 @@ fn start_meter_broadcast(app: AppHandle) {
 }
 
 fn main() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init());
 
     #[cfg(target_os = "windows")]
     {
@@ -1609,6 +1677,7 @@ fn main() {
                 .app_config_dir()
                 .context("failed to resolve config dir")?;
             let config_path = config_dir.join("app-config.json");
+            let config = load_config(&config_path);
             let state = AppState {
                 engine: start_engine_thread(),
                 deck_metadata: Mutex::new(HashMap::new()),
@@ -1617,6 +1686,7 @@ fn main() {
                 config_path,
             };
             app.manage(state);
+            let _ = lighting::set_scenes_dir(config.lighting.dir.clone());
             if let Err(err) = lighting::init() {
                 eprintln!("[lighting_engine] init failed: {}", err);
             }
@@ -1661,6 +1731,7 @@ fn main() {
             lighting_create_scene,
             lighting_list_scenes,
             lighting_get_scenes_dir,
+            lighting_get_default_scenes_dir,
             lighting_read_scene,
             lighting_set_active,
             lighting_get_active,

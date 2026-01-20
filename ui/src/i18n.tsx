@@ -245,6 +245,13 @@ export const I18nProvider = ({ children }: { children: ReactNode }) => {
             }
         };
         load();
+        const handleLocaleRefresh = () => {
+            load();
+        };
+        window.addEventListener("nevealdj:config:locale", handleLocaleRefresh as EventListener);
+        return () => {
+            window.removeEventListener("nevealdj:config:locale", handleLocaleRefresh as EventListener);
+        };
     }, []);
 
     const value = useMemo(

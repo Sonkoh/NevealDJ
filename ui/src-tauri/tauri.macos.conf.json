@@ -10,8 +10,9 @@
         "minWidth": 1200,
         "minHeight": 550,
         "resizable": true,
-        "fullscreen": false,
-        "decorations": true,
+        "fullscreen": true,
+        "maximized": false,
+        "decorations": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
     "@fontsource/dseg7-classic": "^5.2.5",
     "@fontsource/nunito": "^5.2.7",
     "@xzdarcy/react-timeline-editor": "^0.1.9",

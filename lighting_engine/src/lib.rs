@@ -61,6 +61,18 @@ pub fn lighting_scenes_dir() -> Result<String> {
 }
 
 #[napi]
+pub fn lighting_default_scenes_dir() -> Result<String> {
+    engine::default_scenes_dir()
+        .map(|p| p.to_string_lossy().to_string())
+        .map_err(to_napi)
+}
+
+#[napi]
+pub fn set_scenes_dir(path: Option<String>) -> Result<()> {
+    engine::set_scenes_dir(path).map_err(to_napi)
+}
+
+#[napi]
 pub fn list_scenes() -> Result<Vec<SceneMeta>> {
     scenes::list_scenes().map_err(to_napi)
 }

@@ -1,4 +1,4 @@
-import React, { memo } from "react";
+import React, { memo, useCallback, useRef, useState } from "react";
 import Workspace from "../workspace/core";
 import ContextMenu from "../workspace/hooks/ContextMenu";
 import { WorkspaceViewProvider } from "../context/WorkspaceViewContext";
@@ -16,6 +16,7 @@ type LightingWorkspacePanelProps = {
   creating: boolean;
   onSceneNameChange: (value: string) => void;
   onSceneChange: (value: string) => void;
+  onRefreshScenes: () => void;
   onOpenCreator: () => void;
   onCloseCreator: () => void;
   onCreateScene: () => void;
@@ -37,6 +38,7 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
   creating,
   onSceneNameChange,
   onSceneChange,
+  onRefreshScenes,
   onOpenCreator,
   onCloseCreator,
   onCreateScene,
@@ -45,6 +47,39 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
   onCreateDevice,
   onFocusDevice,
 }: LightingWorkspacePanelProps) {
+  const selectRef = useRef<HTMLSelectElement | null>(null);
+  const [sceneRefreshing, setSceneRefreshing] = useState(false);
+  const allowNextOpenRef = useRef(false);
+  const handleSceneSelectPointerDown = useCallback(
+    async (event: React.PointerEvent<HTMLSelectElement>) => {
+      if (allowNextOpenRef.current) {
+        allowNextOpenRef.current = false;
+        return;
+      }
+      event.preventDefault();
+      if (sceneRefreshing) return;
+      setSceneRefreshing(true);
+      try {
+        await onRefreshScenes();
+      } finally {
+        setSceneRefreshing(false);
+      }
+      const el = selectRef.current;
+      if (!el) return;
+      if (typeof (el as any).showPicker === "function") {
+        try {
+          (el as any).showPicker();
+          return;
+        } catch (err) {
+          // fall through
+        }
+      }
+      allowNextOpenRef.current = true;
+      el.focus();
+    },
+    [onRefreshScenes, sceneRefreshing],
+  );
+
   return (
     <main className="h-full">
       {showCreator && (
@@ -100,6 +135,8 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
               id="stage"
               className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
               value={selectedScene}
+              ref={selectRef}
+              onPointerDown={handleSceneSelectPointerDown}
               onChange={(event) => {
                 const value = event.target.value;
                 if (value === "add") {

@@ -12,6 +12,20 @@ const DEFAULTS = Object.freeze({
         path: null,
         dir: null,
     },
+    keybinds: {
+        lighting: {
+            "cue-1": "Digit1",
+            "cue-2": "Digit2",
+            "cue-3": "Digit3",
+            "cue-4": "Digit4",
+            "cue-5": "Digit5",
+            "cue-6": "Digit6",
+            "cue-7": "Digit7",
+            "cue-8": "Digit8",
+            "cue-9": "Digit9",
+            reset: "Digit0",
+        },
+    },
 });
 
 const MAX_DECKS = 6;
@@ -52,6 +66,11 @@ const normalizeConfig = (input) => {
         lighting: {
             path: lightingPath,
             dir: lightingDir,
+        },
+        keybinds: {
+            lighting: typeof input?.keybinds?.lighting === "object" && input?.keybinds?.lighting
+                ? input.keybinds.lighting
+                : {},
         },
     };
 };
