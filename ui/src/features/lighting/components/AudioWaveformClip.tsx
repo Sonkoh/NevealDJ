@@ -14,16 +14,31 @@ type AudioWaveformClipProps = {
   bins?: WaveBin[] | null;
   title?: string | null;
   bpm?: number | null;
+  binDurationSeconds?: number | null;
+  beatOffsetSeconds?: number | null;
 };
 
-const AudioWaveformClip = ({ bins, title, bpm }: AudioWaveformClipProps) => {
+const AudioWaveformClip = ({
+  bins,
+  title,
+  bpm,
+  binDurationSeconds,
+  beatOffsetSeconds,
+}: AudioWaveformClipProps) => {
   const waveformDisabled = false;
   const hasWaveform = !waveformDisabled && !!bins && bins.length > 0;
 
   return (
     <div className="relative h-full w-full overflow-hidden rounded-sm">
       {hasWaveform ? (
-        <ThreeBandWaveform bins={bins} height={140} maxBars={12000} />
+        <ThreeBandWaveform
+          bins={bins}
+          height={140}
+          maxBars={12000}
+          bpm={bpm ?? null}
+          binDurationSeconds={binDurationSeconds ?? null}
+          beatOffsetSeconds={beatOffsetSeconds ?? null}
+        />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center text-[10px] text-gray-500">
           {waveformDisabled ? "Waveform disabled" : "No waveform"}

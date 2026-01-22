@@ -572,7 +572,13 @@ fn start_engine_thread() -> EngineHandle {
                 let _ = respond_to.send(response);
             }
             EngineRequest::LightingPlay { position_seconds, respond_to } => {
-                let response = match engine.lighting_seek(position_seconds).and_then(|_| engine.lighting_play()) {
+                let current = engine.lighting_state();
+                let needs_seek = (current.position_seconds - position_seconds).abs() > 0.02;
+                let response = match if needs_seek {
+                    engine.lighting_seek(position_seconds).and_then(|_| engine.lighting_play())
+                } else {
+                    engine.lighting_play()
+                } {
                     Ok(state) => EngineResponse::LightingState(state),
                     Err(err) => EngineResponse::Error(err.to_string()),
                 };

@@ -1124,12 +1124,16 @@ function DMXTimeline({
                 title?: string | null;
                 bpm?: number | null;
                 waveformBins?: AudioWaveBin[] | null;
+                binDurationSeconds?: number | null;
+                beatOffsetSeconds?: number | null;
             } | null;
             return (
                 <AudioWaveformClip
                     bins={audioClipWaveformBins[action.id] ?? clip?.waveformBins ?? null}
                     title={clip?.title ?? null}
                     bpm={clip?.bpm ?? null}
+                    binDurationSeconds={clip?.binDurationSeconds ?? null}
+                    beatOffsetSeconds={clip?.beatOffsetSeconds ?? null}
                 />
             );
         }
@@ -2764,6 +2768,14 @@ function DMXTimeline({
                         bpm: bpmValue,
                         durationSeconds: durationSeconds ?? duration,
                         waveformBins,
+                        binDurationSeconds:
+                            (detail as any)?.binDurationSeconds ??
+                            (detail as any)?.bin_duration_seconds ??
+                            null,
+                        beatOffsetSeconds:
+                            (detail as any)?.beatOffsetSeconds ??
+                            (detail as any)?.beat_offset_seconds ??
+                            null,
                     };
                     clipId = clipAction.id;
                     clearTimelineForAudio();
@@ -2816,10 +2828,22 @@ function DMXTimeline({
                             Object.keys((waveform as any) ?? {}),
                             binDuration,
                         );
-                        const offsetSeconds =
+                        let offsetSeconds =
                             Array.isArray(nextBins) && Number.isFinite(binDuration)
                                 ? deriveBeatOffsetSeconds(nextBins, Number(binDuration))
                                 : 0;
+                        if (timelineMode === "tempo") {
+                            const bpmForSnap =
+                                typeof pendingBpm === "number" && Number.isFinite(pendingBpm) && pendingBpm > 0
+                                    ? pendingBpm
+                                    : tempoBpmSafe;
+                            const beatDuration = 60 / Math.max(1, bpmForSnap);
+                            const barDuration = beatDuration * beatsPerBar;
+                            if (Number.isFinite(barDuration) && barDuration > 0) {
+                                offsetSeconds =
+                                    Math.round(offsetSeconds / barDuration) * barDuration;
+                            }
+                        }
                         const bins = Array.isArray(nextBins) ? nextBins : null;
                         const derivedDuration =
                             Number.isFinite(binDuration) && Array.isArray(bins)
@@ -2863,6 +2887,9 @@ function DMXTimeline({
                                         durationSeconds:
                                             scaledDuration ?? pendingDuration ?? clip.durationSeconds,
                                         beatOffsetSeconds: offsetSeconds,
+                                        binDurationSeconds: Number.isFinite(binDuration)
+                                            ? Number(binDuration)
+                                            : clip.binDurationSeconds,
                                         bpm: pendingBpm ?? clip.bpm,
                                         title: pendingTitle ?? clip.title,
                                     };
