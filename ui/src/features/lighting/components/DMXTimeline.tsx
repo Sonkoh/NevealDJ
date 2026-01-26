@@ -3127,6 +3127,21 @@ function DMXTimeline({
                     </button>
                 </main>
                 <div className="flex flex-row module-1 ">
+                    <button
+                        type="button"
+                        className="module border-0 border-t-2 py-2 px-3 cursor-pointer border-transparent text-gray-500 hover:text-gray-300"
+                        onClick={() => {
+                            window.dispatchEvent(
+                                new CustomEvent("nevealdj:lighting:run-generator", {
+                                    detail: { id: "test" },
+                                }),
+                            );
+                        }}
+                        disabled={isAudioClipLoading}
+                        title="Run test generator"
+                    >
+                        auto
+                    </button>
                     <div className="module border-0 border-t-2 cursor-pointer border-transparent text-gray-500 hover:text-gray-300">
                         <select
                             value={timelineMode}

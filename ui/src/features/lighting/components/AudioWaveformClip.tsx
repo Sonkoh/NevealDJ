@@ -34,7 +34,7 @@ const AudioWaveformClip = ({
         <ThreeBandWaveform
           bins={bins}
           height={140}
-          maxBars={12000}
+          maxBars={3000}
           bpm={bpm ?? null}
           binDurationSeconds={binDurationSeconds ?? null}
           beatOffsetSeconds={beatOffsetSeconds ?? null}

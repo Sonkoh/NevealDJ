@@ -15,6 +15,7 @@ import LightingDmxPanel from './components/LightingDmxPanel';
 import LightingTimelinePanel from './components/LightingTimelinePanel';
 import LightingSceneSync from './components/LightingSceneSync';
 import type { AutomationPoint } from './components/AutomatizationClips';
+import { generatorScripts } from './generate_scripts';
 
 type LightingModeProps = {
   variant?: "full" | "bottom" | "cues" | "workspace";
@@ -118,6 +119,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   const [isTimelineCueRecording, setIsTimelineCueRecording] = useState(false);
   const [isTimelineRecording, setIsTimelineRecording] = useState(false);
   const timelineCueApiRef = useRef<TimelineCueApi | null>(null);
+  const lastAudioPathRef = useRef<string | null>(null);
   const [timelineCueSnapshots, setTimelineCueSnapshots] = useState<Record<string, TimelineCueSnapshot>>({});
   const timelineCueSnapshotsRef = useRef<Record<string, TimelineCueSnapshot>>({});
   const [timelineCueProgress, setTimelineCueProgress] = useState<Record<string, { progress: number; playing: boolean }>>({});
@@ -487,6 +489,89 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   const handleProvideTimelineCueApi = useCallback((api: TimelineCueApi | null) => {
     timelineCueApiRef.current = api;
   }, []);
+
+  useEffect(() => {
+    const handleAudioClipLoad = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail as { path?: string } | undefined;
+      if (detail?.path) {
+        lastAudioPathRef.current = detail.path;
+      }
+    };
+    window.addEventListener("nevealdj:timeline:load-audio-clip", handleAudioClipLoad as EventListener);
+    return () => {
+      window.removeEventListener("nevealdj:timeline:load-audio-clip", handleAudioClipLoad as EventListener);
+    };
+  }, []);
+
+  const runGenerator = useCallback(async (scriptId: string) => {
+    const resolved = scriptId?.trim();
+    if (!resolved) {
+      console.warn("[lighting] generator: script name required");
+      return null;
+    }
+    const script = generatorScripts.find((entry) => entry.id === resolved);
+    if (!script) {
+      console.warn("[lighting] generator: script not found", resolved);
+      return null;
+    }
+    const trackPath = lastAudioPathRef.current;
+    if (!trackPath) {
+      console.warn("[lighting] generator: no audio clip loaded");
+      return null;
+    }
+    if (timelineCueApiRef.current?.loadCueSnapshot) {
+      const snapshot = timelineCueApiRef.current.captureSnapshot?.() ?? null;
+      const audioActions =
+        snapshot?.actions?.filter((action: any) => action.effectId === "audio_clip") ?? [];
+      timelineCueApiRef.current.loadCueSnapshot({
+        actions: audioActions,
+        records: [],
+        automation: {},
+        endTime: audioActions.reduce(
+          (max: number, action: any) => Math.max(max, Number(action.end) || 0),
+          0,
+        ),
+        loop: false,
+      });
+    }
+    const api = (window as any).nevealdj;
+    if (!api?.readAudioBytes) {
+      console.warn("[lighting] generator: readAudioBytes unavailable");
+      return null;
+    }
+    const raw = await api.readAudioBytes(trackPath);
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw ?? []);
+    if (!bytes.length) {
+      console.warn("[lighting] generator: empty audio bytes");
+      return null;
+    }
+    const show = script.run(devices.filter(device => device.device), bytes) as any;
+    if (show?.analyzeDevices) {
+      show.analyzeDevices();
+    }
+    if (show?.analyze && !show?.skipAnalyze) {
+      await show.analyze();
+    }
+    const timeline = show?.export?.();
+    if (!timeline) {
+      console.warn("[lighting] generator: script returned no timeline");
+      return null;
+    }
+    timelineCueApiRef.current?.loadCueSnapshot?.(timeline);
+    return timeline;
+  }, [devices]);
+
+  useEffect(() => {
+    const handleRun = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail as { id?: string } | undefined;
+      const id = detail?.id ?? "";
+      void runGenerator(id);
+    };
+    window.addEventListener("nevealdj:lighting:run-generator", handleRun as EventListener);
+    return () => {
+      window.removeEventListener("nevealdj:lighting:run-generator", handleRun as EventListener);
+    };
+  }, [runGenerator]);
 
   const handleBottomTabDmx = useCallback(() => {
     setActiveBottomTab("dmx");

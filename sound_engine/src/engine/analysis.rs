@@ -22,7 +22,7 @@ const TARGET_FLUX_RATE: f64 = 220.0;
 const FLUX_WINDOW: usize = 4096;
 const FLUX_HOP: usize = 256;
 
-const WAVEFORM_TARGET_BINS: usize = 12000;
+const WAVEFORM_TARGET_BINS: usize = 3000;
 const WAVEFORM_FFT_SIZE: usize = 1024;
 const LOW_MAX_HZ: f32 = 200.0;
 const MID_MAX_HZ: f32 = 2000.0;
