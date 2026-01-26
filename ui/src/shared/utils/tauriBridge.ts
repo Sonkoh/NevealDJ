@@ -190,7 +190,7 @@ const bridge = {
   readLightingScene: (path?: string) => invoke("lighting_read_scene", { path }),
   createLightingDevice: () => invoke("lighting_new_device"),
   addLightingDevice: (path: string | undefined, device_type?: string, device_type_id?: string) =>
-    invoke("lighting_add_device", { path, device_type, device_type_id }),
+    invoke("lighting_add_device", { payload: { path, device_type, device_type_id } }),
   deleteLightingDevice: ({ path, deviceId }: { path?: string; deviceId: string }) =>
     invoke("lighting_delete_device", { path, deviceId }),
   setActiveLightingScene: (path: string) => invoke("lighting_set_active", { path }),
@@ -209,7 +209,7 @@ const bridge = {
   setLightingDeviceMeta: (payload: Record<string, unknown>) =>
     invoke("lighting_set_device_meta", payload),
   setLightingDeviceTypes: ({ path, deviceTypes }: { path?: string; deviceTypes: unknown[] }) =>
-    invoke("lighting_set_device_types", { path, deviceTypes }),
+    invoke("lighting_set_device_types", { payload: { path, deviceTypes } }),
   setLightingDeviceFolders: ({
     path,
     deviceFolders,
@@ -218,7 +218,7 @@ const bridge = {
     deviceFolders: unknown[];
   }) => invoke("lighting_set_device_folders", { path, deviceFolders }),
   setLightingTrusses: ({ path, trusses }: { path?: string; trusses: unknown[] }) =>
-    invoke("lighting_set_trusses", { path, decorations: trusses }),
+    invoke("lighting_set_trusses", { payload: { path, decorations: trusses } }),
   setLightingSceneLayoutUnit: ({ path, unit }: { path?: string; unit: string }) =>
     invoke("lighting_set_layout_unit", { path, unit }),
   setLightingCues: ({

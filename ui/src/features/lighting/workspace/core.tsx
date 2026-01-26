@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import Background from "./hooks/Background";
 import Content from "./hooks/Content";
 import CanvasLayer from "./hooks/CanvasLayer";
@@ -12,6 +12,7 @@ import SelectionSquare from "./hooks/SelectionSquare";
 import Guides from "./hooks/Guides";
 import { useI18n } from "../../../i18n";
 import Stage from "./devices/Stage";
+import { notifyError } from "../../../shared/utils/notifications";
 
 const LEGACY_TRUSS_WIDTH_PCT = 40;
 
@@ -67,10 +68,34 @@ function Workspace() {
     } = useWorkspaceViewContext();
     const migratedSceneRef = useRef<string | null>(null);
     const seededSceneRef = useRef<string | null>(null);
+    const [dragPreview, setDragPreview] = useState<{
+        deviceId: string;
+        deviceTypeId: string;
+        x: number;
+        y: number;
+        active: boolean;
+    }>({
+        deviceId: "",
+        deviceTypeId: "",
+        x: 0,
+        y: 0,
+        active: false,
+    });
     const selectedIdSet = useMemo(
         () => new Set(selectedDeviceIds.map((id) => String(id))),
         [selectedDeviceIds],
     );
+    const previewDevice = useMemo(() => {
+        if (!dragPreview.active) return null;
+        if (dragPreview.deviceTypeId) {
+            const entry = deviceTypes.find((item) => item.id === dragPreview.deviceTypeId);
+            if (entry?.device) return entry.device;
+        }
+        if (dragPreview.deviceId) {
+            return PALETTE.find((item) => item.ID === dragPreview.deviceId) ?? null;
+        }
+        return null;
+    }, [deviceTypes, dragPreview.active, dragPreview.deviceId, dragPreview.deviceTypeId]);
     const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0) return;
         const target = event.target as HTMLElement | null;
@@ -298,21 +323,36 @@ function Workspace() {
         t,
     ]);
 
-    const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
-        event.preventDefault();
-        const deviceId =
-            event.dataTransfer.getData("application/x-stage-palette") ||
-            event.dataTransfer.getData("text/plain");
-        const deviceTypeId = event.dataTransfer.getData("application/x-stage-device-type-id");
+    const createPaletteDevice = async (
+        deviceId: string,
+        deviceTypeId: string,
+        clientX: number,
+        clientY: number,
+    ) => {
+        if (!deviceId && !deviceTypeId) {
+            notifyError(t("lighting.error.dragDataMissing", "Missing drag data."), "lighting");
+            return;
+        }
         const deviceTypeEntry =
             deviceTypeId && deviceTypes.length
                 ? deviceTypes.find((entry) => entry.id === deviceTypeId)
                 : undefined;
         const device = deviceTypeEntry?.device ?? PALETTE.find((p) => p.ID === deviceId);
-        const target = stageRef.current ?? (event.currentTarget as HTMLElement);
-        const point = target ? Cursor.getRelativePoint(target, event.clientX, event.clientY, pan, zoom) : null;
+        const target = stageRef.current;
+        const point = target ? Cursor.getRelativePoint(target, clientX, clientY, pan, zoom) : null;
         const scene = configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
-        if (!device || !point || !scene) return;
+        if (!scene) {
+            notifyError(t("lighting.error.sceneMissing", "No lighting scene selected."), "lighting");
+            return;
+        }
+        if (!device) {
+            notifyError(t("lighting.error.deviceMissing", "Unknown device type."), "lighting");
+            return;
+        }
+        if (!point) {
+            notifyError(t("lighting.error.dropPosition", "Invalid drop position."), "lighting");
+            return;
+        }
         try {
             const created = await device.create(scene, point, deviceTypeEntry?.id);
             devices.forEach(dv => {
@@ -321,7 +361,66 @@ function Workspace() {
         } catch (err) {
             console.warn("[Workspace] failed to create palette device", err);
         }
+        (window as any).__nevealdjPaletteDrag = null;
+        setDragPreview((prev) => ({ ...prev, active: false }));
     };
+
+    const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
+        event.preventDefault();
+        const dragFallback = (window as any).__nevealdjPaletteDrag || {};
+        const deviceId =
+            event.dataTransfer.getData("application/x-stage-palette") ||
+            event.dataTransfer.getData("text/plain") ||
+            event.dataTransfer.getData("text") ||
+            dragFallback.deviceId ||
+            "";
+        const deviceTypeId =
+            event.dataTransfer.getData("application/x-stage-device-type-id") ||
+            dragFallback.deviceTypeId ||
+            "";
+        await createPaletteDevice(deviceId, deviceTypeId, event.clientX, event.clientY);
+    };
+
+    const handlePalettePointerUp = async (event: React.PointerEvent<HTMLDivElement>) => {
+        const dragFallback = (window as any).__nevealdjPaletteDrag || {};
+        if (!dragFallback?.deviceId && !dragFallback?.deviceTypeId) return;
+        await createPaletteDevice(
+            dragFallback.deviceId ?? "",
+            dragFallback.deviceTypeId ?? "",
+            event.clientX,
+            event.clientY,
+        );
+    };
+
+    useEffect(() => {
+        const handleStart = (event: Event) => {
+            const detail = (event as CustomEvent)?.detail || {};
+            setDragPreview({
+                deviceId: String(detail.deviceId ?? ""),
+                deviceTypeId: String(detail.deviceTypeId ?? ""),
+                x: 0,
+                y: 0,
+                active: true,
+            });
+        };
+        const handleEnd = () => {
+            setDragPreview((prev) => ({ ...prev, active: false }));
+        };
+        const handleMove = (event: PointerEvent) => {
+            setDragPreview((prev) => {
+                if (!prev.active) return prev;
+                return { ...prev, x: event.clientX, y: event.clientY };
+            });
+        };
+        window.addEventListener("lighting:palette-drag-start", handleStart as EventListener);
+        window.addEventListener("lighting:palette-drag-end", handleEnd as EventListener);
+        window.addEventListener("pointermove", handleMove);
+        return () => {
+            window.removeEventListener("lighting:palette-drag-start", handleStart as EventListener);
+            window.removeEventListener("lighting:palette-drag-end", handleEnd as EventListener);
+            window.removeEventListener("pointermove", handleMove);
+        };
+    }, []);
 
     return (
         <div
@@ -330,6 +429,10 @@ function Workspace() {
             tabIndex={0}
             onPointerDownCapture={handleStagePointerDownCapture}
             onPointerDown={handleStagePointerDown}
+            onPointerUp={handlePalettePointerUp}
+            onDragEnter={(event) => {
+                event.preventDefault();
+            }}
             onDragOver={(event) => {
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
@@ -354,6 +457,21 @@ function Workspace() {
             <Drag />
             <SelectionSquare />
             <Guides />
+            {dragPreview.active && previewDevice ? (
+                <div
+                    className="fixed z-[9999] pointer-events-none"
+                    style={{
+                        left: dragPreview.x,
+                        top: dragPreview.y,
+                        transform: "translate(-50%, -50%)",
+                        opacity: 0.8,
+                    }}
+                >
+                    <div className="size-10 border border-gray-700 text-gray-100 bg-gray-800 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center">
+                        {previewDevice.icon}
+                    </div>
+                </div>
+            ) : null}
         </div>
     );
 }

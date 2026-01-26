@@ -274,7 +274,7 @@ class BeamLight extends Device {
     render(t?: (key: string, fallback?: string) => string) {
         const translate = t ?? ((key: string, fallback?: string) => fallback ?? key);
         const chIndex = (name: string) => {
-            const key = this.channels.find((c) => c.name === name)?.key;
+            const key = this.channels?.find((c) => c.name === name)?.key;
             if (key === undefined) return null;
             return key + this.assigned_channel;
         };
@@ -283,57 +283,26 @@ class BeamLight extends Device {
         const redIndex = chIndex("CH_RED");
         const greenIndex = chIndex("CH_GREEN");
         const blueIndex = chIndex("CH_BLUE");
-        const panIndex = chIndex("CH_PAN");
-        const tiltIndex = chIndex("CH_TILT");
-        const colorIndex = chIndex("CH_COLOR");
         const whiteIndex = chIndex("CH_WHITE");
         const ambarIndex = chIndex("CH_AMBAR");
         const uvIndex = chIndex("CH_UV");
-        const strobeIndex = chIndex("CH_STROBE");
+        const colorIndex = chIndex("CH_COLOR");
+        const panIndex = chIndex("CH_PAN");
+        const tiltIndex = chIndex("CH_TILT");
 
         const dimmerVar = dimmerIndex === null ? "default-255" : String(dimmerIndex);
         const redVar = redIndex === null ? "default-0" : String(redIndex);
         const greenVar = greenIndex === null ? "default-0" : String(greenIndex);
         const blueVar = blueIndex === null ? "default-0" : String(blueIndex);
-        const panVar = panIndex === null ? null : String(panIndex);
-        const tiltVar = tiltIndex === null ? null : String(tiltIndex);
-        const colorVar = colorIndex === null ? null : String(colorIndex);
         const whiteVar = whiteIndex === null ? "default-0" : String(whiteIndex);
         const ambarVar = ambarIndex === null ? "default-0" : String(ambarIndex);
         const uvVar = uvIndex === null ? "default-0" : String(uvIndex);
-        const strobeVar = strobeIndex === null ? "default-0" : String(strobeIndex);
+        const colorVar = colorIndex === null ? null : String(colorIndex);
+        const panVar = panIndex === null ? null : String(panIndex);
+        const tiltVar = tiltIndex === null ? null : String(tiltIndex);
+        const panRaw = panVar ? `var(--dmx-ch-${panVar})` : "var(--dmx-ch-default-0)";
+        const tiltRaw = tiltVar ? `var(--dmx-ch-${tiltVar})` : "var(--dmx-ch-default-0)";
 
-        const redRaw = `var(--dmx-ch-${redVar})`;
-        const greenRaw = `var(--dmx-ch-${greenVar})`;
-        const blueRaw = `var(--dmx-ch-${blueVar})`;
-        const whiteRaw = `var(--dmx-ch-${whiteVar})`;
-        const ambarRaw = `var(--dmx-ch-${ambarVar})`;
-        const uvRaw = `var(--dmx-ch-${uvVar})`;
-        const dimmerScale = `calc(var(--dmx-ch-${dimmerVar}) / 255)`;
-        const masterScale = dimmerScale;
-
-        const hasRgb =
-            redIndex !== null || greenIndex !== null || blueIndex !== null || whiteIndex !== null || ambarIndex !== null || uvIndex !== null;
-        const redMix = `min(255, calc(${redRaw} + ${whiteRaw} + ${ambarRaw}))`;
-        const greenMix = `min(255, calc(${greenRaw} + ${whiteRaw} + ${ambarRaw}))`;
-        const blueMix = `min(255, calc(${blueRaw} + ${whiteRaw} + ${uvRaw}))`;
-        const mixMax = `max(${redMix}, ${greenMix}, ${blueMix})`;
-        const lensAlpha = `calc(${masterScale} * (${mixMax} / 255))`;
-        const lensColor = hasRgb
-            ? `rgba(${redMix} ${greenMix} ${blueMix} / ${lensAlpha})`
-            : colorVar
-                ? `hsl(calc(var(--dmx-ch-${colorVar}) * 360 / 255) 100% 60% / ${masterScale})`
-                : `rgba(255 255 255 / ${masterScale})`;
-        const strobeStyle: CSSProperties | undefined =
-            strobeIndex === null
-                ? undefined
-                : {
-                    animationName: "dmx-strobe",
-                    animationTimingFunction: "steps(1, end)",
-                    animationIterationCount: "infinite",
-                    animationDuration: `calc(0.05s + (1 - (var(--dmx-ch-${strobeVar}) / 255)) * 1.2s)`,
-                    ["--dmx-strobe-enabled" as any]: `var(--dmx-ch-${strobeVar}-nz)`,
-                };
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
                 ? this.rotation
@@ -344,211 +313,156 @@ class BeamLight extends Device {
             PAR_LED_BEAM_HEIGHT_MIN,
             PAR_LED_BEAM_HEIGHT_MAX,
         );
-        const beamWidth = Math.max(60, Math.round(beamHeight * 0.6));
-        const fixtureWidth = Math.max(72, Math.round(beamWidth * 0.8));
-        const fixtureHeight = Math.round(fixtureWidth * 0.9);
-        const baseHeight = Math.max(10, Math.round(fixtureWidth * 0.22));
-        const baseWidth = Math.round(fixtureWidth * 1.05);
-        const baseRadius = Math.round(baseHeight * 0.6);
-        const yokeWidth = Math.round(fixtureWidth * 0.92);
-        const yokeHeight = Math.round(fixtureWidth * 0.58);
-        const yokeThickness = Math.max(4, Math.round(fixtureWidth * 0.07));
-        const headSize = Math.round(fixtureWidth * 0.58);
-        const ringInset = Math.max(4, Math.round(headSize * 0.09));
-        const innerInset = Math.max(6, Math.round(headSize * 0.18));
-        const lensSize = Math.max(6, Math.round(headSize * 0.14));
-        const lensRing = Math.round(headSize * 0.22);
-        const lensPositions = [
-            { x: 0, y: -lensRing },
-            { x: Math.round(lensRing * 0.866), y: Math.round(-lensRing * 0.5) },
-            { x: Math.round(lensRing * 0.866), y: Math.round(lensRing * 0.5) },
-            { x: 0, y: lensRing },
-            { x: Math.round(-lensRing * 0.866), y: Math.round(lensRing * 0.5) },
-            { x: Math.round(-lensRing * 0.866), y: Math.round(-lensRing * 0.5) },
-            { x: 0, y: 0 },
-        ];
-        const glowSize = Math.round(headSize * 0.38);
-        const panCss = panVar ? `var(--dmx-ch-${panVar})` : "128";
-        const tiltCss = tiltVar ? `var(--dmx-ch-${tiltVar})` : "128";
+        const beamWidth = 140;
+        const beamOffsetPx = beamHeight * 0.04;
+        const size = 50;
         return (
             <div
                 key={this.id}
                 data-device-id={this.id}
-                className="absolute cursor-grab active:cursor-grabbing select-none"
+                className="absolute cursor-grab active:cursor-grabbing"
                 style={{
                     left: `${this.position.x}px`,
                     top: `${this.position.y}px`,
                     transform: "translate(-50%, -50%)",
                 }}
             >
-                <div
-                    className="relative"
-                    style={{
-                        width: `${beamWidth}px`,
-                        height: `${beamHeight}px`,
-                    }}
-                >
-                    <div className="absolute inset-0 pointer-events-none" style={strobeStyle}>
-                        <BeamCanvas
-                            beamHeight={beamHeight}
-                            beamWidth={beamWidth}
-                            rotation={rotation}
-                            panVar={panVar}
-                            tiltVar={tiltVar}
-                            colorVar={colorVar}
-                            dimmerVar={dimmerVar}
-                            redVar={redVar}
-                            greenVar={greenVar}
-                            blueVar={blueVar}
-                            whiteVar={whiteVar}
-                            ambarVar={ambarVar}
-                            uvVar={uvVar}
-                        />
-                    </div>
-                    <div
-                        className="absolute left-1/2 top-0 pointer-events-none"
-                        style={{
-                            ["--beam-pan" as any]: panCss,
-                            ["--beam-tilt" as any]: tiltCss,
-                            ["--beam-pan-scale" as any]:
-                                "clamp(-1, calc(1 - (var(--beam-pan) / 127.5)), 1)",
-                            ["--beam-backface" as any]:
-                                "max(0, calc((var(--beam-pan) - 128) / 127))",
-                            transform: `translate(-50%, -30%) rotate(${rotation}deg)`,
-                        }}
-                    >
+                <div className="relative flex flex-col items-center gap-1 select-none">
+                    {this.selected && !this.multiSelected && this.rotable ? (
                         <div
-                            className="relative"
-                            style={{
-                                width: `${fixtureWidth}px`,
-                                height: `${fixtureHeight}px`,
-                            }}
-                        >
-                            <div
-                                className="absolute left-1/2 bottom-0"
-                                style={{
-                                    width: `${baseWidth}px`,
-                                    height: `${baseHeight}px`,
-                                    transform: "translateX(-50%)",
-                                    borderRadius: `${baseRadius}px`,
-                                    background: "#2b2f35",
-                                    border: "1px solid #3a3f46",
-                                    boxShadow: "0 6px 12px rgba(0,0,0,0.45)",
-                                }}
-                            />
-                            <div
-                                className="absolute left-1/2 top-0"
-                                style={{
-                                    transform: "translateX(-50%) scaleX(var(--beam-pan-scale))",
-                                    transformOrigin: "50% 70%",
-                                }}
-                            >
-                                <div
-                                    className="relative"
-                                    style={{
-                                        width: `${yokeWidth}px`,
-                                        height: `${yokeHeight}px`,
-                                    }}
+                            data-rotate-handle
+                            className="absolute -top-5 left-1/2 -translate-x-1/2 h-4 w-4 rounded-full bg-blue-400 border border-blue-200 shadow-[0_0_8px_rgba(59,130,246,0.7)] cursor-grab active:cursor-grabbing"
+                            title={translate("lighting.handle.rotate", "Rotate")}
+                        />
+                    ) : null}
+                    <div
+                        className="relative flex flex-col items-center gap-1"
+                        style={{ transform: `rotate(${rotation}deg)` }}
+                    >
+                        <div className="relative flex flex-col items-center gap-1">
+                            {/* <BeamCanvas
+                                beamHeight={beamHeight}
+                                beamWidth={beamWidth}
+                                rotation={rotation}
+                                panVar={panVar}
+                                tiltVar={tiltVar}
+                                colorVar={colorVar}
+                                dimmerVar={dimmerVar}
+                                redVar={redVar}
+                                greenVar={greenVar}
+                                blueVar={blueVar}
+                                whiteVar={whiteVar}
+                                ambarVar={ambarVar}
+                                uvVar={uvVar}
+                            /> */}
+                            {/* <div className="flex flex-col">
+                                <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="50"
+                                    height="50"
+                                    viewBox="0 0 100 100"
+                                    fill="none"
                                 >
-                                    <div
-                                        style={{
-                                            position: "absolute",
-                                            left: 0,
-                                            right: 0,
-                                            bottom: 0,
-                                            top: 0,
-                                            border: `${yokeThickness}px solid #2f333a`,
-                                            borderTop: "none",
-                                            borderRadius: `0 0 ${yokeHeight}px ${yokeHeight}px`,
-                                            boxShadow: "inset 0 0 0 1px #21252b",
-                                        }}
+                                    <rect
+                                        x="25"
+                                        width="50"
+                                        height="100"
+                                        rx="16"
+                                        fill="#F97316"
+                                        style={{transformOrigin: "center", transform: "rotate(var(--rot))"}}
                                     />
-                                    <div
-                                        style={{
-                                            position: "absolute",
-                                            left: "50%",
-                                            top: `${Math.round(yokeHeight * 0.35)}px`,
-                                            transform: "translate(-50%, -50%) rotate(calc((var(--beam-tilt) - 128) * 110deg / 255))",
-                                            transformOrigin: "50% 60%",
-                                        }}
-                                    >
-                                        <div
-                                            className="relative"
-                                            style={{
-                                                width: `${headSize}px`,
-                                                height: `${headSize}px`,
-                                                borderRadius: "50%",
-                                                background: "#2b2f35",
-                                                border: "2px solid #3a3f46",
-                                                boxShadow: "0 6px 12px rgba(0,0,0,0.45)",
-                                                filter: "grayscale(var(--beam-backface)) brightness(calc(1 - var(--beam-backface) * 0.3))",
-                                            }}
-                                        >
-                                            <div
-                                                style={{
-                                                    position: "absolute",
-                                                    inset: `${ringInset}px`,
-                                                    borderRadius: "50%",
-                                                    border: "2px solid #e7e7e7",
-                                                    opacity: 0.9,
-                                                }}
-                                            />
-                                            <div
-                                                style={{
-                                                    position: "absolute",
-                                                    inset: `${innerInset}px`,
-                                                    borderRadius: "50%",
-                                                    background: "#111318",
-                                                    boxShadow: "inset 0 0 12px rgba(0,0,0,0.6)",
-                                                }}
-                                            />
-                                            {lensPositions.map((pos, idx) => (
-                                                <div
-                                                    key={`${this.id}-lens-${idx}`}
-                                                    style={{
-                                                        position: "absolute",
-                                                        left: "50%",
-                                                        top: "50%",
-                                                        width: `${lensSize}px`,
-                                                        height: `${lensSize}px`,
-                                                        marginLeft: `${pos.x - lensSize / 2}px`,
-                                                        marginTop: `${pos.y - lensSize / 2}px`,
-                                                        borderRadius: "50%",
-                                                        background: "#0b0d10",
-                                                        border: "1px solid #1a1f25",
-                                                        boxShadow: "inset 0 0 4px rgba(0,0,0,0.8)",
-                                                    }}
-                                                />
-                                            ))}
-                                            <div
-                                                style={{
-                                                    position: "absolute",
-                                                    left: "50%",
-                                                    top: "50%",
-                                                    width: `${glowSize}px`,
-                                                    height: `${glowSize}px`,
-                                                    marginLeft: `${-Math.round(glowSize / 2)}px`,
-                                                    marginTop: `${-Math.round(glowSize / 2)}px`,
-                                                    borderRadius: "50%",
-                                                    background: lensColor,
-                                                    opacity: "calc(0.5 * (1 - var(--beam-backface)))",
-                                                    filter: "blur(2px)",
-                                                }}
-                                            />
-                                            <div
-                                                style={{
-                                                    position: "absolute",
-                                                    inset: 0,
-                                                    borderRadius: "50%",
-                                                    background: "#3b3f45",
-                                                    opacity: "var(--beam-backface)",
-                                                }}
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
+                                </svg>
+
+                                <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="50"
+                                    height="20"
+                                    viewBox="0 0 100 50"
+                                    fill="none"
+                                >
+                                    <rect
+                                        width="100"
+                                        height="50"
+                                        rx="16"
+                                        fill="#F97316"
+                                    />
+                                </svg>
+                            </div> */}
+                            <div
+                                style={
+                                    {
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        alignItems: "center",
+                                        overflow: "visible",
+                                        ["--pan" as any]: `calc((${panRaw} / 255) * 360deg - 180deg)`,
+                                        ["--tilt" as any]: `calc((${tiltRaw} / 255) * 180deg - 90deg)`,
+                                        ["--min" as any]: "0.35",
+                                        ["--sx" as any]: "max(var(--min), abs(cos(var(--pan))))",
+                                    } as React.CSSProperties
+                                }
+                            >
+                                <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width={size}
+                                    height={size}
+                                    viewBox="0 0 124 124"
+                                    style={{ overflow: "visible" } as React.CSSProperties}
+                                >
+                                    <rect
+                                        x="27"
+                                        y="18"
+                                        width="70"
+                                        height="86"
+                                        rx="16"
+                                        fill="#F97316"
+                                        style={
+                                            {
+                                                transformBox: "fill-box",
+                                                transformOrigin: "center center",
+                                                transform: "rotate(var(--tilt)) scaleX(var(--sx))",
+                                            } as React.CSSProperties
+                                        }
+                                    />
+                                </svg>
+
+                                <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width={size}
+                                    height={Math.round(size * 0.35)}
+                                    viewBox="0 0 124 40"
+                                    style={{ overflow: "visible" } as React.CSSProperties}
+                                >
+                                    <rect x="12" y="4" width="100" height="32" rx="16" fill="#F97316" />
+                                </svg>
+                            </div>
+
+                            <div className={`bg-gray-800 hover:bg-gray-700 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
+                                <div
+                                    className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
+                                    style={{
+                                        backgroundColor: "rgba(0,0,0,0.6)",
+                                    }}
+                                />
                             </div>
                         </div>
+                        {this.selected && !this.multiSelected ? (
+                            <div
+                                data-beam-handle
+                                className="absolute z-10 h-3 w-3 rounded-full bg-amber-300 border border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.6)] cursor-ns-resize"
+                                style={{
+                                    left: "50%",
+                                    top: `calc(32% - ${beamOffsetPx}px)`,
+                                    transform: "translate(-50%, -50%)",
+                                }}
+                                title={translate("lighting.handle.beamRange", "Beam range")}
+                            />
+                        ) : null}
+                    </div>
+                    <div
+                        className={`${this.selected ? "opacity-100" : "opacity-40"} flex items-center gap-1 px-2 py-1 rounded bg-black/70 border border-white/5 text-[10px] uppercase tracking-wide text-gray-200`}
+                    >
+                        <span>{this.name}</span>
                     </div>
                 </div>
             </div>

@@ -7,10 +7,7 @@ export default (
   const show = new Show(...args);
   const backDevices = show.areas.all(["BACK"]).BACK ?? [];
   backDevices.forEach((device: Device) => {
-    console.log(device)
-    show.addKeyframe(device, "CH_RED", 255, 0);
-    show.addKeyframe(device, "CH_GREEN", 0, 0); 
-    show.addKeyframe(device, "CH_BLUE", 0, 0);
+    show.addKeyframeRgb(device, { r: 255, g: 0, b: 0 }, 0);
   });
   return show;
 }

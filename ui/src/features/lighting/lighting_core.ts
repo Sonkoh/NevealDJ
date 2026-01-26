@@ -659,6 +659,18 @@ class Show {
     });
   }
 
+  addKeyframeRgb(
+    device: Device,
+    rgb: { r: number; g: number; b: number },
+    time: number,
+    dimmerValue = 255,
+  ) {
+    this.addKeyframe(device, "CH_RED", rgb.r, time);
+    this.addKeyframe(device, "CH_GREEN", rgb.g, time);
+    this.addKeyframe(device, "CH_BLUE", rgb.b, time);
+    this.addKeyframe(device, "CH_DIMMER", dimmerValue, time);
+  }
+
   parseShowSections = parseShowSections;
 
   eq(handler: (frame: EqFrame) => void, options: EqOptions = {}) {

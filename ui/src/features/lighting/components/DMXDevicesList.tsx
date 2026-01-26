@@ -1,4 +1,5 @@
 import { Tree, type NodeRendererProps, type TreeApi } from "react-arborist";
+import { useDragDropManager } from "react-dnd";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useLightingContext, type DeviceFolderEntry, type SceneCueEntry } from "../context/LightingContext";
 import type { RefObject } from "react";
@@ -439,6 +440,7 @@ function Node({ node, style, dragHandle, channelDigits, placeholder }: NodeRende
 
 function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
     const internalTreeRef = treeRef ?? useRef<TreeApi<TreeItem>>(null);
+    const dndManager = useDragDropManager();
     const { t } = useI18n();
     const {
         devices,
@@ -1333,6 +1335,7 @@ function DMXDevicesList({ refreshToken = 0, treeRef }: Props) {
                 key={activeScene}
                 data={treeData}
                 openByDefault
+                dndManager={dndManager}
                 dndRootElement={dndRootElement ?? undefined}
                 disableEdit={(data) => isRootNode(data)}
                 disableDrag={disableDrag}

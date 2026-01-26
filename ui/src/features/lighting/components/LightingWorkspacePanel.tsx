@@ -80,6 +80,8 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
     [onRefreshScenes, sceneRefreshing],
   );
 
+  const sceneValue = configScenePath ?? selectedScene;
+
   return (
     <main className="h-full">
       {showCreator && (
@@ -134,7 +136,7 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
             <select
               id="stage"
               className="text-center border-0 outline-0 bg-transparent appearance-none text-gray-400 font-bold text-xs cursor-pointer"
-              value={selectedScene}
+              value={sceneValue}
               ref={selectRef}
               onPointerDown={handleSceneSelectPointerDown}
               onChange={(event) => {

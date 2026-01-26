@@ -1,5 +1,5 @@
 import type React from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type Device from "./devices/Device";
 import { useI18n } from "../../../i18n";
 import { getDeviceLabelKey } from "./devices/deviceTypes";
@@ -20,24 +20,18 @@ const getPaletteKey = (entry: PaletteEntry) =>
         ? (entry as any).id
         : getPaletteDevice(entry).ID;
 
-export const handlePaletteDragStart = (entry: PaletteEntry) => (event: React.DragEvent<HTMLButtonElement>) => {
-    const device = getPaletteDevice(entry);
-    const deviceTypeId =
-        typeof (entry as any).id === "string" && (entry as any).id.trim()
-            ? (entry as any).id.trim()
-            : undefined;
-    // Set multiple MIME types so all browsers allow the drag (Safari needs text/plain).
-    event.dataTransfer.setData("application/x-stage-palette", device.ID);
-    if (deviceTypeId) {
-        event.dataTransfer.setData("application/x-stage-device-type-id", deviceTypeId);
-    }
-    event.dataTransfer.setData("text/plain", device.ID);
-    event.dataTransfer.effectAllowed = "copy";
-};
-
 export default function PaletteBar({palette}:{palette:PaletteEntry[]}) {
     const [hovered, setHovered] = useState<string | null>(null);
     const { t } = useI18n();
+
+    useEffect(() => {
+        const clear = () => {
+            (window as any).__nevealdjPaletteDrag = null;
+            window.dispatchEvent(new CustomEvent("lighting:palette-drag-end"));
+        };
+        window.addEventListener("pointerup", clear);
+        return () => window.removeEventListener("pointerup", clear);
+    }, []);
     return (
         <div>
             <div className="flex gap-1 overflow-visible">
@@ -53,8 +47,20 @@ export default function PaletteBar({palette}:{palette:PaletteEntry[]}) {
                     return (
                     <div key={key} className="relative">
                         <button
-                            draggable
-                            onDragStart={handlePaletteDragStart(entry)}
+                            onPointerDown={() => {
+                                const deviceTypeId =
+                                    typeof (entry as any).id === "string" && (entry as any).id.trim()
+                                        ? (entry as any).id.trim()
+                                        : undefined;
+                                const payload = {
+                                    deviceId: device.ID,
+                                    deviceTypeId,
+                                };
+                                (window as any).__nevealdjPaletteDrag = payload;
+                                window.dispatchEvent(
+                                    new CustomEvent("lighting:palette-drag-start", { detail: payload }),
+                                );
+                            }}
                             onMouseEnter={() => setHovered(key)}
                             onMouseLeave={() => setHovered((prev) => (prev === key ? null : prev))}
                             className="size-10 border border-gray-700 text-gray-100 bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-grab active:cursor-grabbing"

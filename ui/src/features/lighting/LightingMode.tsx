@@ -58,9 +58,11 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     setSelectedScene,
     devices,
     deviceTypes,
+    setDeviceTypes,
     setDevices,
     selectedDeviceIds,
     deviceFolders,
+    setDeviceFolders,
     cues,
     setCues,
     cueSmoothMs,
@@ -69,6 +71,8 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     setDmxValue,
     activeDeviceId,
     setActiveDeviceId,
+    setSceneLoadedPath,
+    setSceneName: setSceneNameInContext,
     configScenePath,
     setConfigScenePath,
     configError,
@@ -217,8 +221,8 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     renderTrackRef.current = next;
   });
   const {
-    sceneName,
-    setSceneName,
+    sceneName: sceneNameDraft,
+    setSceneName: setSceneNameDraft,
     showCreator,
     creating,
     open: openCreator,
@@ -343,9 +347,9 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
 
   const handleSceneNameChange = useCallback(
     (value: string) => {
-      setSceneName(value);
+      setSceneNameDraft(value);
     },
-    [setSceneName],
+    [setSceneNameDraft],
   );
 
   const handleSceneChange = useCallback(
@@ -354,6 +358,15 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         openCreator();
         return;
       }
+      setSelectedDeviceIds([]);
+      setActiveDeviceId(null);
+      setDevices([]);
+      setDeviceTypes([]);
+      setDeviceFolders([]);
+      setCues([]);
+      setCueSmoothMs(0);
+      setSceneLoadedPath(null);
+      setSceneNameInContext(null);
       setSelectedScene(value);
       if (value === "none") {
         setConfigScenePath(null);
@@ -370,6 +383,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
       }
       setConfigScenePath(value);
       setConfigError(false);
+      setSceneSyncToken((prev) => prev + 1);
       (window as any).nevealdj?.setActiveLightingScene?.(value)?.catch?.((err: any) =>
         console.warn("lighting set active failed", err),
       );
@@ -377,7 +391,23 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         console.warn("lighting config update failed", err);
       });
     },
-    [activeSceneKey, openCreator, setConfigError, setConfigScenePath, setSelectedScene],
+    [
+      activeSceneKey,
+      openCreator,
+      setActiveDeviceId,
+      setConfigError,
+      setConfigScenePath,
+      setCues,
+      setCueSmoothMs,
+      setDeviceFolders,
+      setDeviceTypes,
+      setDevices,
+      setSceneLoadedPath,
+      setSceneNameInContext,
+      setSelectedDeviceIds,
+      setSelectedScene,
+      setSceneSyncToken,
+    ],
   );
 
   const handleWorkspaceCreateDevice = useCallback(
@@ -2109,7 +2139,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
       configScenePath={configScenePath}
       configError={configError}
       showCreator={showCreator}
-      sceneName={sceneName}
+      sceneName={sceneNameDraft}
       creating={creating}
       onSceneNameChange={handleSceneNameChange}
       onSceneChange={handleSceneChange}

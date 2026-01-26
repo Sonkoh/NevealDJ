@@ -338,8 +338,19 @@ export default function ConfigDevicesWindow({ containerRef, onClose }: Props) {
             setDeviceTypes(normalizeSceneDeviceTypes(rawTypes));
             return true;
         } catch (err) {
+            const message =
+                err instanceof Error
+                    ? err.message
+                    : typeof err === "string"
+                        ? err
+                        : "";
             console.warn("[ConfigDevicesWindow] failed to persist device types", err);
-            notifyError(t("lighting.deviceTypes.saveFailed"), "lighting");
+            notifyError(
+                message
+                    ? `${t("lighting.deviceTypes.saveFailed")} (${message})`
+                    : t("lighting.deviceTypes.saveFailed"),
+                "lighting",
+            );
             return false;
         }
     };

@@ -1,4 +1,6 @@
 import React, { memo } from "react";
+import { DndProvider } from "react-dnd";
+import { HTML5Backend } from "react-dnd-html5-backend";
 import PaletteBar from "../workspace/PaletteBar";
 import Truss from "../workspace/devices/Truss";
 import Stage from "../workspace/devices/Stage";
@@ -74,7 +76,9 @@ const LightingSidebar = memo(function LightingSidebar({
             </div>
           </div>
           <div className="module-1 h-full">
-            <DMXDevicesList refreshToken={devicesRefresh} onSceneError={onSceneError} />
+            <DndProvider backend={HTML5Backend}>
+              <DMXDevicesList refreshToken={devicesRefresh} onSceneError={onSceneError} />
+            </DndProvider>
           </div>
         </main>
       </main>

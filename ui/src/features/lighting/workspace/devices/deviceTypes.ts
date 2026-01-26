@@ -99,17 +99,24 @@ export const serializeSceneDeviceTypes = (input: DeviceTypeEntry[]) =>
             entry.channelCount ??
             (Array.isArray(entry.config) ? entry.config.length : undefined) ??
             18;
-        const channel_count = Math.min(32, Math.max(1, Math.round(Number(rawCount))));
+        const numericCount = Number(rawCount);
+        const baseCount = Number.isFinite(numericCount)
+            ? Math.round(numericCount)
+            : (Array.isArray(entry.config) ? entry.config.length : 18);
+        const channel_count = Math.min(32, Math.max(1, baseCount));
         return {
             id: entry.id,
             name: entry.name,
             device: entry.deviceId,
             channel_count,
-            config: entry.config
-                .map((channel) => ({
-                    id: channel.id,
-                    name: "",
-                    description: "",
-                })),
+            config: (Array.isArray(entry.config) ? entry.config : [])
+                .map((channel) => {
+                    const id = typeof channel?.id === "string" ? channel.id.trim() : "";
+                    return {
+                        id: id || Channels.None.id,
+                        name: "",
+                        description: "",
+                    };
+                }),
         };
     });

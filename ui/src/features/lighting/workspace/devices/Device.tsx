@@ -2,6 +2,7 @@ import type { JSX } from "react"
 import { DEFAULT_TRUSS_WIDTH_PX } from "../constants";
 import { nextId } from "../helpers";
 import { getDmxValue } from "../../context/dmxStore";
+import { notifyError } from "../../../../shared/utils/notifications";
 import type { ChannelT } from "./Channel";
 
 interface Channel {
@@ -138,7 +139,10 @@ export default class Device {
                     deviceTypeId,
                 );
                 const node = updated?.devices?.[updated.devices.length - 1];
-                if (!node) return reject("Failed to create device");
+                if (!node) {
+                    notifyError("Failed to create device.", "lighting");
+                    return reject("Failed to create device");
+                }
                 if (position) {
                     try {
                         await (window as any).nevealdj?.setLightingDeviceMeta?.({
@@ -159,6 +163,13 @@ export default class Device {
                 window.dispatchEvent(new CustomEvent('nevealdj:palette-device-created', { detail: { device, node } }));
                 resolve({ device, node });
             } catch (err) {
+                const message =
+                    err instanceof Error
+                        ? err.message
+                        : typeof err === "string"
+                            ? err
+                            : "Failed to add device.";
+                notifyError(message, "lighting");
                 console.warn("Failed to add device", err);
                 return reject(err);
             }
