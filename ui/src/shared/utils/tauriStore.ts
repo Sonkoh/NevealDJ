@@ -1,6 +1,6 @@
 import { emit, listen } from "@tauri-apps/api/event";
 
-const STORE_FILE = "lighting_state.json";
+const STORE_FILE = "nevealdj_state.json";
 const CHANNEL = "lighting:store-changed";
 
 let storePromise: Promise<any> | null = null;
@@ -51,4 +51,3 @@ export const onStoreValueChanged = (handler: (payload: { key: string; value: unk
     unlisten.then((fn) => fn()).catch(() => undefined);
   };
 };
-
