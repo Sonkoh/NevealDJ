@@ -1596,8 +1596,14 @@ fn lighting_set_layout_unit(path: Option<String>, unit: String) -> Result<lighti
 }
 
 #[tauri::command]
-fn lighting_set_cues(payload: LightingSetCuesPayload) -> Result<lighting::Scene, String> {
-    lighting::set_scene_cues(payload.path, payload.cues, payload.cue_smooth_ms)
+fn lighting_set_cues(payload: serde_json::Value) -> Result<lighting::Scene, String> {
+    let payload = payload
+        .get("payload")
+        .cloned()
+        .unwrap_or(payload);
+    let parsed: LightingSetCuesPayload =
+        serde_json::from_value(payload).map_err(|err| err.to_string())?;
+    lighting::set_scene_cues(parsed.path, parsed.cues, parsed.cue_smooth_ms)
         .map_err(|err| err.to_string())
 }
 

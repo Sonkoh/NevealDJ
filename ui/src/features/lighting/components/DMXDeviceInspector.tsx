@@ -100,11 +100,8 @@ function ChannelFader({
 
 function DMXDeviceInspector({ device, onChannelChange }: Props) {
   const { configScenePath, configError, setDevices, setDmxValue, deviceTypes } = useLightingContext();
-  if (!configScenePath || configError || !device || (device as any).device === false) {
-    return null;
-  }
-
   const { t } = useI18n();
+  const isActive = Boolean(configScenePath && !configError && device && (device as any).device !== false);
   const deviceTypeEntryId = (device as any)?.device_type_id ?? (device as any)?.deviceTypeId ?? null;
   const deviceTypeEntry = useMemo(
     () => deviceTypes.find((entry) => entry.id === deviceTypeEntryId) ?? null,
@@ -121,9 +118,17 @@ function DMXDeviceInspector({ device, onChannelChange }: Props) {
   const [channelDigits, setChannelDigits] = useState<string>(() =>
     sanitizeChannelDigits(getAssignedChannel(device)),
   );
-  const [name, setName] = useState<string>(device.name ?? "");
+  const [name, setName] = useState<string>(device?.name ?? "");
   const nameRequestRef = useRef(0);
-  const enabled = Boolean(device.enabled ?? true);
+  const enabled = Boolean(device?.enabled ?? true);
+
+  useEffect(() => {
+    setName(device?.name ?? "");
+  }, [device?.id, device?.name]);
+
+  if (!isActive) {
+    return null;
+  }
 
   useEffect(() => {
     setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));

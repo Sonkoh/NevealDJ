@@ -872,7 +872,10 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
       : null;
   const canConfigureDevices = Boolean(configScenePath) && !configError;
   const cueScenePath =
-    configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
+    configScenePath ??
+    (selectedScene && selectedScene !== "none" ? selectedScene : null) ??
+    sceneLoadedPath ??
+    null;
   const cueGridRef = useRef<HTMLDivElement | null>(null);
   const [cuePage, setCuePage] = useState(0);
   const [cuePageSize, setCuePageSize] = useState(20);
@@ -1750,8 +1753,11 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
 
   const persistCues = useCallback(
     async (nextCues: typeof cues, nextSmoothMs?: number) => {
-      const path = cueScenePath;
-      if (!path) return;
+      const path = cueScenePath ?? sceneLoadedPath ?? null;
+      if (!path) {
+        console.warn("[LightingMode] persistCues skipped: no scene path");
+        return;
+      }
       const api = (window as any).nevealdj;
       if (!api?.setLightingCues) {
         console.warn("[LightingMode] setLightingCues not available");
@@ -1767,7 +1773,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         console.warn("[LightingMode] failed to persist cues", err);
       }
     },
-    [cueScenePath, cueSmoothMs, normalizeCuesForSave],
+    [cueScenePath, cueSmoothMs, normalizeCuesForSave, sceneLoadedPath],
   );
 
   const setTimelineCueLoop = useCallback(

@@ -229,7 +229,7 @@ const bridge = {
     path?: string;
     cues: unknown[];
     cueSmoothMs?: number;
-  }) => invoke("lighting_set_cues", { path, cues, cueSmoothMs }),
+  }) => invoke("lighting_set_cues", { payload: { path, cues, cueSmoothMs } }),
   undoLightingScene: (path?: string) => invoke("lighting_undo_scene", { path }),
   getDmxValue: (channel: number) => invoke("lighting_get_dmx_value", { channel }),
   setDmxValue: (channel: number, value: number) =>
