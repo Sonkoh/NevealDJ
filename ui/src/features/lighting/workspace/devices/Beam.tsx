@@ -351,7 +351,7 @@ class BeamLight extends Device {
                                             ? `calc((${panRaw} / 255) * 360deg - 180deg)`
                                             : "0deg",
                                         ["--tilt" as any]: tiltRaw
-                                            ? `calc((${tiltRaw} / 255) * 180deg - 90deg)`
+                                            ? `calc((${tiltRaw} / 255) * 270deg - 135deg)`
                                             : "0deg",
                                         ["--min" as any]: "0.35",
                                         ["--sx" as any]: "max(var(--min), abs(cos(var(--pan))))",
@@ -373,37 +373,32 @@ class BeamLight extends Device {
                                                 <stop offset="100%" stopColor="#F97316" stopOpacity="0" />
                                             </radialGradient>
                                         </defs>
-                                        <rect
-                                            x="10"
-                                            y="-48"
-                                            width="104"
-                                            height="80"
-                                            rx="52"
-                                            fill={`url(#beam-up-${this.id})`}
+                                        <g
                                             style={
                                                 {
-                                                    transformBox: "fill-box",
-                                                    transformOrigin: "center center",
                                                     transform: "rotate(var(--tilt)) scaleX(var(--sx))",
-                                                    filter: "blur(1px)",
+                                                    transformOrigin: "62px 55px",
                                                 } as React.CSSProperties
                                             }
-                                        />
-                                        <rect
-                                            x="27"
-                                            y="18"
-                                            width="70"
-                                            height="86"
-                                            rx="16"
-                                            fill="#F97316"
-                                            style={
-                                                {
-                                                    transformBox: "fill-box",
-                                                    transformOrigin: "center center",
-                                                    transform: "rotate(var(--tilt)) scaleX(var(--sx))",
-                                                } as React.CSSProperties
-                                            }
-                                        />
+                                        >
+                                            <rect
+                                                x="27"
+                                                y="-64"
+                                                width="70"
+                                                height="70"
+                                                rx="35"
+                                                fill={`url(#beam-up-${this.id})`}
+                                                style={{ filter: "blur(1px)" } as React.CSSProperties}
+                                            />
+                                            <rect
+                                                x="27"
+                                                y="6"
+                                                width="70"
+                                                height="98"
+                                                rx="16"
+                                                fill="#F97316"
+                                            />
+                                        </g>
                                     </svg>
                                     <svg
                                         xmlns="http://www.w3.org/2000/svg"
