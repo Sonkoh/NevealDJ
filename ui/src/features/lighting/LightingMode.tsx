@@ -19,6 +19,8 @@ import LightingTimelinePanel from './components/LightingTimelinePanel';
 import LightingSceneSync from './components/LightingSceneSync';
 import type { AutomationPoint } from './components/AutomatizationClips';
 import { generatorScripts } from './generate_scripts';
+import { useCuePersistence } from './hooks/useCuePersistence';
+import { useCuePageState } from './hooks/useCuePageState';
 
 type LightingModeProps = {
   variant?: "full" | "bottom" | "cues" | "workspace";
@@ -89,13 +91,34 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   const cueEventKey = "nevealdj:lighting:cue-event";
   const cuePageStateKey = "nevealdj:lighting:cue-page";
   const windowIdRef = useRef<string>(Math.random().toString(36).slice(2));
+  const cueColumns = 3;
+  const cueMinRowHeight = 36;
+  const cueTotal = 100;
+  const {
+    cueGridRef,
+    cueMaxPage,
+    cuePage,
+    setCuePage,
+    cuePageSize,
+    setCuePageSize,
+    cuePageRef,
+    cuePageSizeRef,
+    cuePageStateRef: cuePageStateRefFromHook,
+    cuePageStateIgnoreRef: cuePageStateIgnoreRefFromHook,
+  } = useCuePageState({
+    cuePageStateKey,
+    cueColumns,
+    cueMinRowHeight,
+    cueTotal,
+    variant,
+    sourceId: windowIdRef.current,
+  });
   const externalCueEventRef = useRef<((payload: any) => void) | null>(null);
   const keybindsLightingRef = useRef<Record<string, string>>({});
   const keybindsByCodeRef = useRef<Record<string, string>>({});
   const keybindsActiveRef = useRef<Set<string>>(new Set());
   const cuePlaybackOwnerRef = useRef<Set<string>>(new Set());
-  const cuePageStateRef = useRef<string | null>(null);
-  const cuePageStateIgnoreRef = useRef<boolean>(false);
+  // cuePage state refs are owned by useCuePageState
   const sceneResyncStampRef = useRef<number>(0);
   const devicesRefreshToken = devicesRefresh + sceneSyncToken;
   const [showConfigDevicesWindow, setShowConfigDevicesWindow] = useState<boolean>(false);
@@ -742,9 +765,9 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
           : null;
         const shouldUpdatePage = nextPage !== null && nextPage !== cuePageRef.current;
         const shouldUpdateSize = nextPageSize !== null && nextPageSize !== cuePageSizeRef.current;
-        cuePageStateRef.current = JSON.stringify(next);
+        cuePageStateRefFromHook.current = JSON.stringify(next);
         if (shouldUpdatePage || shouldUpdateSize) {
-          cuePageStateIgnoreRef.current = true;
+          cuePageStateIgnoreRefFromHook.current = true;
         }
         if (shouldUpdatePage && nextPage !== null) {
           setCuePage(nextPage);
@@ -876,49 +899,6 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     (selectedScene && selectedScene !== "none" ? selectedScene : null) ??
     sceneLoadedPath ??
     null;
-  const cueGridRef = useRef<HTMLDivElement | null>(null);
-  const [cuePage, setCuePage] = useState(0);
-  const [cuePageSize, setCuePageSize] = useState(20);
-  const cuePageRef = useRef<number>(0);
-  const cuePageSizeRef = useRef<number>(20);
-  const cueColumns = 3;
-  const cueMinRowHeight = 36;
-  const cueTotal = 100;
-  const cueMaxPage = Math.max(0, Math.ceil(cueTotal / cuePageSize) - 1);
-  useEffect(() => {
-    cuePageRef.current = cuePage;
-  }, [cuePage]);
-
-  useEffect(() => {
-    cuePageSizeRef.current = cuePageSize;
-  }, [cuePageSize]);
-  useEffect(() => {
-    let mounted = true;
-    void (async () => {
-      const stored = await getStoreValue(cuePageStateKey);
-      if (!mounted || !stored || typeof stored !== "object") return;
-      const payload = stored as any;
-      const nextPage = Number.isFinite(payload?.page) ? Math.max(0, Math.floor(payload.page)) : null;
-      const nextPageSize = Number.isFinite(payload?.pageSize)
-        ? Math.max(1, Math.floor(payload.pageSize))
-        : null;
-      const shouldUpdatePage = nextPage !== null && nextPage !== cuePageRef.current;
-      const shouldUpdateSize = nextPageSize !== null && nextPageSize !== cuePageSizeRef.current;
-      cuePageStateRef.current = JSON.stringify(payload);
-      if (shouldUpdatePage || shouldUpdateSize) {
-        cuePageStateIgnoreRef.current = true;
-      }
-      if (shouldUpdatePage && nextPage !== null) {
-        setCuePage(nextPage);
-      }
-      if (shouldUpdateSize && nextPageSize !== null) {
-        setCuePageSize(nextPageSize);
-      }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, [cuePageStateKey]);
   const cueSlots = useMemo(() => {
     try {
       const start = cuePage * cuePageSize;
@@ -958,21 +938,6 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     return () => observer.disconnect();
   }, [cueColumns, cueMinRowHeight, variant]);
 
-  useEffect(() => {
-    if (cuePageStateIgnoreRef.current) {
-      cuePageStateIgnoreRef.current = false;
-      return;
-    }
-    const payload = {
-      page: cuePage,
-      pageSize: cuePageSize,
-      sourceId: windowIdRef.current,
-    };
-    const nextValue = JSON.stringify(payload);
-    if (cuePageStateRef.current === nextValue) return;
-    cuePageStateRef.current = nextValue;
-    void setStoreValue(cuePageStateKey, payload);
-  }, [cuePage, cuePageSize, cuePageStateKey]);
   const cueById = useMemo(() => {
     try {
       const map = new Map<string, typeof cues[number]>();
@@ -1742,39 +1707,11 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     externalCueEventRef.current = handleExternalCueEvent;
   }, [handleExternalCueEvent]);
 
-  const normalizeCuesForSave = useCallback((items: typeof cues) => {
-    return items.map((cue) => ({
-      ...cue,
-      channels: Array.isArray(cue?.channels) ? cue.channels : [],
-      dmx: Array.isArray(cue?.dmx) ? cue.dmx : [],
-      timeline: cue?.timeline ?? undefined,
-    }));
-  }, []);
-
-  const persistCues = useCallback(
-    async (nextCues: typeof cues, nextSmoothMs?: number) => {
-      const path = cueScenePath ?? sceneLoadedPath ?? null;
-      if (!path) {
-        console.warn("[LightingMode] persistCues skipped: no scene path");
-        return;
-      }
-      const api = (window as any).nevealdj;
-      if (!api?.setLightingCues) {
-        console.warn("[LightingMode] setLightingCues not available");
-        return;
-      }
-      try {
-        await api.setLightingCues({
-          path,
-          cues: normalizeCuesForSave(nextCues),
-          cueSmoothMs: nextSmoothMs ?? cueSmoothMs,
-        });
-      } catch (err) {
-        console.warn("[LightingMode] failed to persist cues", err);
-      }
-    },
-    [cueScenePath, cueSmoothMs, normalizeCuesForSave, sceneLoadedPath],
-  );
+  const { persistCues } = useCuePersistence({
+    cueScenePath,
+    cueSmoothMs,
+    sceneLoadedPath,
+  });
 
   const setTimelineCueLoop = useCallback(
     (cueId: string, loop: boolean, persist = true) => {
