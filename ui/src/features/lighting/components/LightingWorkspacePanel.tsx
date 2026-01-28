@@ -81,6 +81,7 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
   );
 
   const sceneValue = configScenePath ?? selectedScene;
+  const activeScene = sceneValue && sceneValue !== "none" ? sceneValue : null;
 
   return (
     <main className="h-full">
@@ -172,9 +173,9 @@ const LightingWorkspacePanel = memo(function LightingWorkspacePanel({
           </div>
         </div>
         <div className="h-full min-w-0 overflow-y-auto">
-          {configScenePath && !configError ? (
+          {activeScene && !configError ? (
             <WorkspaceViewProvider>
-              <SceneErrorBoundary key={configScenePath} onError={onSceneError}>
+              <SceneErrorBoundary key={activeScene} onError={onSceneError}>
                 <Workspace onCreateDevice={onCreateDevice} onFocusDevice={onFocusDevice} />
               </SceneErrorBoundary>
               <ContextMenu />

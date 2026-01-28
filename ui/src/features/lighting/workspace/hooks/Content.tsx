@@ -1,3 +1,4 @@
+/* @refresh skip */
 import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import type Device from "../devices/Device";

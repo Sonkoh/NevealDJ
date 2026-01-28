@@ -300,8 +300,8 @@ class BeamLight extends Device {
         const colorVar = colorIndex === null ? null : String(colorIndex);
         const panVar = panIndex === null ? null : String(panIndex);
         const tiltVar = tiltIndex === null ? null : String(tiltIndex);
-        const panRaw = panVar ? `var(--dmx-ch-${panVar})` : "var(--dmx-ch-default-0)";
-        const tiltRaw = tiltVar ? `var(--dmx-ch-${tiltVar})` : "var(--dmx-ch-default-0)";
+        const panRaw = panVar ? `var(--dmx-ch-${panVar})` : null;
+        const tiltRaw = tiltVar ? `var(--dmx-ch-${tiltVar})` : null;
 
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
@@ -340,54 +340,6 @@ class BeamLight extends Device {
                         style={{ transform: `rotate(${rotation}deg)` }}
                     >
                         <div className="relative flex flex-col items-center gap-1">
-                            {/* <BeamCanvas
-                                beamHeight={beamHeight}
-                                beamWidth={beamWidth}
-                                rotation={rotation}
-                                panVar={panVar}
-                                tiltVar={tiltVar}
-                                colorVar={colorVar}
-                                dimmerVar={dimmerVar}
-                                redVar={redVar}
-                                greenVar={greenVar}
-                                blueVar={blueVar}
-                                whiteVar={whiteVar}
-                                ambarVar={ambarVar}
-                                uvVar={uvVar}
-                            /> */}
-                            {/* <div className="flex flex-col">
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    width="50"
-                                    height="50"
-                                    viewBox="0 0 100 100"
-                                    fill="none"
-                                >
-                                    <rect
-                                        x="25"
-                                        width="50"
-                                        height="100"
-                                        rx="16"
-                                        fill="#F97316"
-                                        style={{transformOrigin: "center", transform: "rotate(var(--rot))"}}
-                                    />
-                                </svg>
-
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    width="50"
-                                    height="20"
-                                    viewBox="0 0 100 50"
-                                    fill="none"
-                                >
-                                    <rect
-                                        width="100"
-                                        height="50"
-                                        rx="16"
-                                        fill="#F97316"
-                                    />
-                                </svg>
-                            </div> */}
                             <div
                                 style={
                                     {
@@ -395,55 +347,81 @@ class BeamLight extends Device {
                                         flexDirection: "column",
                                         alignItems: "center",
                                         overflow: "visible",
-                                        ["--pan" as any]: `calc((${panRaw} / 255) * 360deg - 180deg)`,
-                                        ["--tilt" as any]: `calc((${tiltRaw} / 255) * 180deg - 90deg)`,
+                                        ["--pan" as any]: panRaw
+                                            ? `calc((${panRaw} / 255) * 360deg - 180deg)`
+                                            : "0deg",
+                                        ["--tilt" as any]: tiltRaw
+                                            ? `calc((${tiltRaw} / 255) * 180deg - 90deg)`
+                                            : "0deg",
                                         ["--min" as any]: "0.35",
                                         ["--sx" as any]: "max(var(--min), abs(cos(var(--pan))))",
                                     } as React.CSSProperties
                                 }
                             >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    width={size}
-                                    height={size}
-                                    viewBox="0 0 124 124"
-                                    style={{ overflow: "visible" } as React.CSSProperties}
-                                >
-                                    <rect
-                                        x="27"
-                                        y="18"
-                                        width="70"
-                                        height="86"
-                                        rx="16"
-                                        fill="#F97316"
+                                <div className="relative">
+                                    <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        width={size}
+                                        height={size}
+                                        viewBox="0 0 124 124"
+                                        style={{ overflow: "visible" } as React.CSSProperties}
+                                    >
+                                        <defs>
+                                            <radialGradient id={`beam-up-${this.id}`} cx="50%" cy="0%" r="80%">
+                                                <stop offset="0%" stopColor="#F97316" stopOpacity="0.45" />
+                                                <stop offset="45%" stopColor="#F97316" stopOpacity="0.25" />
+                                                <stop offset="100%" stopColor="#F97316" stopOpacity="0" />
+                                            </radialGradient>
+                                        </defs>
+                                        <rect
+                                            x="10"
+                                            y="-48"
+                                            width="104"
+                                            height="80"
+                                            rx="52"
+                                            fill={`url(#beam-up-${this.id})`}
+                                            style={
+                                                {
+                                                    transformBox: "fill-box",
+                                                    transformOrigin: "center center",
+                                                    transform: "rotate(var(--tilt)) scaleX(var(--sx))",
+                                                    filter: "blur(1px)",
+                                                } as React.CSSProperties
+                                            }
+                                        />
+                                        <rect
+                                            x="27"
+                                            y="18"
+                                            width="70"
+                                            height="86"
+                                            rx="16"
+                                            fill="#F97316"
+                                            style={
+                                                {
+                                                    transformBox: "fill-box",
+                                                    transformOrigin: "center center",
+                                                    transform: "rotate(var(--tilt)) scaleX(var(--sx))",
+                                                } as React.CSSProperties
+                                            }
+                                        />
+                                    </svg>
+                                    <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        width={size}
+                                        height={Math.round(size * 0.35)}
+                                        viewBox="0 0 124 40"
                                         style={
                                             {
-                                                transformBox: "fill-box",
-                                                transformOrigin: "center center",
-                                                transform: "rotate(var(--tilt)) scaleX(var(--sx))",
+                                                overflow: "visible",
+                                                position: "absolute",
+                                                left: 0,
+                                                bottom: -Math.round(size * 0.18),
                                             } as React.CSSProperties
                                         }
-                                    />
-                                </svg>
-
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    width={size}
-                                    height={Math.round(size * 0.35)}
-                                    viewBox="0 0 124 40"
-                                    style={{ overflow: "visible" } as React.CSSProperties}
-                                >
-                                    <rect x="12" y="4" width="100" height="32" rx="16" fill="#F97316" />
-                                </svg>
-                            </div>
-
-                            <div className={`bg-gray-800 hover:bg-gray-700 rounded-full transition-transform duration-75 ${this.selected ? "drop-shadow-[0_0_12px_rgba(255,255,255,0.3)]" : "shadow-[0_6px_16px_rgba(0,0,0,0.45)]"}`}>
-                                <div
-                                    className="relative size-12 rounded-full border border-gray-800 flex items-center justify-center shadow-lg"
-                                    style={{
-                                        backgroundColor: "rgba(0,0,0,0.6)",
-                                    }}
-                                />
+                                    >
+                                        <rect x="12" y="4" width="100" height="32" rx="16" fill="#F97316" />
+                                    </svg>
+                                </div>
                             </div>
                         </div>
                         {this.selected && !this.multiSelected ? (

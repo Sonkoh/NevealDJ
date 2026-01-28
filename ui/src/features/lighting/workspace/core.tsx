@@ -1,3 +1,4 @@
+/* @refresh skip */
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import Background from "./hooks/Background";
 import Content from "./hooks/Content";

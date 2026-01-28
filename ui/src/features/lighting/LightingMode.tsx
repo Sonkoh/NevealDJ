@@ -1,4 +1,6 @@
+/* @refresh skip */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { emit, listen } from '@tauri-apps/api/event';
 import { useI18n } from '../../i18n';
 import useLightingSceneModal from './hooks/useLightingSceneModal';
 import { useLightingContext } from './context/LightingContext';
@@ -8,6 +10,7 @@ import { getDmxValue } from './context/dmxStore';
 import type { TimelineCueApi, TimelineCueSnapshot } from './components/DMXTimeline';
 import { Group, Panel, Separator, type Layout, useGroupRef } from 'react-resizable-panels';
 import LightingSidebar from './components/LightingSidebar';
+import { getStoreValue, onStoreValueChanged, removeStoreValue, setStoreValue } from '../../shared/utils/tauriStore';
 import LightingWorkspacePanel from './components/LightingWorkspacePanel';
 import LightingInspectorPanel from './components/LightingInspectorPanel';
 import LightingCuesPanel from './components/LightingCuesPanel';
@@ -71,6 +74,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     setDmxValue,
     activeDeviceId,
     setActiveDeviceId,
+    sceneLoadedPath,
     setSceneLoadedPath,
     setSceneName: setSceneNameInContext,
     configScenePath,
@@ -81,7 +85,6 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   } = useLightingContext();
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
   const [sceneSyncToken, setSceneSyncToken] = useState<number>(0);
-  const sceneSyncKey = "nevealdj:lighting:scene-updated";
   const activeSceneKey = "nevealdj:lighting:active-scene";
   const cueEventKey = "nevealdj:lighting:cue-event";
   const cuePageStateKey = "nevealdj:lighting:cue-page";
@@ -93,6 +96,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   const cuePlaybackOwnerRef = useRef<Set<string>>(new Set());
   const cuePageStateRef = useRef<string | null>(null);
   const cuePageStateIgnoreRef = useRef<boolean>(false);
+  const sceneResyncStampRef = useRef<number>(0);
   const devicesRefreshToken = devicesRefresh + sceneSyncToken;
   const [showConfigDevicesWindow, setShowConfigDevicesWindow] = useState<boolean>(false);
   const [showAutoAssignModal, setShowAutoAssignModal] = useState<boolean>(false);
@@ -371,16 +375,13 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
       if (value === "none") {
         setConfigScenePath(null);
         setConfigError(false);
-        try {
-          window.localStorage?.removeItem?.(activeSceneKey);
-        } catch (err) {
-          // ignore storage errors
-        }
+        void removeStoreValue(activeSceneKey);
         (window as any).nevealdj?.setConfig?.({ lighting: { path: null } }).catch?.((err: any) => {
           console.warn("lighting config update failed", err);
         });
         return;
       }
+      void setStoreValue(activeSceneKey, value);
       setConfigScenePath(value);
       setConfigError(false);
       setSceneSyncToken((prev) => prev + 1);
@@ -684,12 +685,9 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         let storedPath = typeof cfg?.lighting?.path === "string" && cfg.lighting.path.trim()
           ? cfg.lighting.path
           : null;
-        if (variant !== "full" && typeof window !== "undefined") {
-          const activePath =
-            typeof window.localStorage?.getItem === "function"
-              ? window.localStorage.getItem(activeSceneKey)
-              : null;
-          if (activePath && activePath.trim()) {
+        if (typeof window !== "undefined") {
+          const activePath = await getStoreValue(activeSceneKey);
+          if (typeof activePath === "string" && activePath.trim()) {
             storedPath = activePath.trim();
           }
         }
@@ -723,13 +721,11 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   }, [activeSceneKey, variant]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handler = (event: StorageEvent) => {
-      if (event.storageArea !== window.localStorage) return;
-      if (event.key === activeSceneKey) {
+    const unsubscribeStore = onStoreValueChanged((payload) => {
+      if (payload.key === activeSceneKey) {
         const nextPath =
-          typeof event.newValue === "string" && event.newValue.trim()
-            ? event.newValue.trim()
+          typeof payload.value === "string" && payload.value.trim()
+            ? payload.value.trim()
             : null;
         setConfigError(false);
         setConfigScenePath(nextPath);
@@ -737,38 +733,16 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         setSceneSyncToken((prev) => prev + 1);
         return;
       }
-      if (event.key === sceneSyncKey) {
-        setSceneSyncToken((prev) => prev + 1);
-        return;
-      }
-      if (event.key === cueEventKey) {
-        if (!event.newValue) return;
-        let payload: any = null;
-        try {
-          payload = JSON.parse(event.newValue);
-        } catch (err) {
-          return;
-        }
-        if (!payload || payload.sourceId === windowIdRef.current) return;
-        externalCueEventRef.current?.(payload);
-        return;
-      }
-      if (event.key === cuePageStateKey) {
-        if (!event.newValue) return;
-        let payload: any = null;
-        try {
-          payload = JSON.parse(event.newValue);
-        } catch (err) {
-          return;
-        }
-        if (!payload || payload.sourceId === windowIdRef.current) return;
-        const nextPage = Number.isFinite(payload?.page) ? Math.max(0, Math.floor(payload.page)) : null;
-        const nextPageSize = Number.isFinite(payload?.pageSize)
-          ? Math.max(1, Math.floor(payload.pageSize))
+      if (payload.key === cuePageStateKey) {
+        const next = payload.value as any;
+        if (!next || next.sourceId === windowIdRef.current) return;
+        const nextPage = Number.isFinite(next?.page) ? Math.max(0, Math.floor(next.page)) : null;
+        const nextPageSize = Number.isFinite(next?.pageSize)
+          ? Math.max(1, Math.floor(next.pageSize))
           : null;
         const shouldUpdatePage = nextPage !== null && nextPage !== cuePageRef.current;
         const shouldUpdateSize = nextPageSize !== null && nextPageSize !== cuePageSizeRef.current;
-        cuePageStateRef.current = event.newValue;
+        cuePageStateRef.current = JSON.stringify(next);
         if (shouldUpdatePage || shouldUpdateSize) {
           cuePageStateIgnoreRef.current = true;
         }
@@ -779,10 +753,19 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
           setCuePageSize(nextPageSize);
         }
       }
+    });
+
+    const unsubscribeCue = listen(cueEventKey, (event) => {
+      const payload = event.payload as any;
+      if (!payload || payload.sourceId === windowIdRef.current) return;
+      externalCueEventRef.current?.(payload);
+    });
+
+    return () => {
+      unsubscribeStore();
+      unsubscribeCue.then((fn) => fn()).catch(() => undefined);
     };
-    window.addEventListener("storage", handler);
-    return () => window.removeEventListener("storage", handler);
-  }, [activeSceneKey, cueEventKey, cuePageStateKey, sceneSyncKey, setConfigError, setConfigScenePath, setSelectedScene]);
+  }, [activeSceneKey, cueEventKey, cuePageStateKey, setConfigError, setConfigScenePath, setSelectedScene]);
 
   useEffect(() => {
     if (!panelLayouts) return;
@@ -800,6 +783,38 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   useEffect(() => {
     loadScenes();
   }, [loadScenes]);
+
+  useEffect(() => {
+    if (!configScenePath || configError) return;
+    setSceneSyncToken((prev) => prev + 1);
+  }, [configError, configScenePath, setSceneSyncToken]);
+
+  useEffect(() => {
+    if (!activeScenePath || configError) return;
+    if (sceneLoadedPath === activeScenePath) return;
+    const now = Date.now();
+    if (now - sceneResyncStampRef.current < 1000) return;
+    sceneResyncStampRef.current = now;
+    const timer = window.setTimeout(() => {
+      setSceneSyncToken((prev) => prev + 1);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [activeScenePath, configError, sceneLoadedPath, setSceneSyncToken]);
+
+  useEffect(() => {
+    if (configScenePath || configError) return;
+    if (!selectedScene || selectedScene === "none") return;
+    setConfigError(false);
+    setConfigScenePath(selectedScene);
+    setSceneSyncToken((prev) => prev + 1);
+  }, [
+    configError,
+    configScenePath,
+    selectedScene,
+    setConfigError,
+    setConfigScenePath,
+    setSceneSyncToken,
+  ]);
 
   useEffect(() => {
     const handleOpenScene = (event: Event) => {
@@ -875,31 +890,31 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     cuePageSizeRef.current = cuePageSize;
   }, [cuePageSize]);
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") return;
-    const stored = window.localStorage.getItem(cuePageStateKey);
-    if (!stored) return;
-    let payload: any = null;
-    try {
-      payload = JSON.parse(stored);
-    } catch (err) {
-      return;
-    }
-    const nextPage = Number.isFinite(payload?.page) ? Math.max(0, Math.floor(payload.page)) : null;
-    const nextPageSize = Number.isFinite(payload?.pageSize)
-      ? Math.max(1, Math.floor(payload.pageSize))
-      : null;
-    const shouldUpdatePage = nextPage !== null && nextPage !== cuePageRef.current;
-    const shouldUpdateSize = nextPageSize !== null && nextPageSize !== cuePageSizeRef.current;
-    cuePageStateRef.current = stored;
-    if (shouldUpdatePage || shouldUpdateSize) {
-      cuePageStateIgnoreRef.current = true;
-    }
-    if (shouldUpdatePage && nextPage !== null) {
-      setCuePage(nextPage);
-    }
-    if (shouldUpdateSize && nextPageSize !== null) {
-      setCuePageSize(nextPageSize);
-    }
+    let mounted = true;
+    void (async () => {
+      const stored = await getStoreValue(cuePageStateKey);
+      if (!mounted || !stored || typeof stored !== "object") return;
+      const payload = stored as any;
+      const nextPage = Number.isFinite(payload?.page) ? Math.max(0, Math.floor(payload.page)) : null;
+      const nextPageSize = Number.isFinite(payload?.pageSize)
+        ? Math.max(1, Math.floor(payload.pageSize))
+        : null;
+      const shouldUpdatePage = nextPage !== null && nextPage !== cuePageRef.current;
+      const shouldUpdateSize = nextPageSize !== null && nextPageSize !== cuePageSizeRef.current;
+      cuePageStateRef.current = JSON.stringify(payload);
+      if (shouldUpdatePage || shouldUpdateSize) {
+        cuePageStateIgnoreRef.current = true;
+      }
+      if (shouldUpdatePage && nextPage !== null) {
+        setCuePage(nextPage);
+      }
+      if (shouldUpdateSize && nextPageSize !== null) {
+        setCuePageSize(nextPageSize);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
   }, [cuePageStateKey]);
   const cueSlots = useMemo(() => {
     try {
@@ -941,7 +956,6 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
   }, [cueColumns, cueMinRowHeight, variant]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.localStorage?.setItem !== "function") return;
     if (cuePageStateIgnoreRef.current) {
       cuePageStateIgnoreRef.current = false;
       return;
@@ -954,7 +968,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     const nextValue = JSON.stringify(payload);
     if (cuePageStateRef.current === nextValue) return;
     cuePageStateRef.current = nextValue;
-    window.localStorage.setItem(cuePageStateKey, nextValue);
+    void setStoreValue(cuePageStateKey, payload);
   }, [cuePage, cuePageSize, cuePageStateKey]);
   const cueById = useMemo(() => {
     try {
@@ -1534,19 +1548,11 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
 
   const broadcastCueEvent = useCallback(
     (payload: { kind: string; cueId?: string; loop?: boolean; progress?: number; playing?: boolean }) => {
-      if (typeof window === "undefined") return;
-      try {
-        window.localStorage?.setItem(
-          cueEventKey,
-          JSON.stringify({
-            ...payload,
-            sourceId: windowIdRef.current,
-            ts: Date.now(),
-          }),
-        );
-      } catch (err) {
-        // ignore storage errors
-      }
+      void emit(cueEventKey, {
+        ...payload,
+        sourceId: windowIdRef.current,
+        ts: Date.now(),
+      });
     },
     [cueEventKey],
   );

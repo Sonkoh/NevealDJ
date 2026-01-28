@@ -1,9 +1,11 @@
+/* @refresh skip */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SceneCueTimeline } from '../types';
 import type { TimelineRow } from '@xzdarcy/react-timeline-editor';
 import usePaletteDeviceCreated from '../hooks/usePaletteDeviceCreated';
 import { PALETTE } from '../workspace/constants';
 import { setDmxUniverseInStore, setDmxValueInStore } from './dmxStore';
+import { getStoreValue, onStoreValueChanged, setStoreValue } from '../../../shared/utils/tauriStore';
 import type { DeviceTypeEntry } from '../workspace/devices/deviceTypes';
 
 type DevicesScenesContextType = {
@@ -94,6 +96,8 @@ type LightingContextType = DevicesScenesContextType &
     setConfigError: (value: boolean) => void;
     deviceFolders: DeviceFolderEntry[];
     setDeviceFolders: (folders: DeviceFolderEntry[]) => void;
+    timelineEditorData: TimelineRow[];
+    setTimelineEditorData: (next: TimelineRow[] | ((prev: TimelineRow[]) => TimelineRow[])) => void;
   } & DmxContextType &
   AlignmentGuidesContextType &
   LayoutUnitContextType &
@@ -101,14 +105,22 @@ type LightingContextType = DevicesScenesContextType &
 
 const STORAGE_KEY = 'nevealdj:selectedScene';
 
-const LightingContext = createContext<LightingContextType | null>(null);
+const globalScope =
+  typeof window !== "undefined"
+    ? (window as unknown as Record<string, unknown>)
+    : (globalThis as Record<string, unknown>);
+const LightingContext = (globalScope.__nevealdjLightingContext as
+  | React.Context<LightingContextType | null>
+  | undefined) ?? createContext<LightingContextType | null>(null);
+if (!globalScope.__nevealdjLightingContext) {
+  globalScope.__nevealdjLightingContext = LightingContext;
+}
 
 type TimelineContextType = {
   timelineEditorData: TimelineRow[];
   setTimelineEditorData: (next: TimelineRow[] | ((prev: TimelineRow[]) => TimelineRow[])) => void;
 };
 
-const LightingTimelineContext = createContext<TimelineContextType | null>(null);
 
 const areTimelineActionsEqual = (a: TimelineRow["actions"][number], b: TimelineRow["actions"][number]) =>
   a.id === b.id
@@ -181,35 +193,29 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
   const pendingDmxRef = useRef<Map<number, number>>(new Map());
   const dmxFlushRef = useRef<number | null>(null);
 
-  const [selectedScene, setSelectedSceneState] = useState<string>(() => {
-    try {
-      return normalizeSelectedScene(sessionStorage.getItem(STORAGE_KEY));
-    } catch (e) {
-      return 'none';
-    }
-  });
+  const [selectedScene, setSelectedSceneState] = useState<string>('none');
 
   const setSelectedScene = (value: string) => {
     const next = normalizeSelectedScene(value);
-    try {
-      sessionStorage.setItem(STORAGE_KEY, next);
-    } catch (e) {
-      // ignore sessionStorage errors
-    }
+    void setStoreValue(STORAGE_KEY, next);
     setSelectedSceneState(next);
   };
 
   useEffect(() => {
-    const sync = () => {
-      try {
-        const raw = normalizeSelectedScene(sessionStorage.getItem(STORAGE_KEY));
-        if (raw !== selectedScene) setSelectedSceneState(raw);
-      } catch (e) {
-        // ignore
-      }
+    let mounted = true;
+    void (async () => {
+      const raw = normalizeSelectedScene(await getStoreValue(STORAGE_KEY));
+      if (mounted && raw !== selectedScene) setSelectedSceneState(raw);
+    })();
+    const unsubscribe = onStoreValueChanged((payload) => {
+      if (payload.key !== STORAGE_KEY) return;
+      const next = normalizeSelectedScene(payload.value);
+      setSelectedSceneState((prev) => (prev === next ? prev : next));
+    });
+    return () => {
+      mounted = false;
+      unsubscribe();
     };
-    const id = setInterval(sync, 1000);
-    return () => clearInterval(id);
   }, [selectedScene]);
 
   const refreshDmxUniverse = useCallback(async () => {
@@ -554,6 +560,8 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       setSceneLoadedPath,
       sceneName,
       setSceneName,
+      timelineEditorData,
+      setTimelineEditorData: setTimelineEditorDataSafe,
     }),
     [
       devices,
@@ -575,21 +583,13 @@ export const LightingProvider = ({ children }: { children: ReactNode }) => {
       sceneLayoutUnit,
       sceneLoadedPath,
       sceneName,
+      timelineEditorData,
+      setTimelineEditorDataSafe,
     ],
   );
 
-  const timelineValue = useMemo(
-    () => ({
-      timelineEditorData,
-      setTimelineEditorData: setTimelineEditorDataSafe,
-    }),
-    [timelineEditorData, setTimelineEditorDataSafe],
-  );
-
   return (
-    <LightingTimelineContext.Provider value={timelineValue}>
-      <LightingContext.Provider value={value}>{children}</LightingContext.Provider>
-    </LightingTimelineContext.Provider>
+    <LightingContext.Provider value={value}>{children}</LightingContext.Provider>
   );
 };
 
@@ -600,9 +600,10 @@ export const useLightingContext = () => {
 };
 
 export const useLightingTimelineContext = () => {
-  const ctx = useContext(LightingTimelineContext);
+  const ctx = useContext(LightingContext);
   if (!ctx) throw new Error('useLightingTimelineContext must be used within LightingProvider');
-  return ctx;
+  return {
+    timelineEditorData: ctx.timelineEditorData,
+    setTimelineEditorData: ctx.setTimelineEditorData,
+  };
 };
-
-export default LightingContext;
