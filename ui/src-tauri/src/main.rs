@@ -1499,6 +1499,10 @@ fn lighting_set_device_channel(
 
 #[tauri::command]
 fn lighting_set_device_meta(payload: serde_json::Value) -> Result<lighting::Scene, String> {
+    let payload = payload
+        .get("payload")
+        .cloned()
+        .unwrap_or(payload);
     let device_id = payload
         .get("deviceId")
         .and_then(|value| value.as_str())

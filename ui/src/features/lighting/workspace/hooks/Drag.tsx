@@ -37,6 +37,7 @@ type DeviceDragState = {
     elements?: Map<string, HTMLElement>;
     sizeById?: Map<string, { widthPx: number; heightPx: number }>;
     stageRect?: DOMRect;
+    persisted?: boolean;
 };
 
 type ResizeState = {
@@ -452,6 +453,7 @@ function Drag() {
         selectedDeviceIds,
         configScenePath,
         selectedScene,
+        sceneLoadedPath,
     } = useLightingContext();
     const { stageRef, pan, zoom, setPan, interactionLocked } = useWorkspaceViewContext();
     const trussLabel = t("lighting.deviceLabel.truss");
@@ -539,8 +541,11 @@ function Drag() {
 
     useEffect(() => {
         scenePathRef.current =
-            configScenePath ?? (selectedScene && selectedScene !== "none" ? selectedScene : null);
-    }, [configScenePath, selectedScene]);
+            configScenePath ??
+            (selectedScene && selectedScene !== "none" ? selectedScene : null) ??
+            sceneLoadedPath ??
+            null;
+    }, [configScenePath, selectedScene, sceneLoadedPath]);
 
     useEffect(() => {
         const stage = stageRef.current;
@@ -1448,6 +1453,8 @@ function Drag() {
                         // ignore release errors
                     }
                 }
+                if (deviceDrag.persisted) return;
+                deviceDrag.persisted = true;
                 const finalPositions = deviceDrag.lastPositions ?? {};
                 if (Object.keys(finalPositions).length) {
                     devicesRef.current.forEach((device: any) => {

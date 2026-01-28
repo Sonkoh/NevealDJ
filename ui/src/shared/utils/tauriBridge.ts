@@ -207,7 +207,7 @@ const bridge = {
     channel: number | null;
   }) => invoke("lighting_set_device_channel", { path, deviceId, channel }),
   setLightingDeviceMeta: (payload: Record<string, unknown>) =>
-    invoke("lighting_set_device_meta", payload),
+    invoke("lighting_set_device_meta", { payload }),
   setLightingDeviceTypes: ({ path, deviceTypes }: { path?: string; deviceTypes: unknown[] }) =>
     invoke("lighting_set_device_types", { payload: { path, deviceTypes } }),
   setLightingDeviceFolders: ({

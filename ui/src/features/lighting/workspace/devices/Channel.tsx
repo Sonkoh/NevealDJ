@@ -13,7 +13,7 @@ export const Channels = {
     Dimmer: {
         id: "CH_DIMMER",
         name: "lighting.channelName.ch_dimmer",
-        description: "lighting.channel.ch_dimmer",
+        description: "lighting.channel.ch_dimmer"
     },
     Red: {
         id: "CH_RED",
