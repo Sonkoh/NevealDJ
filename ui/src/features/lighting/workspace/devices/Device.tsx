@@ -221,6 +221,12 @@ export default class Device {
             return getDmxValue(key + this.assigned_channel);
         return 0;
     }
+
+    chIdx(channel: string) {
+        const key = this.channels?.find((c) => c.name === channel)?.key;
+        if (key === undefined) return null;
+        return key + this.assigned_channel;
+    }
 }
 
 
