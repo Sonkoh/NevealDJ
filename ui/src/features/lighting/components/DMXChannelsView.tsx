@@ -60,6 +60,45 @@ const parseRgbValue = (raw: unknown, fallback: { r: number; g: number; b: number
   return fallback;
 };
 
+const COLOR_WHEEL_STOPS = [
+  { name: "Open", color: "#ffffff" },
+  { name: "Red", color: "#ff3b30" },
+  { name: "Orange", color: "#ff9500" },
+  { name: "Yellow", color: "#ffd60a" },
+  { name: "Green", color: "#34c759" },
+  { name: "Cyan", color: "#32ade6" },
+  { name: "Blue", color: "#007aff" },
+  { name: "Magenta", color: "#af52de" },
+];
+
+const COLOR_WHEEL = COLOR_WHEEL_STOPS.map((entry, idx, all) => ({
+  ...entry,
+  value: Math.round((idx / Math.max(1, all.length - 1)) * 255),
+  rgb: parseRgbValue(entry.color, { r: 0, g: 0, b: 0 }),
+}));
+
+const getWheelStopByValue = (value: number) => {
+  const v = clampByte(value);
+  return COLOR_WHEEL.reduce((best, entry) => {
+    if (!best) return entry;
+    const bestDist = Math.abs(best.value - v);
+    const nextDist = Math.abs(entry.value - v);
+    return nextDist < bestDist ? entry : best;
+  }, null as (typeof COLOR_WHEEL)[number] | null) ?? COLOR_WHEEL[0];
+};
+
+const getWheelStopByColor = (hex: string) => {
+  const rgb = parseRgbValue(hex, { r: 0, g: 0, b: 0 });
+  return COLOR_WHEEL.reduce((best, entry) => {
+    if (!best) return entry;
+    const bestDist =
+      (best.rgb.r - rgb.r) ** 2 + (best.rgb.g - rgb.g) ** 2 + (best.rgb.b - rgb.b) ** 2;
+    const nextDist =
+      (entry.rgb.r - rgb.r) ** 2 + (entry.rgb.g - rgb.g) ** 2 + (entry.rgb.b - rgb.b) ** 2;
+    return nextDist < bestDist ? entry : best;
+  }, null as (typeof COLOR_WHEEL)[number] | null) ?? COLOR_WHEEL[0];
+};
+
 
 const isDecorationDevice = (device: any) => {
   if (!device) return false;
@@ -195,6 +234,31 @@ function ColorGroupStrip({
           onChange(blue.id, blue.channels, parsed.b);
         }}
         className="w-full h-6 bg-transparent border-0 cursor-pointer"
+      />
+    </div>
+  );
+}
+
+function ColorWheelStrip({
+  group,
+  onChange,
+}: {
+  group: ChannelGroup;
+  onChange: (id: string, channels: number[], value: number) => void;
+}) {
+  const value = useDmxGroupValue(group.channels);
+  const wheelStop = getWheelStopByValue(value);
+  return (
+    <div className="module p-1 cursor-grab active:cursor-grabbing">
+      <input
+        type="color"
+        value={wheelStop.color}
+        onChange={(event) => {
+          const stop = getWheelStopByColor(event.target.value);
+          onChange(group.id, group.channels, stop.value);
+        }}
+        className="w-full h-6 bg-transparent border-0 cursor-pointer"
+        title={wheelStop.name}
       />
     </div>
   );
@@ -392,6 +456,23 @@ export default function DMXChannelsView({
                 ))}
               </div>
               <ColorGroupStrip red={red} green={green} blue={blue} onChange={handleGroupChange} />
+            </div>
+          );
+        }
+        if (item.group.id === Channels.Color.id) {
+          return (
+            <div key={item.group.id} className="flex flex-col">
+              <ChannelGroupStrip
+                id={item.group.id}
+                channels={item.group.channels}
+                onChange={(value) => handleGroupChange(item.group.id, item.group.channels, value)}
+                onToggle={handleGroupToggle}
+                recording={recording}
+                timelineRecording={timelineRecording}
+                isChanged={highlightedChannelIds?.has(item.group.id)}
+                isTimelineChanged={timelineHighlightedChannelIds?.has(item.group.id)}
+              />
+              <ColorWheelStrip group={item.group} onChange={handleGroupChange} />
             </div>
           );
         }
