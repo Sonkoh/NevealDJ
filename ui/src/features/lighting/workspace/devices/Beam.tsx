@@ -76,26 +76,11 @@ class BeamLight extends Device {
         };
         const beamDirFinal = beamDir.x < 0 ? { x: -beamDir.x, y: -beamDir.y } : beamDir;
         const beamDirOut = { x: -beamDirFinal.x, y: -beamDirFinal.y };
-        const beamCoreScale = 0.6;
-        const beamCoreA = {
-            x: beamBaseMid.x + (beamBaseA.x - beamBaseMid.x) * beamCoreScale,
-            y: beamBaseMid.y + (beamBaseA.y - beamBaseMid.y) * beamCoreScale,
-        };
-        const beamCoreB = {
-            x: beamBaseMid.x + (beamBaseB.x - beamBaseMid.x) * beamCoreScale,
-            y: beamBaseMid.y + (beamBaseB.y - beamBaseMid.y) * beamCoreScale,
-        };
         const beamPoints = [
             `${beamBaseA.x},${beamBaseA.y}`,
             `${beamBaseB.x},${beamBaseB.y}`,
             `${beamBaseB.x + beamDirOut.x},${beamBaseB.y + beamDirOut.y}`,
             `${beamBaseA.x + beamDirOut.x},${beamBaseA.y + beamDirOut.y}`,
-        ].join(" ");
-        const beamCorePoints = [
-            `${beamCoreA.x},${beamCoreA.y}`,
-            `${beamCoreB.x},${beamCoreB.y}`,
-            `${beamCoreB.x + beamDirOut.x},${beamCoreB.y + beamDirOut.y}`,
-            `${beamCoreA.x + beamDirOut.x},${beamCoreA.y + beamDirOut.y}`,
         ].join(" ");
         return (
             <div
@@ -142,24 +127,26 @@ class BeamLight extends Device {
                                     } as React.CSSProperties
                                 }
                             >
-                                <div className="relative">
-                                    <div
-                                        className="relative"
+                                <div
+                                    className="relative"
+                                    style={{ width: `${headSize}px`, height: `${headSize}px` } as React.CSSProperties}
+                                >
+                                    <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        width={headSize}
+                                        height={headSize}
+                                        viewBox="0 0 124 124"
                                         style={
                                             {
+                                                overflow: "visible",
+                                                position: "absolute",
+                                                inset: 0,
                                                 transform:
                                                     "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
                                                 transformStyle: "preserve-3d",
                                             } as React.CSSProperties
                                         }
                                     >
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            width={headSize}
-                                            height={headSize}
-                                            viewBox="0 0 124 124"
-                                            style={{ overflow: "visible" } as React.CSSProperties}
-                                        >
                                             <defs>
                                                 <linearGradient
                                                     id={`beam-ray-${this.id}`}
@@ -189,25 +176,45 @@ class BeamLight extends Device {
                                             <g
                                                 style={
                                                     {
-                                                        transform: "rotate(var(--tilt)) scaleX(var(--sx))",
+                                                        transform: "rotate(var(--tilt))",
                                                         transformOrigin: "62px 55px",
                                                     } as React.CSSProperties
                                                 }
                                             >
                                                 <polygon points={beamPoints} fill={`url(#beam-ray-${this.id})`} />
-                                                <polygon
-                                                    points={beamCorePoints}
-                                                    fill={`url(#beam-ray-core-${this.id})`}
-                                                />
+                                            </g>
+                                    </svg>
+                                    <svg
+                                        xmlns="http://www.w3.org/2000/svg"
+                                        width={headSize}
+                                        height={headSize}
+                                        viewBox="0 0 124 124"
+                                        style={
+                                            {
+                                                overflow: "visible",
+                                                position: "absolute",
+                                                inset: 0,
+                                                transform:
+                                                    "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
+                                                transformStyle: "preserve-3d",
+                                            } as React.CSSProperties
+                                        }
+                                    >
+                                            <g
+                                                style={
+                                                    {
+                                                        transform: "rotate(var(--tilt))",
+                                                        transformOrigin: "62px 55px",
+                                                    } as React.CSSProperties
+                                                }
+                                            >
                                                 <path
                                                     d="M 10 1 L 0 31 L 0 61 L 10 71 L 30 71 L 40 61 L 40 31 L 30 1 L 30 0 L 10 0 Z"
                                                     fill="#000"
                                                     transform="translate(27 6) scale(1.75 1.38)"
                                                 />
-
                                             </g>
-                                        </svg>
-                                    </div>
+                                    </svg>
                                     <svg
                                         xmlns="http://www.w3.org/2000/svg"
                                         width={80}

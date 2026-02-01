@@ -126,10 +126,6 @@ function DMXDeviceInspector({ device, onChannelChange }: Props) {
     setName(device?.name ?? "");
   }, [device?.id, device?.name]);
 
-  if (!isActive) {
-    return null;
-  }
-
   useEffect(() => {
     setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
   }, [
@@ -153,6 +149,7 @@ function DMXDeviceInspector({ device, onChannelChange }: Props) {
 
   useEffect(() => {
     setChannelDigits(sanitizeChannelDigits(getAssignedChannel(device)));
+    if (!device) return;
     setName(device.name ?? "");
   }, [device]);
 
@@ -251,6 +248,10 @@ function DMXDeviceInspector({ device, onChannelChange }: Props) {
       updateEnabled(prevEnabled);
     }
   };
+
+  if (!isActive) {
+    return null;
+  }
 
   return (
     <main className="grid grid-rows-[28px_calc(100%-29px)] h-full overflow-hidden">

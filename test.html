@@ -1,0 +1,152 @@
+<div style="width:520px;height:220px;background:#0f1116;border-radius:16px;padding:18px;display:grid;place-items:center">
+  <svg id="beamDemo" viewBox="0 0 520 220" width="100%" height="100%" style="overflow:visible">
+    <defs>
+      <!-- Gradiente “cuerpo” del beam: borde oscuro + núcleo claro -->
+      <linearGradient id="beamBodyGrad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="rgba(0,0,0,0.20)"/>
+        <stop offset="0.08" stop-color="rgba(0,0,0,0.18)"/>
+        <stop offset="0.18" stop-color="rgba(255,255,255,0.05)"/>
+        <stop offset="1" stop-color="rgba(0,0,0,0.28)"/>
+      </linearGradient>
+
+      <!-- Núcleo central (más claro), también con caída hacia el final -->
+      <linearGradient id="beamCoreGrad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="rgba(255,255,255,0.55)"/>
+        <stop offset="0.55" stop-color="rgba(255,255,255,0.42)"/>
+        <stop offset="1" stop-color="rgba(255,255,255,0.08)"/>
+      </linearGradient>
+
+      <!-- Caída suave en bordes (tipo “glow” pero controlado) -->
+      <filter id="softBlur" x="-30%" y="-80%" width="160%" height="260%">
+        <feGaussianBlur stdDeviation="1.2"/>
+      </filter>
+
+      <!-- “Sombra” suave bajo etiqueta -->
+      <filter id="tagShadow" x="-40%" y="-60%" width="180%" height="220%">
+        <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity="0.55"/>
+      </filter>
+    </defs>
+
+    <!-- Grupo del fixture (solo una silueta simple como tu ejemplo) -->
+    <g transform="translate(80,120)">
+      <!-- base -->
+      <rect x="-40" y="45" width="150" height="38" rx="12" fill="rgba(0,0,0,0.55)"/>
+      <!-- “cabeza” (polígono simple) -->
+      <path d="M0,0
+               L40,-18 L115,-8
+               L140,16
+               L115,42
+               L40,52
+               L0,34
+               L-10,16 Z"
+            fill="#0a0b0d" opacity="0.92"/>
+    </g>
+
+    <!-- === BEAM === -->
+    <!-- Todo el beam se controla desde este grupo: posición + rotación (pan) -->
+    <g id="beamGroup" transform="translate(220,128) rotate(0)">
+      <!-- variables “a mano” (puedes setearlas con JS/CSS) -->
+      <!-- beamLength = 260, beamWidth = 34, zoom = 1 -->
+      <!-- Cuerpo principal -->
+      <rect id="beamBody"
+            x="0" y="-17" width="260" height="34" rx="6"
+            fill="rgba(198,120,66,0.75)"
+            opacity="0.85"/>
+
+      <!-- Borde oscuro arriba/abajo (da el look “barra”) -->
+      <rect id="beamEdges"
+            x="0" y="-17" width="260" height="34" rx="6"
+            fill="url(#beamBodyGrad)"
+            opacity="0.9"/>
+
+      <!-- Núcleo claro central -->
+      <rect id="beamCore"
+            x="12" y="-7" width="220" height="14" rx="5"
+            fill="url(#beamCoreGrad)"
+            opacity="0.75"/>
+
+      <!-- Glow muy sutil (opcional) -->
+      <rect id="beamGlow"
+            x="0" y="-17" width="260" height="34" rx="6"
+            fill="rgba(198,120,66,0.55)"
+            opacity="0.35"
+            filter="url(#softBlur)"
+            style="mix-blend-mode: screen"/>
+    </g>
+
+    <!-- Tag DMX como tu ejemplo -->
+    <g transform="translate(90,172)" filter="url(#tagShadow)">
+      <rect x="0" y="0" width="150" height="56" rx="14" fill="rgba(0,0,0,0.42)"/>
+      <rect x="18" y="12" width="114" height="16" rx="8" fill="rgba(0,0,0,0.65)"/>
+      <text x="75" y="44" text-anchor="middle"
+            fill="rgba(255,255,255,0.38)"
+            font-family="system-ui, -apple-system, Segoe UI, Roboto, Arial"
+            font-size="20" letter-spacing="1">DMX_14</text>
+    </g>
+  </svg>
+</div>
+
+<script>
+  // Control rápido tipo faders (ejemplo)
+  const beamGroup = document.getElementById("beamGroup");
+  const beamBody = document.getElementById("beamBody");
+  const beamGlow = document.getElementById("beamGlow");
+  const beamEdges = document.getElementById("beamEdges");
+  const beamCore  = document.getElementById("beamCore");
+
+  function setBeam({ panDeg=0, length=260, width=34, zoom=1, rgb=[198,120,66], dimmer=0.85 }){
+    const [r,g,b] = rgb;
+
+    // Transform general (PAN)
+    beamGroup.setAttribute("transform", `translate(220,128) rotate(${panDeg})`);
+
+    // Geometría (ZOOM = ancho, LENGTH = largo)
+    const w = Math.max(8, width * zoom);
+    const h = w;
+    const y = -h/2;
+
+    beamBody.setAttribute("width", length);
+    beamBody.setAttribute("height", h);
+    beamBody.setAttribute("y", y);
+    beamBody.setAttribute("rx", Math.max(4, h*0.18));
+
+    beamEdges.setAttribute("width", length);
+    beamEdges.setAttribute("height", h);
+    beamEdges.setAttribute("y", y);
+    beamEdges.setAttribute("rx", Math.max(4, h*0.18));
+
+    // Core (siempre un poco más pequeño)
+    const padX = Math.max(10, length*0.05);
+    const coreH = Math.max(6, h*0.42);
+    beamCore.setAttribute("x", padX);
+    beamCore.setAttribute("width", Math.max(10, length - padX*1.4));
+    beamCore.setAttribute("height", coreH);
+    beamCore.setAttribute("y", -coreH/2);
+    beamCore.setAttribute("rx", Math.max(4, coreH*0.35));
+
+    beamGlow.setAttribute("width", length);
+    beamGlow.setAttribute("height", h);
+    beamGlow.setAttribute("y", y);
+    beamGlow.setAttribute("rx", Math.max(4, h*0.18));
+
+    // Color + dimmer
+    beamBody.setAttribute("fill", `rgba(${r},${g},${b},0.75)`);
+    beamGlow.setAttribute("fill", `rgba(${r},${g},${b},0.60)`);
+
+    const o = Math.max(0, Math.min(1, dimmer));
+    beamBody.setAttribute("opacity", (0.25 + o*0.75).toFixed(3));
+    beamEdges.setAttribute("opacity", (0.35 + o*0.65).toFixed(3));
+    beamCore.setAttribute("opacity", (0.20 + o*0.70).toFixed(3));
+    beamGlow.setAttribute("opacity", (0.05 + o*0.45).toFixed(3));
+  }
+
+  // Demo: set inicial parecido a tu screenshot
+  setBeam({
+    panDeg: 0,
+    length: 290,
+    width: 34,
+    zoom: 1.0,
+    rgb: [186, 108, 56],
+    dimmer: 0.85
+  });
+</script>
