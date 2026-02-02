@@ -18,6 +18,11 @@ const toHexByte = (value: number) => clampByte(value).toString(16).padStart(2, "
 const rgbToHex = (r: number, g: number, b: number) =>
   `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`;
 
+const isNearBlack = (raw: unknown, threshold = 10) => {
+  const { r, g, b } = parseRgbValue(raw, { r: 0, g: 0, b: 0 });
+  return Math.max(r, g, b) <= threshold;
+};
+
 const parseRgbValue = (raw: unknown, fallback: { r: number; g: number; b: number }) => {
   if (raw && typeof raw === "object") {
     const r = (raw as any).r;
@@ -289,15 +294,19 @@ function ColorWheelStrip({
   group,
   onChange,
   onStopChange,
+  dimmerGroup,
 }: {
   group: ChannelGroup;
   onChange: (id: string, channels: number[], value: number) => void;
   onStopChange?: (stop: ColorWheelEntry) => void;
+  dimmerGroup?: ChannelGroup;
 }) {
   const value = useDmxGroupValue(group.channels);
   const wheelStop = getWheelStopByValue(value);
   const [draftColor, setDraftColor] = useState(wheelStop.color);
   const lastRequestedStop = useRef<string | null>(null);
+  const dimmerValue = useDmxGroupValue(dimmerGroup?.channels ?? []);
+  const blackoutRef = useRef<{ active: boolean; restore: number }>({ active: false, restore: 255 });
 
   useEffect(() => {
     if (lastRequestedStop.current === wheelStop.color) {
@@ -327,13 +336,22 @@ function ColorWheelStrip({
             styles={GROUP_COLOR_PICKER_STYLES}
             onChange={(next: any) => {
               const hex = typeof next?.hex === "string" ? next.hex : "";
-              const resolvedHex = hex || rgbToHex(
-                next?.rgb?.r ?? 0,
-                next?.rgb?.g ?? 0,
-                next?.rgb?.b ?? 0,
-              );
-              const stop = getWheelStopByColor(resolvedHex);
+              const resolvedHex =
+                hex ||
+                rgbToHex(next?.rgb?.r ?? 0, next?.rgb?.g ?? 0, next?.rgb?.b ?? 0);
               setDraftColor(resolvedHex);
+              if (dimmerGroup && isNearBlack(next?.rgb ?? resolvedHex)) {
+                if (!blackoutRef.current.active) {
+                  blackoutRef.current = { active: true, restore: dimmerValue };
+                }
+                onChange(dimmerGroup.id, dimmerGroup.channels, 0);
+                return;
+              }
+              if (blackoutRef.current.active && dimmerGroup) {
+                onChange(dimmerGroup.id, dimmerGroup.channels, blackoutRef.current.restore);
+                blackoutRef.current.active = false;
+              }
+              const stop = getWheelStopByColor(resolvedHex);
               lastRequestedStop.current = stop.color;
               onChange(group.id, group.channels, stop.value);
               onStopChange?.(stop);
@@ -351,17 +369,21 @@ function UnifiedRgbColorStrip({
   blue,
   onChange,
   onWheelChange,
+  dimmerGroup,
 }: {
   red: ChannelGroup;
   green: ChannelGroup;
   blue: ChannelGroup;
   onChange: (id: string, channels: number[], value: number) => void;
   onWheelChange?: (stop: ColorWheelEntry) => void;
+  dimmerGroup?: ChannelGroup;
 }) {
   const redValue = useDmxGroupValue(red.channels);
   const greenValue = useDmxGroupValue(green.channels);
   const blueValue = useDmxGroupValue(blue.channels);
   const colorHex = rgbToHex(redValue, greenValue, blueValue);
+  const dimmerValue = useDmxGroupValue(dimmerGroup?.channels ?? []);
+  const blackoutRef = useRef<{ active: boolean; restore: number }>({ active: false, restore: 255 });
   return (
     <main className="h-full">
       <div className="module p-1">
@@ -390,6 +412,17 @@ function UnifiedRgbColorStrip({
               onChange(red.id, red.channels, parsed.r);
               onChange(green.id, green.channels, parsed.g);
               onChange(blue.id, blue.channels, parsed.b);
+              if (dimmerGroup && isNearBlack(parsed)) {
+                if (!blackoutRef.current.active) {
+                  blackoutRef.current = { active: true, restore: dimmerValue };
+                }
+                onChange(dimmerGroup.id, dimmerGroup.channels, 0);
+                return;
+              }
+              if (blackoutRef.current.active && dimmerGroup) {
+                onChange(dimmerGroup.id, dimmerGroup.channels, blackoutRef.current.restore);
+                blackoutRef.current.active = false;
+              }
               onWheelChange?.(getWheelStopByColor(rgbToHex(parsed.r, parsed.g, parsed.b)));
             }}
           />
@@ -528,6 +561,7 @@ export default function DMXChannelsView({
   const redGroupAll = channelGroups.find((group) => group.id === Channels.Red.id);
   const greenGroupAll = channelGroups.find((group) => group.id === Channels.Green.id);
   const blueGroupAll = channelGroups.find((group) => group.id === Channels.Blue.id);
+  const dimmerGroupAll = channelGroups.find((group) => group.id === Channels.Dimmer.id);
   const hasRgbGroup = Boolean(redGroupAll && greenGroupAll && blueGroupAll);
   const unifiedRgbIds = new Set([
     Channels.Red.id,
@@ -594,6 +628,7 @@ export default function DMXChannelsView({
                 if (!item.wheel) return;
                 handleGroupChange(item.wheel.id, item.wheel.channels, stop.value);
               }}
+              dimmerGroup={dimmerGroupAll}
             />
           );
         }
@@ -641,6 +676,7 @@ export default function DMXChannelsView({
               key={item.group.id}
               group={item.group}
               onChange={handleGroupChange}
+              dimmerGroup={dimmerGroupAll}
             />
           );
         }

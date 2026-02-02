@@ -68,10 +68,22 @@ class BeamLight extends Device {
         const movementSpeed = `var(--dmx-ch-${this.chIdx(Channels.PanTiltSpeed.id)})`;
         const colorChannel = this.chIdx(Channels.Color.id);
         const dimmerChannel = this.chIdx(Channels.Dimmer.id);
+        const strobeChannel = this.chIdx(Channels.Strobe.id);
         const dimmerVar = dimmerChannel === null ? "default-255" : String(dimmerChannel);
         const dimmerRaw = `var(--dmx-ch-${dimmerVar})`;
         const dimmerScale = `calc(${dimmerRaw} / 255)`;
         const colorRaw = colorChannel === null ? "0" : `var(--dmx-ch-${colorChannel})`;
+        const strobeVar = strobeChannel === null ? "default-0" : String(strobeChannel);
+        const strobeStyle: React.CSSProperties | undefined =
+            strobeChannel === null
+                ? undefined
+                : {
+                    animationName: "dmx-strobe",
+                    animationTimingFunction: "steps(1, end)",
+                    animationIterationCount: "infinite",
+                    animationDuration: `calc(0.05s + (1 - (var(--dmx-ch-${strobeVar}) / 255)) * 1.2s)`,
+                    ["--dmx-strobe-enabled" as any]: `var(--dmx-ch-${strobeVar}-nz)`,
+                };
 
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
@@ -158,12 +170,16 @@ class BeamLight extends Device {
                                     className="relative"
                                     style={{ width: `${headSize}px`, height: `${headSize}px` } as React.CSSProperties}
                                 >
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        width={headSize}
-                                        height={headSize}
-                                        viewBox="0 0 124 124"
-                                        style={
+                                    <div
+                                        className="absolute inset-0 pointer-events-none"
+                                        style={strobeStyle}
+                                    >
+                                        <svg
+                                            xmlns="http://www.w3.org/2000/svg"
+                                            width={headSize}
+                                            height={headSize}
+                                            viewBox="0 0 124 124"
+                                            style={
                                             {
                                                 overflow: "visible",
                                                 position: "absolute",
@@ -214,13 +230,15 @@ class BeamLight extends Device {
                                                 />
                                             ))}
                                         </g>
-                                    </svg>
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        width={headSize}
-                                        height={headSize}
-                                        viewBox="0 0 124 124"
-                                        style={
+                                        </svg>
+                                    </div>
+                                    <div className="absolute inset-0 pointer-events-none">
+                                        <svg
+                                            xmlns="http://www.w3.org/2000/svg"
+                                            width={headSize}
+                                            height={headSize}
+                                            viewBox="0 0 124 124"
+                                            style={
                                             {
                                                 overflow: "visible",
                                                 position: "absolute",
@@ -247,12 +265,12 @@ class BeamLight extends Device {
                                                 transform="translate(27 6) scale(1.75 1.38)"
                                             />
                                         </g>
-                                    </svg>
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        width={80}
-                                        height={Math.round(size * 0.35)}
-                                        viewBox="0 0 100 30"
+                                        </svg>
+                                        <svg
+                                            xmlns="http://www.w3.org/2000/svg"
+                                            width={80}
+                                            height={Math.round(size * 0.35)}
+                                            viewBox="0 0 100 30"
                                         style={
                                             {
                                                 overflow: "visible",
@@ -263,7 +281,8 @@ class BeamLight extends Device {
                                         }
                                     >
                                         <rect width="100" height="30" rx="8" fill="#000" />
-                                    </svg>
+                                        </svg>
+                                    </div>
                                 </div>
                             </div>
                         </div>
