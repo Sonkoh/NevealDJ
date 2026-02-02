@@ -6,7 +6,7 @@ type FaderProps = {
   onChange: (next: number) => void;
   min?: number;
   max?: number;
-  height?: number;
+  height?: number|string;
   disabled?: boolean;
   title?: string;
   ticks?: number;

@@ -59,17 +59,6 @@ const LightingDmxPanel = memo(function LightingDmxPanel({
         <main className="flex flex-row module-1">
           <button
             type="button"
-            onClick={onTabDmx}
-            className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${
-              activeBottomTab === "dmx"
-                ? "border-emerald-400 text-emerald-200"
-                : "border-transparent text-gray-500 hover:text-gray-300"
-            }`}
-          >
-            {t("lighting.tab.dmx")}
-          </button>
-          <button
-            type="button"
             onClick={onTabChannels}
             className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${
               activeBottomTab === "channels"
@@ -78,6 +67,17 @@ const LightingDmxPanel = memo(function LightingDmxPanel({
             }`}
           >
             {windowWidth >= 1200 ? <span>{t("lighting.tab.channels")}</span> : <i className="pi pi-sliders-v" />}
+          </button>
+          <button
+            type="button"
+            onClick={onTabDmx}
+            className={`module border-0 border-t-2 py-2 px-4 cursor-pointer ${
+              activeBottomTab === "dmx"
+                ? "border-emerald-400 text-emerald-200"
+                : "border-transparent text-gray-500 hover:text-gray-300"
+            }`}
+          >
+            {t("lighting.tab.dmx")}
           </button>
         </main>
         <main className="flex flex-row module-1">

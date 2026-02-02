@@ -332,3 +332,30 @@ button#decorum-tb-close:hover {
   cursor: row-resize;
   height: 1px;
 }
+
+.group-color-picker .sketch-picker input {
+  background: #0f172a !important;
+  box-shadow: none !important;
+  color: rgba(255, 255, 255, 0.3) !important;
+}
+
+.group-color-picker .sketch-picker span {
+  color: rgba(255, 255, 255, 0.3) !important;
+}
+
+.dmx-channels-container {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  container-type: size;
+}
+
+@container (min-height: 200px) {
+  .dmx-channels-container {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+}

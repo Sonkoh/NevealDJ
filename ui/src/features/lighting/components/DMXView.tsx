@@ -45,7 +45,7 @@ function DmxChannelStrip({
         <DMXChannel value={value} />
         <Fader
           value={value}
-          height={200}
+          height={"100%"}
           ticks={25}
           min={0}
           max={255}

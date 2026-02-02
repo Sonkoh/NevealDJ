@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useI18n } from "../../../i18n";
 import { useLightingContext } from "../context/LightingContext";
 import { getDmxValue, subscribeDmxChannels } from "../context/dmxStore";
 import Fader from "../../../shared/components/Fader";
 import { Channels } from "../workspace/devices/Channel";
 import DMXChannel from "./DMXChannel";
+import { FIXED_COLOR_WHEEL, getNearestFixedColorWheelStop } from "../utils/fixedColorWheel";
+import SketchPicker from "react-color/lib/components/sketch/Sketch.js";
 
 const clampByte = (value: number) => {
   if (!Number.isFinite(value)) return 0;
@@ -60,31 +62,15 @@ const parseRgbValue = (raw: unknown, fallback: { r: number; g: number; b: number
   return fallback;
 };
 
-const COLOR_WHEEL_STOPS = [
-  { name: "Open", color: "#ffffff" },
-  { name: "Red", color: "#ff3b30" },
-  { name: "Orange", color: "#ff9500" },
-  { name: "Yellow", color: "#ffd60a" },
-  { name: "Green", color: "#34c759" },
-  { name: "Cyan", color: "#32ade6" },
-  { name: "Blue", color: "#007aff" },
-  { name: "Magenta", color: "#af52de" },
-];
-
-const COLOR_WHEEL = COLOR_WHEEL_STOPS.map((entry, idx, all) => ({
+const COLOR_WHEEL = FIXED_COLOR_WHEEL.map((entry) => ({
   ...entry,
-  value: Math.round((idx / Math.max(1, all.length - 1)) * 255),
   rgb: parseRgbValue(entry.color, { r: 0, g: 0, b: 0 }),
 }));
+type ColorWheelEntry = (typeof COLOR_WHEEL)[number];
 
 const getWheelStopByValue = (value: number) => {
-  const v = clampByte(value);
-  return COLOR_WHEEL.reduce((best, entry) => {
-    if (!best) return entry;
-    const bestDist = Math.abs(best.value - v);
-    const nextDist = Math.abs(entry.value - v);
-    return nextDist < bestDist ? entry : best;
-  }, null as (typeof COLOR_WHEEL)[number] | null) ?? COLOR_WHEEL[0];
+  const nearest = getNearestFixedColorWheelStop(value);
+  return COLOR_WHEEL.find((entry) => entry.value === nearest.value) ?? COLOR_WHEEL[0];
 };
 
 const getWheelStopByColor = (hex: string) => {
@@ -97,6 +83,66 @@ const getWheelStopByColor = (hex: string) => {
       (entry.rgb.r - rgb.r) ** 2 + (entry.rgb.g - rgb.g) ** 2 + (entry.rgb.b - rgb.b) ** 2;
     return nextDist < bestDist ? entry : best;
   }, null as (typeof COLOR_WHEEL)[number] | null) ?? COLOR_WHEEL[0];
+};
+
+const GROUP_COLOR_PICKER_STYLES = {
+  default: {
+    picker: {
+      width: "100%",
+      padding: "0",
+      boxSizing: "border-box",
+      background: "transparent",
+      borderRadius: "0",
+      boxShadow: "none",
+      height: "100%",
+      display: "flex",
+      flexDirection: "column",
+    },
+    saturation: {
+      width: "100%",
+      flex: "1 1 auto",
+      paddingBottom: "0",
+      height: "100%",
+      minHeight: "0",
+      position: "relative",
+      overflow: "hidden",
+    },
+    Saturation: {
+      radius: "6px",
+      shadow: "none",
+      height: "100%",
+    },
+    controls: {
+      display: "flex",
+      marginTop: "4px",
+      gap: "8px",
+      alignItems: "center",
+    },
+    sliders: {
+      flex: "1",
+      padding: "0",
+    },
+    hue: {
+      position: "relative",
+      height: "10px",
+      overflow: "hidden",
+    },
+    Hue: {
+      radius: "4px",
+      shadow: "none",
+    },
+    activeColor: {
+      boxShadow: "none",
+    },
+    color: {
+      width: "16px",
+      height: "16px",
+      marginTop: "0",
+      marginLeft: "0",
+      borderRadius: "4px",
+      overflow: "hidden",
+    },
+  },
 };
 
 
@@ -173,7 +219,7 @@ function ChannelGroupStrip({
   const title = labelKey ? t(labelKey, id) : id;
   const highlight = Boolean((recording && isChanged) || (timelineRecording && isTimelineChanged));
   return (
-    <main>
+    <main className="h-full">
       <div
         className={`module p-1 cursor-grab active:cursor-grabbing ${highlight ? "bg-red-500/10" : ""}`}
         onClick={() => {
@@ -191,7 +237,7 @@ function ChannelGroupStrip({
         <DMXChannel value={value} />
         <Fader
           value={value}
-          height={200}
+          height={"100%"}
           ticks={25}
           min={0}
           max={255}
@@ -242,25 +288,114 @@ function ColorGroupStrip({
 function ColorWheelStrip({
   group,
   onChange,
+  onStopChange,
 }: {
   group: ChannelGroup;
   onChange: (id: string, channels: number[], value: number) => void;
+  onStopChange?: (stop: ColorWheelEntry) => void;
 }) {
   const value = useDmxGroupValue(group.channels);
   const wheelStop = getWheelStopByValue(value);
+  const [draftColor, setDraftColor] = useState(wheelStop.color);
+  const lastRequestedStop = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (lastRequestedStop.current === wheelStop.color) {
+      lastRequestedStop.current = null;
+      return;
+    }
+    setDraftColor(wheelStop.color);
+  }, [wheelStop.color]);
   return (
-    <div className="module p-1 cursor-grab active:cursor-grabbing">
-      <input
-        type="color"
-        value={wheelStop.color}
-        onChange={(event) => {
-          const stop = getWheelStopByColor(event.target.value);
-          onChange(group.id, group.channels, stop.value);
-        }}
-        className="w-full h-6 bg-transparent border-0 cursor-pointer"
-        title={wheelStop.name}
-      />
-    </div>
+    <main className="h-full">
+      <div className="module p-1">
+        <p className="text-sm text-center font-bold text-[.8em] module text-gray-400">
+          GROUP_COLOR
+        </p>
+      </div>
+      <div className="module-1 h-full min-h-0 p-2 flex items-stretch justify-center">
+        <div
+          className="group-color-picker w-[min(240px,32vh)] max-w-full h-full min-h-0 self-stretch"
+          onMouseDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+        >
+          <SketchPicker
+            color={draftColor}
+            width="100%"
+            disableAlpha={true}
+            presetColors={[]}
+            styles={GROUP_COLOR_PICKER_STYLES}
+            onChange={(next: any) => {
+              const hex = typeof next?.hex === "string" ? next.hex : "";
+              const resolvedHex = hex || rgbToHex(
+                next?.rgb?.r ?? 0,
+                next?.rgb?.g ?? 0,
+                next?.rgb?.b ?? 0,
+              );
+              const stop = getWheelStopByColor(resolvedHex);
+              setDraftColor(resolvedHex);
+              lastRequestedStop.current = stop.color;
+              onChange(group.id, group.channels, stop.value);
+              onStopChange?.(stop);
+            }}
+          />
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function UnifiedRgbColorStrip({
+  red,
+  green,
+  blue,
+  onChange,
+  onWheelChange,
+}: {
+  red: ChannelGroup;
+  green: ChannelGroup;
+  blue: ChannelGroup;
+  onChange: (id: string, channels: number[], value: number) => void;
+  onWheelChange?: (stop: ColorWheelEntry) => void;
+}) {
+  const redValue = useDmxGroupValue(red.channels);
+  const greenValue = useDmxGroupValue(green.channels);
+  const blueValue = useDmxGroupValue(blue.channels);
+  const colorHex = rgbToHex(redValue, greenValue, blueValue);
+  return (
+    <main className="h-full">
+      <div className="module p-1">
+        <p className="text-sm text-center font-bold text-[.8em] module text-gray-400">
+          GROUP_COLOR
+        </p>
+      </div>
+      <div className="module-1 h-full min-h-0 p-2 flex items-stretch justify-center">
+        <div
+          className="group-color-picker w-[min(240px,32vh)] max-w-full h-full min-h-0 self-stretch"
+          onMouseDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+        >
+          <SketchPicker
+            color={colorHex}
+            width="100%"
+            disableAlpha={true}
+            presetColors={[]}
+            styles={GROUP_COLOR_PICKER_STYLES}
+            onChange={(next: any) => {
+              const parsed = parseRgbValue(next?.rgb, {
+                r: redValue,
+                g: greenValue,
+                b: blueValue,
+              });
+              onChange(red.id, red.channels, parsed.r);
+              onChange(green.id, green.channels, parsed.g);
+              onChange(blue.id, blue.channels, parsed.b);
+              onWheelChange?.(getWheelStopByColor(rgbToHex(parsed.r, parsed.g, parsed.b)));
+            }}
+          />
+        </div>
+      </div>
+    </main>
   );
 }
 
@@ -389,6 +524,17 @@ export default function DMXChannelsView({
   const safePage = Math.max(0, Math.min(maxPage, Math.floor(page)));
   const start = safePage * safePageSize;
   const pageGroups = channelGroups.slice(start, start + safePageSize);
+  const wheelGroupAll = channelGroups.find((group) => group.id === Channels.Color.id);
+  const redGroupAll = channelGroups.find((group) => group.id === Channels.Red.id);
+  const greenGroupAll = channelGroups.find((group) => group.id === Channels.Green.id);
+  const blueGroupAll = channelGroups.find((group) => group.id === Channels.Blue.id);
+  const hasRgbGroup = Boolean(redGroupAll && greenGroupAll && blueGroupAll);
+  const unifiedRgbIds = new Set([
+    Channels.Red.id,
+    Channels.Green.id,
+    Channels.Blue.id,
+    ...(wheelGroupAll ? [Channels.Color.id] : []),
+  ]);
   const colorGroupStartIndex = (() => {
     for (let idx = 0; idx <= pageGroups.length - 3; idx += 1) {
       if (
@@ -405,9 +551,24 @@ export default function DMXChannelsView({
   const renderItems: Array<
     | { kind: "group"; group: ChannelGroup }
     | { kind: "color"; groups: ChannelGroup[] }
+    | { kind: "unified-rgb"; red: ChannelGroup; green: ChannelGroup; blue: ChannelGroup; wheel?: ChannelGroup }
   > = [];
+  let unifiedRgbInserted = false;
   for (let idx = 0; idx < pageGroups.length; idx += 1) {
-    if (idx === colorGroupStartIndex) {
+    if (hasRgbGroup && unifiedRgbIds.has(pageGroups[idx].id)) {
+      if (!unifiedRgbInserted && redGroupAll && greenGroupAll && blueGroupAll) {
+        renderItems.push({
+          kind: "unified-rgb",
+          red: redGroupAll,
+          green: greenGroupAll,
+          blue: blueGroupAll,
+          wheel: wheelGroupAll,
+        });
+        unifiedRgbInserted = true;
+      }
+      continue;
+    }
+    if (!hasRgbGroup && idx === colorGroupStartIndex) {
       renderItems.push({
         kind: "color",
         groups: pageGroups.slice(idx, idx + 3),
@@ -419,8 +580,23 @@ export default function DMXChannelsView({
   }
 
   return (
-    <main className="flex flex-row h-full max-w-[calc(100vw-301px)] overflow-x-scroll">
+    <main className="dmx-channels-container h-full max-w-[calc(100vw-301px)] overflow-x-scroll overflow-y-hidden">
       {renderItems.map((item) => {
+        if (item.kind === "unified-rgb") {
+          return (
+            <UnifiedRgbColorStrip
+              key={`unified-rgb-${item.red.id}-${item.green.id}-${item.blue.id}`}
+              red={item.red}
+              green={item.green}
+              blue={item.blue}
+              onChange={handleGroupChange}
+              onWheelChange={(stop) => {
+                if (!item.wheel) return;
+                handleGroupChange(item.wheel.id, item.wheel.channels, stop.value);
+              }}
+            />
+          );
+        }
         if (item.kind === "color") {
           const [red, green, blue] = item.groups;
           if (!red || !green || !blue) {
@@ -461,19 +637,11 @@ export default function DMXChannelsView({
         }
         if (item.group.id === Channels.Color.id) {
           return (
-            <div key={item.group.id} className="flex flex-col">
-              <ChannelGroupStrip
-                id={item.group.id}
-                channels={item.group.channels}
-                onChange={(value) => handleGroupChange(item.group.id, item.group.channels, value)}
-                onToggle={handleGroupToggle}
-                recording={recording}
-                timelineRecording={timelineRecording}
-                isChanged={highlightedChannelIds?.has(item.group.id)}
-                isTimelineChanged={timelineHighlightedChannelIds?.has(item.group.id)}
-              />
-              <ColorWheelStrip group={item.group} onChange={handleGroupChange} />
-            </div>
+            <ColorWheelStrip
+              key={item.group.id}
+              group={item.group}
+              onChange={handleGroupChange}
+            />
           );
         }
         return (

@@ -8,6 +8,25 @@ import {
 } from "../constants";
 import type { ChannelT } from "./Channel";
 import { Channels } from "./Channel";
+import { FIXED_COLOR_WHEEL } from "../../utils/fixedColorWheel";
+
+const COLOR_WHEEL_BANDS = FIXED_COLOR_WHEEL.map((stop, idx, all) => ({
+    ...stop,
+    lower: idx === 0 ? null : (all[idx - 1].value + stop.value) / 2,
+    upper: idx === all.length - 1 ? null : (stop.value + all[idx + 1].value) / 2,
+}));
+
+const buildWheelOpacityExpr = (valueExpr: string, lower: number | null, upper: number | null) => {
+    const edgeGain = 1000;
+    if (lower === null && upper === null) return "1";
+    if (lower === null) {
+        return `clamp(0, (${upper} - (${valueExpr})) * ${edgeGain}, 1)`;
+    }
+    if (upper === null) {
+        return `clamp(0, ((${valueExpr}) - ${lower}) * ${edgeGain}, 1)`;
+    }
+    return `calc(clamp(0, ((${valueExpr}) - ${lower}) * ${edgeGain}, 1) * clamp(0, (${upper} - (${valueExpr})) * ${edgeGain}, 1))`;
+};
 
 class BeamLight extends Device {
     public static readonly ID = "BEAM_LIGHT" as const;
@@ -46,6 +65,13 @@ class BeamLight extends Device {
 
         const panRaw = `var(--dmx-ch-${this.chIdx(Channels.Pan.id)})`;
         const tiltRaw = `var(--dmx-ch-${this.chIdx(Channels.Tilt.id)})`;
+        const movementSpeed = `var(--dmx-ch-${this.chIdx(Channels.PanTiltSpeed.id)})`;
+        const colorChannel = this.chIdx(Channels.Color.id);
+        const dimmerChannel = this.chIdx(Channels.Dimmer.id);
+        const dimmerVar = dimmerChannel === null ? "default-255" : String(dimmerChannel);
+        const dimmerRaw = `var(--dmx-ch-${dimmerVar})`;
+        const dimmerScale = `calc(${dimmerRaw} / 255)`;
+        const colorRaw = colorChannel === null ? "0" : `var(--dmx-ch-${colorChannel})`;
 
         const rotation =
             typeof this.rotation === "number" && Number.isFinite(this.rotation)
@@ -124,6 +150,7 @@ class BeamLight extends Device {
                                             : "0deg",
                                         ["--min" as any]: "0.43",
                                         ["--sx" as any]: "max(var(--min), abs(cos(var(--pan3d))))",
+                                        ["--beamDimmer" as any]: dimmerScale,
                                     } as React.CSSProperties
                                 }
                             >
@@ -144,45 +171,49 @@ class BeamLight extends Device {
                                                 transform:
                                                     "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
                                                 transformStyle: "preserve-3d",
+                                                transition: `linear calc(${movementSpeed} * 1.275ms)`
                                             } as React.CSSProperties
                                         }
                                     >
-                                            <defs>
+                                        <defs>
+                                            {COLOR_WHEEL_BANDS.map((band) => (
                                                 <linearGradient
-                                                    id={`beam-ray-${this.id}`}
+                                                    key={band.value}
+                                                    id={`beam-ray-${this.id}-${band.value}`}
                                                     x1={beamBaseMid.x}
                                                     y1={beamBaseMid.y}
                                                     x2={beamBaseMid.x + beamDirOut.x}
                                                     y2={beamBaseMid.y + beamDirOut.y}
                                                     gradientUnits="userSpaceOnUse"
                                                 >
-                                                    <stop offset="0%" stopColor="#F97316" stopOpacity="0.65" />
-                                                    <stop offset="45%" stopColor="#F97316" stopOpacity="0.2" />
-                                                    <stop offset="100%" stopColor="#F97316" stopOpacity="0" />
+                                                    <stop offset="0%" stopColor={band.color} stopOpacity="0.65" />
+                                                    <stop offset="45%" stopColor={band.color} stopOpacity="0.2" />
+                                                    <stop offset="100%" stopColor={band.color} stopOpacity="0" />
                                                 </linearGradient>
-                                                <linearGradient
-                                                    id={`beam-ray-core-${this.id}`}
-                                                    x1={beamBaseMid.x}
-                                                    y1={beamBaseMid.y}
-                                                    x2={beamBaseMid.x + beamDirOut.x}
-                                                    y2={beamBaseMid.y + beamDirOut.y}
-                                                    gradientUnits="userSpaceOnUse"
-                                                >
-                                                    <stop offset="0%" stopColor="#FFD9B3" stopOpacity="0.65" />
-                                                    <stop offset="35%" stopColor="#FFD9B3" stopOpacity="0.2" />
-                                                    <stop offset="100%" stopColor="#FFD9B3" stopOpacity="0" />
-                                                </linearGradient>
-                                            </defs>
-                                            <g
-                                                style={
-                                                    {
-                                                        transform: "rotate(var(--tilt))",
-                                                        transformOrigin: "62px 55px",
-                                                    } as React.CSSProperties
-                                                }
-                                            >
-                                                <polygon points={beamPoints} fill={`url(#beam-ray-${this.id})`} />
-                                            </g>
+                                            ))}
+                                        </defs>
+                                        <g
+                                            style={
+                                                {
+                                                    transform: "rotate(var(--tilt))",
+                                                    transformOrigin: "62px 55px",
+                                                    transition: `linear calc(${movementSpeed} * 1.275ms)`
+                                                } as React.CSSProperties
+                                            }
+                                        >
+                                            {COLOR_WHEEL_BANDS.map((band) => (
+                                                <polygon
+                                                    key={band.value}
+                                                    points={beamPoints}
+                                                    fill={`url(#beam-ray-${this.id}-${band.value})`}
+                                                    style={
+                                                        {
+                                                            opacity: `calc((${buildWheelOpacityExpr(colorRaw, band.lower, band.upper)}) * var(--beamDimmer, 1))`,
+                                                        } as React.CSSProperties
+                                                    }
+                                                />
+                                            ))}
+                                        </g>
                                     </svg>
                                     <svg
                                         xmlns="http://www.w3.org/2000/svg"
@@ -197,23 +228,25 @@ class BeamLight extends Device {
                                                 transform:
                                                     "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
                                                 transformStyle: "preserve-3d",
+                                                transition: `linear calc(${movementSpeed} * 1.275ms)`
                                             } as React.CSSProperties
                                         }
                                     >
-                                            <g
-                                                style={
-                                                    {
-                                                        transform: "rotate(var(--tilt))",
-                                                        transformOrigin: "62px 55px",
-                                                    } as React.CSSProperties
-                                                }
-                                            >
-                                                <path
-                                                    d="M 10 1 L 0 31 L 0 61 L 10 71 L 30 71 L 40 61 L 40 31 L 30 1 L 30 0 L 10 0 Z"
-                                                    fill="#000"
-                                                    transform="translate(27 6) scale(1.75 1.38)"
-                                                />
-                                            </g>
+                                        <g
+                                            style={
+                                                {
+                                                    transform: "rotate(var(--tilt))",
+                                                    transformOrigin: "62px 55px",
+                                                    transition: `linear calc(${movementSpeed} * 1.275ms)`
+                                                } as React.CSSProperties
+                                            }
+                                        >
+                                            <path
+                                                d="M 10 1 L 0 31 L 0 61 L 10 71 L 30 71 L 40 61 L 40 31 L 30 1 L 30 0 L 10 0 Z"
+                                                fill="#000"
+                                                transform="translate(27 6) scale(1.75 1.38)"
+                                            />
+                                        </g>
                                     </svg>
                                     <svg
                                         xmlns="http://www.w3.org/2000/svg"
