@@ -180,56 +180,56 @@ class BeamLight extends Device {
                                             height={headSize}
                                             viewBox="0 0 124 124"
                                             style={
-                                            {
-                                                overflow: "visible",
-                                                position: "absolute",
-                                                inset: 0,
-                                                transform:
-                                                    "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
-                                                transformStyle: "preserve-3d",
-                                                transition: `linear calc(${movementSpeed} * 1.275ms)`
-                                            } as React.CSSProperties
-                                        }
-                                    >
-                                        <defs>
-                                            {COLOR_WHEEL_BANDS.map((band) => (
-                                                <linearGradient
-                                                    key={band.value}
-                                                    id={`beam-ray-${this.id}-${band.value}`}
-                                                    x1={beamBaseMid.x}
-                                                    y1={beamBaseMid.y}
-                                                    x2={beamBaseMid.x + beamDirOut.x}
-                                                    y2={beamBaseMid.y + beamDirOut.y}
-                                                    gradientUnits="userSpaceOnUse"
-                                                >
-                                                    <stop offset="0%" stopColor={band.color} stopOpacity="0.65" />
-                                                    <stop offset="45%" stopColor={band.color} stopOpacity="0.2" />
-                                                    <stop offset="100%" stopColor={band.color} stopOpacity="0" />
-                                                </linearGradient>
-                                            ))}
-                                        </defs>
-                                        <g
-                                            style={
                                                 {
-                                                    transform: "rotate(var(--tilt))",
-                                                    transformOrigin: "62px 55px",
+                                                    overflow: "visible",
+                                                    position: "absolute",
+                                                    inset: 0,
+                                                    transform:
+                                                        "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
+                                                    transformStyle: "preserve-3d",
                                                     transition: `linear calc(${movementSpeed} * 1.275ms)`
                                                 } as React.CSSProperties
                                             }
                                         >
-                                            {COLOR_WHEEL_BANDS.map((band) => (
-                                                <polygon
-                                                    key={band.value}
-                                                    points={beamPoints}
-                                                    fill={`url(#beam-ray-${this.id}-${band.value})`}
-                                                    style={
-                                                        {
-                                                            opacity: `calc((${buildWheelOpacityExpr(colorRaw, band.lower, band.upper)}) * var(--beamDimmer, 1))`,
-                                                        } as React.CSSProperties
-                                                    }
-                                                />
-                                            ))}
-                                        </g>
+                                            <defs>
+                                                {COLOR_WHEEL_BANDS.map((band) => (
+                                                    <linearGradient
+                                                        key={band.value}
+                                                        id={`beam-ray-${this.id}-${band.value}`}
+                                                        x1={beamBaseMid.x}
+                                                        y1={beamBaseMid.y}
+                                                        x2={beamBaseMid.x + beamDirOut.x}
+                                                        y2={beamBaseMid.y + beamDirOut.y}
+                                                        gradientUnits="userSpaceOnUse"
+                                                    >
+                                                        <stop offset="0%" stopColor={band.color} stopOpacity="0.65" />
+                                                        <stop offset="45%" stopColor={band.color} stopOpacity="0.2" />
+                                                        <stop offset="100%" stopColor={band.color} stopOpacity="0" />
+                                                    </linearGradient>
+                                                ))}
+                                            </defs>
+                                            <g
+                                                style={
+                                                    {
+                                                        transform: "rotate(var(--tilt))",
+                                                        transformOrigin: "62px 55px",
+                                                        transition: `linear calc(${movementSpeed} * 1.275ms)`
+                                                    } as React.CSSProperties
+                                                }
+                                            >
+                                                {COLOR_WHEEL_BANDS.map((band) => (
+                                                    <polygon
+                                                        key={band.value}
+                                                        points={beamPoints}
+                                                        fill={`url(#beam-ray-${this.id}-${band.value})`}
+                                                        style={
+                                                            {
+                                                                opacity: `calc((${buildWheelOpacityExpr(colorRaw, band.lower, band.upper)}) * var(--beamDimmer, 1))`,
+                                                            } as React.CSSProperties
+                                                        }
+                                                    />
+                                                ))}
+                                            </g>
                                         </svg>
                                     </div>
                                     <div className="absolute inset-0 pointer-events-none">
@@ -239,49 +239,45 @@ class BeamLight extends Device {
                                             height={headSize}
                                             viewBox="0 0 124 124"
                                             style={
-                                            {
-                                                overflow: "visible",
-                                                position: "absolute",
-                                                inset: 0,
-                                                transform:
-                                                    "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
-                                                transformStyle: "preserve-3d",
-                                                transition: `linear calc(${movementSpeed} * 1.275ms)`
-                                            } as React.CSSProperties
-                                        }
-                                    >
-                                        <g
-                                            style={
                                                 {
-                                                    transform: "rotate(var(--tilt))",
-                                                    transformOrigin: "62px 55px",
+                                                    overflow: "visible",
+                                                    position: "absolute",
+                                                    inset: 0,
+                                                    transform:
+                                                        "perspective(260px) rotateY(var(--pan3d)) translateX(calc(sin(var(--pan)) * 6px))",
+                                                    transformStyle: "preserve-3d",
                                                     transition: `linear calc(${movementSpeed} * 1.275ms)`
                                                 } as React.CSSProperties
                                             }
                                         >
-                                            <path
-                                                d="M 10 1 L 0 31 L 0 61 L 10 71 L 30 71 L 40 61 L 40 31 L 30 1 L 30 0 L 10 0 Z"
-                                                fill="#000"
-                                                transform="translate(27 6) scale(1.75 1.38)"
-                                            />
-                                        </g>
+                                            <g
+                                                style={
+                                                    {
+                                                        transform: "rotate(var(--tilt))",
+                                                        transformOrigin: "62px 55px",
+                                                        transition: `linear calc(${movementSpeed} * 1.275ms)`
+                                                    } as React.CSSProperties
+                                                }
+                                            >
+                                                <path
+                                                    d="M 10 1 L 0 31 L 0 61 L 10 71 L 30 71 L 40 61 L 40 31 L 30 1 L 30 0 L 10 0 Z"
+                                                    fill="#000"
+                                                    transform="translate(27 6) scale(1.75 1.38)"
+                                                />
+                                            </g>
                                         </svg>
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            width={80}
-                                            height={Math.round(size * 0.35)}
-                                            viewBox="0 0 100 30"
-                                        style={
-                                            {
-                                                overflow: "visible",
-                                                position: "absolute",
-                                                left: 0,
-                                                bottom: -Math.round(size * 0.18),
-                                            } as React.CSSProperties
-                                        }
-                                    >
-                                        <rect width="100" height="30" rx="8" fill="#000" />
-                                        </svg>
+                                        <div
+                                            style={
+                                                {
+                                                    overflow: "visible",
+                                                    position: "absolute",
+                                                    left: "50%",
+                                                    bottom: -Math.round(size * 0.18),
+                                                    transform: "translateX(-50%)",
+                                                } as React.CSSProperties
+                                            }
+                                            className="bg-black rounded-t w-12 h-3 flex m-auto"
+                                        />
                                     </div>
                                 </div>
                             </div>

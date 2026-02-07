@@ -6,7 +6,7 @@ import useLightingSceneModal from './hooks/useLightingSceneModal';
 import { useLightingContext } from './context/LightingContext';
 import { notifyError, notifySuccess } from '../../shared/utils/notifications';
 import ConfigDevicesWindow from './components/ConfigDevicesWindow';
-import { getDmxValue } from './context/dmxStore';
+import { getDmxValue, setDmxUniverseInStore } from './context/dmxStore';
 import type { TimelineCueApi, TimelineCueSnapshot } from './components/DMXTimeline';
 import { Group, Panel, Separator, type Layout, useGroupRef } from 'react-resizable-panels';
 import LightingSidebar from './components/LightingSidebar';
@@ -28,6 +28,7 @@ type LightingModeProps = {
 
 function LightingMode({ variant = "full" }: LightingModeProps) {
   const renderStatsRef = useRef({ count: 0, lastLog: 0 });
+  const lastDmxResetRef = useRef<string | null>(null);
   const renderTrackRef = useRef<{
     devicesRefresh: number;
     sceneSyncToken: number;
@@ -85,6 +86,16 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     setConfigError,
     alignmentGuides,
   } = useLightingContext();
+
+  const resetDmxUniverse = useCallback((path: string | null) => {
+    if (!path || path === "none") {
+      lastDmxResetRef.current = null;
+      return;
+    }
+    if (lastDmxResetRef.current === path) return;
+    lastDmxResetRef.current = path;
+    setDmxUniverseInStore(new Array(512).fill(0));
+  }, []);
   const [devicesRefresh, setDevicesRefresh] = useState<number>(0);
   const [sceneSyncToken, setSceneSyncToken] = useState<number>(0);
   const activeSceneKey = "nevealdj:lighting:active-scene";
@@ -385,6 +396,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
         openCreator();
         return;
       }
+      resetDmxUniverse(value);
       setSelectedDeviceIds([]);
       setActiveDeviceId(null);
       setDevices([]);
@@ -418,6 +430,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     [
       activeSceneKey,
       openCreator,
+      resetDmxUniverse,
       setActiveDeviceId,
       setConfigError,
       setConfigScenePath,
@@ -714,6 +727,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
             storedPath = activePath.trim();
           }
         }
+        resetDmxUniverse(storedPath);
         setConfigScenePath(storedPath);
         setSelectedScene(storedPath || "none");
         setConfigError(false);
@@ -741,7 +755,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     return () => {
       mounted = false;
     };
-  }, [activeSceneKey, variant]);
+  }, [activeSceneKey, resetDmxUniverse, variant]);
 
   useEffect(() => {
     const unsubscribeStore = onStoreValueChanged((payload) => {
@@ -750,6 +764,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
           typeof payload.value === "string" && payload.value.trim()
             ? payload.value.trim()
             : null;
+        resetDmxUniverse(nextPath);
         setConfigError(false);
         setConfigScenePath(nextPath);
         setSelectedScene(nextPath ?? "none");
@@ -788,7 +803,15 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
       unsubscribeStore();
       unsubscribeCue.then((fn) => fn()).catch(() => undefined);
     };
-  }, [activeSceneKey, cueEventKey, cuePageStateKey, setConfigError, setConfigScenePath, setSelectedScene]);
+  }, [
+    activeSceneKey,
+    cueEventKey,
+    cuePageStateKey,
+    resetDmxUniverse,
+    setConfigError,
+    setConfigScenePath,
+    setSelectedScene,
+  ]);
 
   useEffect(() => {
     if (!panelLayouts) return;
@@ -828,11 +851,13 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     if (configScenePath || configError) return;
     if (!selectedScene || selectedScene === "none") return;
     setConfigError(false);
+    resetDmxUniverse(selectedScene);
     setConfigScenePath(selectedScene);
     setSceneSyncToken((prev) => prev + 1);
   }, [
     configError,
     configScenePath,
+    resetDmxUniverse,
     selectedScene,
     setConfigError,
     setConfigScenePath,
@@ -845,6 +870,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
       const pathValue =
         detail && typeof detail.path === "string" && detail.path.trim() ? detail.path.trim() : null;
       if (!pathValue) return;
+      resetDmxUniverse(pathValue);
       setConfigError(false);
       setConfigScenePath(pathValue);
       setSelectedScene(pathValue);
@@ -860,7 +886,7 @@ function LightingMode({ variant = "full" }: LightingModeProps) {
     return () => {
       window.removeEventListener("nevealdj:open-scene", handleOpenScene as EventListener);
     };
-  }, [loadScenes]);
+  }, [loadScenes, resetDmxUniverse]);
 
   const handleSceneError = useCallback((raw: unknown) => {
     const message =

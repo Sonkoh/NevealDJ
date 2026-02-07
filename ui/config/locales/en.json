@@ -28,6 +28,7 @@
   "mixer.eq.high": "HIGH",
   "mixer.eq.mid": "MID",
   "mixer.eq.low": "LOW",
+  "mixer.eq.isolator": "Isolator",
   "deck.noTrack": "No Track",
   "deck.bpmLabel": "BPM",
   "deck.cue": "CUE",
