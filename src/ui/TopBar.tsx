@@ -1,8 +1,9 @@
 import NavSelect from "@/components/NavSelect";
 import { useConfig, useConfigValue } from "@/config/ConfigContext";
 import { isDeckCount } from "@/config/config";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useI18n } from "../i18n";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 function TopBarCountDeckSelector() {
     const { t } = useI18n();
@@ -64,13 +65,100 @@ function TopBarModeSelector({ mode, setMode }: { mode: any, setMode: any }) {
     );
 }
 
+function TopBarAppTitle({ title }: { title: string }) {
+    console.log("render")
+    const isWindows = useMemo(() => /Windows/i.test(navigator.userAgent), []);
+    const isMac = useMemo(() => /Mac/i.test(navigator.userAgent), []);
+    const [windowState, setWindowState] = useState({
+        isMaximized: false,
+        isFullscreen: false,
+    });
+    const frameRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        if (isWindows || !isMac) {
+            return;
+        }
+
+        const appWindow = getCurrentWindow();
+        let active = true;
+        let unlistenResize: (() => void) | null = null;
+        let unlistenFocus: (() => void) | null = null;
+
+        const refresh = async () => {
+            try {
+                const [isMaximized, isFullscreen] = await Promise.all([
+                    appWindow.isMaximized(),
+                    appWindow.isFullscreen(),
+                ]);
+                if (active) {
+                    setWindowState((prev) =>
+                        prev.isMaximized === isMaximized &&
+                        prev.isFullscreen === isFullscreen
+                            ? prev
+                            : { isMaximized, isFullscreen },
+                    );
+                }
+            } catch {
+                if (active) {
+                    setWindowState({ isMaximized: false, isFullscreen: false });
+                }
+            }
+        };
+
+        const scheduleRefresh = () => {
+            if (frameRef.current) return;
+            frameRef.current = window.requestAnimationFrame(() => {
+                frameRef.current = null;
+                void refresh();
+            });
+        };
+
+        scheduleRefresh();
+        appWindow
+            .onResized(() => {
+                scheduleRefresh();
+            })
+            .then((stop) => {
+                unlistenResize = stop;
+            })
+            .catch(() => {
+                // ignore
+            });
+        appWindow
+            .onFocusChanged(() => {
+                scheduleRefresh();
+            })
+            .then((stop) => {
+                unlistenFocus = stop;
+            })
+            .catch(() => {
+                // ignore
+            });
+
+        return () => {
+            active = false;
+            if (frameRef.current) {
+                window.cancelAnimationFrame(frameRef.current);
+                frameRef.current = null;
+            }
+            if (unlistenResize) unlistenResize();
+            if (unlistenFocus) unlistenFocus();
+        };
+    }, [isWindows, isMac]);
+
+    const showAppName = isWindows || (isMac && windowState.isMaximized);
+
+    return <h1 className={`text-sm text-gray-500 font-semibold transition-opacity delay-200 duration-200 ${showAppName ? "opacity-100" : "opacity-0"}`}>{title}</h1>;
+}
+
 function TopBar({ mode, setMode }: { mode: any, setMode: any }) {
     const { t } = useI18n();
 
     return (
         <div className="module-1 h-[25px] grid grid-cols-[1fr_auto_1fr]">
             <div className="px-2 flex gap-2 items-center">
-                <h1 className="text-sm text-gray-500 font-semibold">{t("app.name")}</h1>
+                <TopBarAppTitle title={t("app.name")} />
                 <TopBarCountDeckSelector />
                 <button className="border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.8em] cursor-pointer">{t("topbar.config")}</button>
             </div>

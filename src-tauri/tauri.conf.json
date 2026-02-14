@@ -5,29 +5,49 @@
   "identifier": "com.sonkoh.neveal",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
-        "title": "neveal",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "NevealDJ",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 1200,
+        "minHeight": 550,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "scope": [
+          "$HOME/**"
+        ]
+      },
+      "capabilities": [
+        "default"
+      ]
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
     "icon": [
+      "../public/icon.png",
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png"
+    ],
+    "resources": [
     ]
   }
 }
