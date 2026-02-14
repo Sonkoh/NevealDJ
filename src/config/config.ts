@@ -25,7 +25,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
-function buildDefaults<S>(spec: S): ConfigFromSpec<S> {
+function buildDefaults<S extends SpecNode | LeafSpec<any>>(
+  spec: S,
+): ConfigFromSpec<S> {
   if (isLeafSpec(spec)) {
     return spec[0] as ConfigFromSpec<S>;
   }
@@ -39,7 +41,7 @@ function buildDefaults<S>(spec: S): ConfigFromSpec<S> {
 
 export const DEFAULT_CONFIG: AppConfig = buildDefaults(CONFIG_SPEC);
 
-function applyPatch<S>(
+function applyPatch<S extends SpecNode | LeafSpec<any>>(
   spec: S,
   base: ConfigFromSpec<S>,
   patch: unknown,

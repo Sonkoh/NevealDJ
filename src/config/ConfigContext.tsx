@@ -159,7 +159,7 @@ export function useConfig() {
   return ctx;
 }
 
-export function config<T>(selector: (config: AppConfig) => T) {
+export function useConfigValue<T>(selector: (config: AppConfig) => T) {
   const store = useContext(ConfigStoreContext);
   if (!store) {
     throw new Error("useConfigValue must be used within ConfigProvider");
