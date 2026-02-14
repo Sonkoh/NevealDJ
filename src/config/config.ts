@@ -8,7 +8,7 @@ type ConfigFromSpec<S> = S extends LeafSpec<infer T>
   ? T
   : { [K in keyof S]: ConfigFromSpec<S[K]> };
 
-const CONFIG_SPEC = {
+export const CONFIG_SPEC = {
   language: ["en", "es"],
   mixer: {
     visibleDeckCount: [2, 4, 6],
@@ -16,6 +16,8 @@ const CONFIG_SPEC = {
 } as const;
 
 export type AppConfig = ConfigFromSpec<typeof CONFIG_SPEC>;
+export type DeckCount = AppConfig["mixer"]["visibleDeckCount"];
+export const DECK_COUNTS = CONFIG_SPEC.mixer.visibleDeckCount;
 
 function isLeafSpec(value: unknown): value is LeafSpec<unknown> {
   return Array.isArray(value);
@@ -70,4 +72,8 @@ export function sanitizeConfig(raw: unknown): AppConfig {
 
 export function applyConfigPatch(base: AppConfig, patch: unknown): AppConfig {
   return applyPatch(CONFIG_SPEC, base, patch);
+}
+
+export function isDeckCount(value: number): value is DeckCount {
+  return (DECK_COUNTS as readonly number[]).includes(value);
 }

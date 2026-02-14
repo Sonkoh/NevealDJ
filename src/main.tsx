@@ -4,12 +4,15 @@ import App from "./App";
 import "./index.css";
 import { ConfigProvider } from "./config/ConfigContext";
 import { I18nProvider } from "./i18n";
+import { NotificationsProvider } from "./notifications/NotificationsContext";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ConfigProvider>
       <I18nProvider>
-        <App />
+        <NotificationsProvider>
+          <App />
+        </NotificationsProvider>
       </I18nProvider>
     </ConfigProvider>
   </React.StrictMode>,
