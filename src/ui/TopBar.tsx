@@ -25,6 +25,7 @@ function TopBarCountDeckSelector() {
             label="Decks"
             onValueChange={handle}
             value={selectedValue}
+            data-tauri-drag-region="false"
             items={[
                 { value: "2", content: t("topbar.decks.2"), selected: selectedValue === "2" },
                 { value: "4", content: t("topbar.decks.4"), selected: selectedValue === "4" },
@@ -71,7 +72,7 @@ function TopBarAppTitle({ title, isMac, isWindows }: { title: string, isMac: boo
 
     const showAppName = isWindows || (isMac && useFullscreen());
 
-    return <h1 className={`font-nunito text-sm text-gray-500 font-semibold transition-opacity duration-200 select-none ${showAppName ? "opacity-100" : "opacity-0"}`}>{title}</h1>;
+    return <h1 data-tauri-drag-region="false" className={`font-nunito text-sm text-gray-500 font-semibold transition-opacity duration-200 select-none ${showAppName ? "opacity-100" : "opacity-0"}`}>{title}</h1>;
 }
 
 function TopBarButtons({ isMac }: { isMac: boolean }) {
@@ -201,7 +202,7 @@ function TopBar({ mode, setMode }: { mode: any, setMode: any }) {
             style={{ ["-webkit-app-region" as any]: "drag" }}
             onMouseDown={handleMouseDown}
         >
-            <div className="px-2 flex gap-2 items-center" data-tauri-drag-region="false">
+            <div className="px-2 flex gap-2 items-center">
                 <TopBarAppTitle title={useMemo(() => { return t("app.name") }, [t])} isMac={isMac} isWindows={isWindows} />
                 <TopBarCountDeckSelector />
                 <button
