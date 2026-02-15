@@ -6,15 +6,14 @@ import LightingMode from "./lighting/LightingMode";
 
 function App() {
   const [mode, setMode] = useState("dj");
-
   return (
     <main className="flex flex-col h-screen">
       <TopBar mode={mode} setMode={setMode} />
-      <main className="flex-1 module">
+      {/* <main className="flex-1 module">
         {mode == "dj" ? <DJMode /> : null}
         {mode == "lighting" ? <LightingMode /> : null}
       </main>
-      <BottomBar />
+      <BottomBar /> */}
     </main>
   );
 }

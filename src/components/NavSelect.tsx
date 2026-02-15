@@ -38,7 +38,9 @@ function NavSelect({
         <Select value={value} defaultValue={value ? undefined : defaultValue} onValueChange={onValueChange}>
             <SelectTrigger
                 showIcon={false}
-                className="border-0 outline-0 bg-transparent flex items-center justify-between gap-1 cursor-pointer p-0 m-0"
+                data-tauri-drag-region="false"
+                className="no-drag border-0 outline-0 bg-transparent flex items-center justify-between gap-1 cursor-pointer p-0 m-0"
+                style={{ ["-webkit-app-region" as any]: "no-drag" }}
             >
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_left</span>
                 <span className="text-gray-400 text-sm font-semibold">
@@ -46,9 +48,9 @@ function NavSelect({
                 </span>
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_right</span>
             </SelectTrigger>
-            <SelectContent className="module text-white border border-white/10">
+            <SelectContent className="module text-white border border-white/10 max-w-[110px]">
                 <SelectGroup>
-                    <SelectLabel>{label}</SelectLabel>
+                    <SelectLabel className="font-semibold">{label}</SelectLabel>
                     {items.map((item) => (
                         <SelectItem
                             key={item.value}

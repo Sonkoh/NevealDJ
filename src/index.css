@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@fontsource/nunito/400.css";
+@import "@fontsource/nunito/600.css";
 @import "material-symbols/rounded.css";
 @import "material-symbols/outlined.css";
 @import "tw-animate-css";
@@ -31,6 +33,19 @@
     background-color: #31363c;
     gap: 1px;
   }
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.font-nunito {
+  font-family: "Nunito", system-ui, Avenir, Helvetica, Arial, sans-serif;
 }
 
 .module {
