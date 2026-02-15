@@ -1,10 +1,12 @@
 import NavSelect from "@/components/NavSelect";
 import { useConfig, useConfigValue } from "@/config/ConfigContext";
 import { isDeckCount } from "@/config/config";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useFullscreen } from "@/hooks/useFullScreen";
 import { useI18n } from "../i18n";
-import { type MouseEvent, useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useRef } from "react";
+import { useMaximized } from "@/hooks/useMaximized";
 
 function TopBarCountDeckSelector() {
     const { t } = useI18n();
@@ -75,57 +77,103 @@ function TopBarAppTitle({ title, isMac, isWindows }: { title: string, isMac: boo
 function TopBarButtons({ isMac }: { isMac: boolean }) {
     if (isMac) return;
     const { t } = useI18n();
+    const maximized = useMaximized();
+    const snapOverlayTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const handleMinimize = () => {
-
+    const handleMinimize = async () => {
+        try {
+            await getCurrentWindow().minimize();
+        } catch {
+            // ignore
+        }
     };
 
-    const handleToggleMaximize = () => {
-
+    const handleToggleMaximize = async () => {
+        try {
+            if (maximized) {
+                await getCurrentWindow().unmaximize();
+                return;
+            }
+            await getCurrentWindow().maximize();
+        } catch {
+            // ignore
+        }
     };
 
-    const handleClose = () => {
-
+    const handleClose = async () => {
+        try {
+            await getCurrentWindow().close();
+        } catch {
+            // ignore
+        }
     };
+
+    const handleSnapHover = () => {
+        if (snapOverlayTimeout.current) clearTimeout(snapOverlayTimeout.current);
+        snapOverlayTimeout.current = setTimeout(async () => {
+            try {
+                const win = getCurrentWindow();
+                await win.setFocus();
+                await invoke("plugin:decorum|show_snap_overlay");
+            } catch {
+                // ignore
+            }
+        }, 620);
+    };
+
+    const handleSnapHoverEnd = () => {
+        if (snapOverlayTimeout.current) {
+            clearTimeout(snapOverlayTimeout.current);
+            snapOverlayTimeout.current = null;
+        }
+    };
+
+    useEffect(() => {
+        return () => {
+            if (snapOverlayTimeout.current) {
+                clearTimeout(snapOverlayTimeout.current);
+                snapOverlayTimeout.current = null;
+            }
+        };
+    }, []);
 
     return (
         <div className="flex h-full justify-end">
             {/* Minimize Window */}
-            {/* <button
+            <button
+                data-tauri-drag-region="false"
                 data-no-drag="true"
                 type="button"
                 onClick={handleMinimize}
-                disabled={windowState.isMaximized || windowState.isFullScreen}
-                className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-gray-900 hover:border-red-800"
+                onMouseEnter={handleSnapHover}
+                onMouseLeave={handleSnapHoverEnd}
+                className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-[#31363c] hover:border-red-800"
                 title={t("window.minimize")}
             >
-                <i className="pi pi-minus text-[.8em] relative top-[1px] end-[1px]"></i>
-            </button> */}
+                <span className={`material-symbols-outlined text-[1.2em]!`}>remove</span>
+            </button>
             {/* Maximize / Restore */}
-            {/* <button
+            <button
+                data-tauri-drag-region="false"
                 data-no-drag="true"
                 type="button"
                 onClick={handleToggleMaximize}
                 onMouseEnter={handleSnapHover}
                 onMouseLeave={handleSnapHoverEnd}
-                className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-gray-900 hover:border-red-800"
-                title={
-                    useFullscreen()
-                        ? t("window.restore")
-                        : t("window.maximize")
-                }
+                className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-[#31363c] hover:border-red-800"
             >
-                <i className={`pi ${(windowState.isMaximized || windowState.isFullScreen) ? "pi-window-minimize" : "pi-window-maximize"} text-[.8em] relative top-[1px] end-[1px]`}></i>
-            </button> */}
+                <span className={`material-symbols-outlined text-[.8em]!`}>{maximized ? "collapse_content" : "crop_square"}</span>
+            </button>
             {/* Close */}
             <button
+                data-tauri-drag-region="false"
                 data-no-drag="true"
                 type="button"
                 onClick={handleClose}
                 className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-[#E81123] hover:border-red-800"
                 title={useMemo(() => { return t("window.close") }, [t])}
             >
-                <span className="material-symbols-outlined">close</span>
+                <span className="material-symbols-outlined text-[1.2em]!">close</span>
             </button>
         </div>
     );
@@ -153,7 +201,7 @@ function TopBar({ mode, setMode }: { mode: any, setMode: any }) {
             style={{ ["-webkit-app-region" as any]: "drag" }}
             onMouseDown={handleMouseDown}
         >
-            <div className="px-2 flex gap-2 items-center">
+            <div className="px-2 flex gap-2 items-center" data-tauri-drag-region="false">
                 <TopBarAppTitle title={useMemo(() => { return t("app.name") }, [t])} isMac={isMac} isWindows={isWindows} />
                 <TopBarCountDeckSelector />
                 <button

@@ -52,7 +52,7 @@
   "window.minimize": "Minimize Window",
   "window.maximize": "Maximize Window",
   "window.restore": "Restore Window",
-  "window.close": "Close Window",
+  "window.close": "Close",
   "lighting.connecting": "Connecting to lighting engine...",
   "lighting.ready": "Lighting engine ready",
   "lighting.notConnected": "Could not connect to lighting engine",
