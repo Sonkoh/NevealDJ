@@ -48,7 +48,7 @@ function NavSelect({
                 </span>
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_right</span>
             </SelectTrigger>
-            <SelectContent className="module text-white border border-white/10 max-w-[110px]">
+            <SelectContent className="module text-white border border-white/10 max-w-[110px]" data-tauri-drag-region="false">
                 <SelectGroup>
                     <SelectLabel className="font-semibold">{label}</SelectLabel>
                     {items.map((item) => (

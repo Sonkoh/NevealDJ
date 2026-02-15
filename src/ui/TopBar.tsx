@@ -143,7 +143,6 @@ function TopBarButtons({ isMac }: { isMac: boolean }) {
             {/* Minimize Window */}
             <button
                 data-tauri-drag-region="false"
-                data-no-drag="true"
                 type="button"
                 onClick={handleMinimize}
                 onMouseEnter={handleSnapHover}
@@ -156,7 +155,6 @@ function TopBarButtons({ isMac }: { isMac: boolean }) {
             {/* Maximize / Restore */}
             <button
                 data-tauri-drag-region="false"
-                data-no-drag="true"
                 type="button"
                 onClick={handleToggleMaximize}
                 onMouseEnter={handleSnapHover}
@@ -168,7 +166,6 @@ function TopBarButtons({ isMac }: { isMac: boolean }) {
             {/* Close */}
             <button
                 data-tauri-drag-region="false"
-                data-no-drag="true"
                 type="button"
                 onClick={handleClose}
                 className="border-0 h-full w-12 flex items-center justify-center bg-transparent text-gray-400 hover:bg-[#E81123] hover:border-red-800"
