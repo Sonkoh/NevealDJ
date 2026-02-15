@@ -39,7 +39,7 @@ function NavSelect({
             <SelectTrigger
                 showIcon={false}
                 data-tauri-drag-region="false"
-                className="no-drag border-0 outline-0 bg-transparent flex items-center justify-between gap-1 cursor-pointer p-0 m-0"
+                className="no-drag border-0 outline-none! ring-0! bg-transparent flex items-center justify-between gap-1 cursor-pointer p-0 m-0 h-[27px]!"
                 style={{ ["-webkit-app-region" as any]: "no-drag" }}
             >
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_left</span>
@@ -48,7 +48,7 @@ function NavSelect({
                 </span>
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_right</span>
             </SelectTrigger>
-            <SelectContent className="module text-white border border-white/10 max-w-[110px]" data-tauri-drag-region="false">
+            <SelectContent position="popper" className="module text-white border border-white/10 rounded" data-tauri-drag-region="false">
                 <SelectGroup>
                     <SelectLabel className="font-semibold">{label}</SelectLabel>
                     {items.map((item) => (
