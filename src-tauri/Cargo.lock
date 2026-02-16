@@ -2233,6 +2233,7 @@ dependencies = [
  "tauri-plugin-decorum",
  "tauri-plugin-fs",
  "tauri-plugin-opener",
+ "tokio",
 ]
 
 [[package]]

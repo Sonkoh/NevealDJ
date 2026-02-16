@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { DEFAULT_CONFIG } from "./config/config";
-import { useConfigValue } from "./config/ConfigContext";
+import { config } from "./config/ConfigContext";
 
 type LocaleStrings = Record<string, string>;
 
@@ -53,7 +53,7 @@ export const I18nContext = createContext<I18nContextValue>({
 });
 
 export const I18nProvider = ({ children }: { children: ReactNode }) => {
-  const configLanguage = useConfigValue((config) => config.language);
+  const configLanguage = config((config) => config.language);
   const language = resolveLanguage(configLanguage);
   const strings = useMemo(() => getLocaleStrings(configLanguage), [configLanguage]);
 

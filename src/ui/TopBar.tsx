@@ -1,5 +1,5 @@
 import NavSelect from "@/components/NavSelect";
-import { useConfig, useConfigValue } from "@/config/ConfigContext";
+import { useConfig, config } from "@/config/ConfigContext";
 import { isDeckCount } from "@/config/config";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -10,7 +10,7 @@ import { useMaximized } from "@/hooks/useMaximized";
 
 function TopBarCountDeckSelector() {
     const { t } = useI18n();
-    const visibleDeckCount = useConfigValue((config) => config.mixer.visibleDeckCount);
+    const visibleDeckCount = config((config) => config.mixer.visibleDeckCount);
     const { updateConfig } = useConfig();
     const handle = (value: string) => {
         const nextValue = Number(value);
@@ -204,7 +204,7 @@ function TopBar({ mode, setMode }: { mode: any, setMode: any }) {
                 <TopBarCountDeckSelector />
                 <button
                     data-tauri-drag-region="false"
-                    className="no-drag border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.8em] cursor-pointer"
+                    className="no-drag border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.8em] cursor-pointer relative top-px"
                     style={{ ["-webkit-app-region" as any]: "no-drag" }}
                 >
                     {useMemo(() => { return t("topbar.config") }, [t])}
