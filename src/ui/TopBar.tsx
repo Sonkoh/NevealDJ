@@ -49,19 +49,21 @@ function TopBarModeSelector({ mode, setMode }: { mode: any, setMode: any }) {
             {modeButtons.map((btn, _) => {
                 const active = btn.key === mode;
                 return (
-                    <button
-                        data-tauri-drag-region="false"
-                        key={btn.key}
-                        type="button"
-                        onClick={() => setMode(btn.key)}
-                        className={`no-drag module border-0 border-t-2 text-sm px-4 cursor-pointer flex items-center justify-center h-full ${active
-                            ? "border-emerald-400 text-emerald-200"
-                            : "border-transparent text-gray-500 hover:text-gray-300"
-                            }`}
-                        style={{ ["-webkit-app-region" as any]: "no-drag" }}
-                    >
-                        {btn.label}
-                    </button>
+                    <div className="w-[150px]">
+                        <button
+                            data-tauri-drag-region="false"
+                            key={btn.key}
+                            type="button"
+                            onClick={() => setMode(btn.key)}
+                            className={`no-drag module border-0 border-t-2 text-sm px-4 cursor-pointer flex items-center justify-center h-full ${_%2==0?"float-end":null} ${active
+                                ? "border-emerald-400 text-emerald-200"
+                                : "border-transparent text-gray-500 hover:text-gray-300"
+                                }`}
+                            style={{ ["-webkit-app-region" as any]: "no-drag" }}
+                        >
+                            {btn.label}
+                        </button>
+                    </div>
                 );
             })}
         </main>

@@ -12,7 +12,7 @@ function StackedWaveform({ deck }: { deck: number }) {
 function DJMode() {
     var decks: number[] = Array.from({ length: config((config) => config.mixer.visibleDeckCount) }, (_, i) => i + 1);
 
-    const evenDecks = decks.filter((deckId: number) => deckId % 2 == 1).reverse();
+    const evenDecks = decks.filter((deckId: number) => deckId % 2 == 1);
     const oddDecks = decks.filter((deckId: number) => deckId % 2 == 0);
 
     decks = [...evenDecks, ...oddDecks];
@@ -23,13 +23,13 @@ function DJMode() {
                 <StackedWaveform deck={deck} />
             ))}
             <main className="grid grid-cols-[1fr_auto_1fr]">
-                <main>
+                <main className="flex flex-col">
                     {evenDecks.map((deck) => (
                         <Deck deck={deck} />
                     ))}
                 </main>
                 <Mixer decks={decks} />
-                <main>
+                <main className="flex flex-col">
                     {oddDecks.map((deck) => (
                         <Deck deck={deck} />
                     ))}
