@@ -131,12 +131,12 @@ function DeckLoopPanel({ deck }: { deck: number }) {
 function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispatch<React.SetStateAction<DeckData | null>> }) {
     const [loading, setLoading] = useState<boolean>(false);
     const { selectedTrack, setSelectedTrack } = useBrowser();
+    const { t } = useI18n();
     const notify = useNotify();
     const onClick = () => {
         if (!selectedTrack) return;
         setLoading(true);
         (async () => {
-
             try {
                 const data = await invoke<DeckData>("load_deck", { deck, path: selectedTrack.path });
                 setData(data)
@@ -149,10 +149,10 @@ function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispat
     }
 
     return (
-        <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white"
+        <button className={`w-full module text-[.6em] cursor-pointer flex items-center justify-center h-6 border-t-2 ${(!loading && !!selectedTrack) ? "border-white/70 active:bg-[#020409]! active:border-white text-white" : "border-white/20 text-white/70"}`}
             onClick={onClick}
-            disabled={loading}>
-            {loading ? "LOADING" : "LOAD"}
+            disabled={loading || !selectedTrack}>
+            {loading ? useMemo(() => t("deck.loadingTrack"), [t]) : useMemo(() => t("deck.load"), [t])}
         </button>
     );
 }
@@ -160,7 +160,7 @@ function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispat
 function DeckVinylFader({ deck }: { deck: number }) {
     return (
         <Fader progressive ticks={8} max={255} min={0} value={0} onChange={() => { }} className="m-0! h-full! max-h-full!" />
-    )
+    );
 }
 
 

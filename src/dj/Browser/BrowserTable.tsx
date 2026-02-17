@@ -20,6 +20,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { type Track } from "../shared";
 import { useBrowser } from "./BrowserContext";
+import { useI18n } from "@/i18n";
 
 type Props = { path: string | null };
 
@@ -42,6 +43,7 @@ export default function BrowserTable({ path }: Props) {
     const [globalFilter, setGlobalFilter] = useState("");
     const { selectedTrack, setSelectedTrack } = useBrowser();
     const notify = useNotify();
+    const {t} = useI18n();
 
     useEffect(() => {
         if (!path) return setSelectedTrack(null);
@@ -70,7 +72,7 @@ export default function BrowserTable({ path }: Props) {
         () => [
             {
                 accessorKey: "preview",
-                header: "Preview",
+                header: t("browser.preview"),
                 size: 260,
                 enableSorting: false,
                 enableResizing: false,
@@ -78,19 +80,19 @@ export default function BrowserTable({ path }: Props) {
             },
             {
                 accessorKey: "title",
-                header: "Titulo",
+                header: t("browser.title"),
                 size: 260,
                 cell: (ctx) => (ctx.getValue() as string) ?? "-",
             },
             {
                 accessorKey: "artist",
-                header: "Artista",
+                header: t("browser.artist"),
                 size: 220,
                 cell: (ctx) => (ctx.getValue() as string) ?? "-",
             },
             {
                 accessorKey: "bpm",
-                header: "BPM",
+                header: t("browser.bpm"),
                 size: 20,
                 enableResizing: false,
                 cell: (ctx) => {
@@ -100,7 +102,7 @@ export default function BrowserTable({ path }: Props) {
             },
             {
                 accessorKey: "duration",
-                header: "Duracion",
+                header: t("browser.duration"),
                 size: 60,
                 enableResizing: false,
                 cell: (ctx) => {
@@ -112,7 +114,7 @@ export default function BrowserTable({ path }: Props) {
                 },
             }
         ],
-        []
+        [t]
     );
 
     const [columnSizing, setColumnSizing] = useState<Record<string, number>>({});
