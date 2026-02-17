@@ -16,7 +16,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init());
 
     builder
-        .invoke_handler(tauri::generate_handler![dj::commands::deck::get_deck])
+        .invoke_handler(tauri::generate_handler![
+            dj::commands::deck::get_deck,
+            dj::commands::deck::get_browser,
+            dj::commands::deck::get_browser_tracks,
+            dj::commands::deck::get_browser_track
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

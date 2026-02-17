@@ -2,6 +2,7 @@ import Fader from "@/components/Fader";
 import { useI18n } from "@/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
+import { Track } from "./shared";
 
 function DeckPitchFader({ deck }: { deck: number }) {
     return (
@@ -12,13 +13,6 @@ function DeckPitchFader({ deck }: { deck: number }) {
             <b className="text-[.6em] text-gray-400">TEMPO</b>
         </div>
     );
-}
-
-interface Track {
-    title: string,
-    artist: string,
-    bpm: number,
-    duration: number,
 }
 
 interface DeckData {
@@ -135,7 +129,6 @@ function Deck({ deck }: { deck: number }) {
     useEffect(() => {
         (async () => {
             const deckData = await invoke<DeckData>("get_deck", { id: deck });
-            console.log(deckData)
             setData(deckData);
         })();
     }, [deck]);

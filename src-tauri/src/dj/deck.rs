@@ -1,31 +1,5 @@
-
+use crate::dj::track::Track;
 use serde::Serialize;
-
-#[derive(Clone, Serialize)]
-pub struct Track {
-    title: String,
-    artist: String,
-    bpm: f64,
-    duration: f64,
-}
-
-impl Track {
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    pub fn artist(&self) -> &str {
-        &self.artist
-    }
-
-    pub fn bpm(&self) -> f64 {
-        self.bpm
-    }
-
-    pub fn duration(&self) -> f64 {
-        self.duration
-    }
-}
 
 #[derive(Clone, Serialize)]
 pub struct Deck {
