@@ -5,12 +5,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Track } from "./shared";
 
 function DeckPitchFader({ deck }: { deck: number }) {
+    const { t } = useI18n();
     return (
-        <div className="module p-1 flex flex-col items-center">
+        <div className="module p-1 flex flex-col items-center gap-2">
             <div className="flex-1">
-                <Fader />
+                <Fader className="m-0! h-full! max-h-full!" />
             </div>
-            <b className="text-[.6em] text-gray-400">TEMPO</b>
+            <b className="text-[.6em] text-gray-400">{useMemo(() => ( t("deck.tempo")), [t])}</b>
         </div>
     );
 }
@@ -60,7 +61,7 @@ function DeckHotCues({ deck }: { deck: number }) {
 function DeckJogWheel({ deck }: { deck: number }) {
     return (
         <div className="rounded-full module-1 shadow">
-            <div className="col-start-1 row-start-1 size-[80px] rounded-full border-8 border-white mask-conic-from-95% mask-conic-to-95% cursor-grab active:cursor-grabbing">
+            <div className="col-start-1 row-start-1 size-[110px] rounded-full border-11 border-white mask-conic-from-95% mask-conic-to-95% cursor-grab active:cursor-grabbing">
             </div>
         </div>
     );
@@ -75,18 +76,28 @@ function DeckWaveform({ deck }: { deck: number }) {
 
 function DeckButtons({ deck }: { deck: number }) {
     return (
-        <main className="w-full grid grid-cols-3">
-            <button className="module cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                <span className="material-symbols-outlined text-[1.2em]!" style={{ fontVariationSettings: "'FILL' 1" }}>play_pause</span>
-                {/* <span className="material-symbols-outlined text-[.7em]!" style={{ fontVariationSettings: "'FILL' 1" }}>pause</span> */}
-            </button>
-            <button className="module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                CUE
-            </button>
-            <button className="module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                SYNC
-            </button>
-        </main>
+        <div className="flex flex-col gap-1 w-20 h-full">
+            <main className="px-px pb-px">
+                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+                    <span className="material-symbols-outlined text-[2em]!" style={{ fontVariationSettings: "'FILL' 1" }}>play_pause</span>
+                </button>
+            </main>
+            <main className="px-px pb-px">
+                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+                    CUE
+                </button>
+            </main>
+            <main className="px-px pb-px">
+                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+                    SYNC
+                </button>
+            </main>
+            <main className="px-px pb-px">
+                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+                    SLIP
+                </button>
+            </main>
+        </div>
     );
 }
 
@@ -117,14 +128,23 @@ function DeckLoopPanel({ deck }: { deck: number }) {
 
 function DeckLoadButton({ deck }: { deck: number }) {
     return (
-        <button className="cursor-pointer module-1">Load</button>
+        <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+            LOAD
+        </button>
     );
+}
+
+function DeckVinylFader({ deck }: { deck: number }) {
+    return (
+        <Fader progressive ticks={8} max={255} min={0} value={0} onChange={() => {}} className="m-0! h-full! max-h-full!" />
+    )
 }
 
 
 function Deck({ deck }: { deck: number }) {
     const [data, setData] = useState<DeckData | null>(null);
     const order = deck % 2 == 0 ? "flex-row-reverse" : "flex-row";
+    const norder = deck % 2 == 1 ? "flex-row-reverse" : "flex-row";
 
     useEffect(() => {
         (async () => {
@@ -143,16 +163,24 @@ function Deck({ deck }: { deck: number }) {
                     <DeckHotCues deck={deck} />
                 </div>
                 <main className={`flex ${order}`}>
-                    <main className="flex-1 p-2 module flex items-center">
-                        <DeckLoadButton deck={deck} />
-                        <DeckLoopPanel deck={deck} />
-                    </main>
-                    <main className="flex flex-col">
-                        <div className="module p-2">
-                            <DeckJogWheel deck={deck} />
-                        </div>
+                    <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
                         <DeckButtons deck={deck} />
+                        <DeckLoopPanel deck={deck} />
+                        <div className="flex flex-col gap-1 w-15 h-full items-center">
+                            <main className="px-px pb-px w-full">
+                                <DeckLoadButton deck={deck} />
+                            </main>
+                            <div className="flex-1 flex flex-col gap-1">
+                                <b className="text-[.6em] text-gray-400 flex">VINYL</b>
+                                <div className="flex-1">
+                                    <DeckVinylFader deck={deck} />
+                                </div>
+                            </div>
+                        </div>
                     </main>
+                    <div className="module p-2">
+                        <DeckJogWheel deck={deck} />
+                    </div>
                 </main>
             </main>
         </main>

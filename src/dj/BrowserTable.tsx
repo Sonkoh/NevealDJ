@@ -39,9 +39,11 @@ export default function BrowserTable({ path }: Props) {
     const [tracks, setTracks] = useState<TableTrack[]>([]);
     const [sorting, setSorting] = useState<SortingState>([]);
     const [globalFilter, setGlobalFilter] = useState("");
+    const [selectedTrack, setSelectedTrack] = useState<Track|null>(null);
     const notify = useNotify();
 
     useEffect(() => {
+        if (!path) return setSelectedTrack(null);
         (async () => {
             try {
                 const data = await invoke<Track[]>("get_browser_tracks", { path });
@@ -164,7 +166,7 @@ export default function BrowserTable({ path }: Props) {
     const rowVirtualizer = useVirtualizer({
         count: rows.length,
         getScrollElement: () => parentRef.current,
-        estimateSize: () => 34,
+        estimateSize: () => 30,
         overscan: 12,
     });
 
@@ -317,14 +319,31 @@ export default function BrowserTable({ path }: Props) {
                     <div style={{ height: totalSize, width: "100%", position: "relative" }}>
                         {virtualRows.map((vr) => {
                             const row = rows[vr.index];
+                            const isSelected =
+                                selectedTrack != null &&
+                                selectedTrack.title === row.original.title &&
+                                selectedTrack.artist === row.original.artist &&
+                                selectedTrack.bpm === row.original.bpm &&
+                                selectedTrack.duration === row.original.duration &&
+                                selectedTrack.created_at === row.original.created_at;
+
                             return (
                                 <div
                                     key={row.id}
-                                    className={`absolute left-0 flex w-full border-b cursor-pointer ${vr.index % 2 ? "module-1" : "bg-white/1"
-                                        } hover:bg-muted/20`}
+                                    className={`absolute left-0 flex w-full border-b cursor-pointer ${isSelected ? "" : "hover:bg-muted/20"}`}
+                                    onClick={() =>
+                                        setSelectedTrack({
+                                            title: row.original.title,
+                                            artist: row.original.artist,
+                                            bpm: row.original.bpm,
+                                            duration: row.original.duration,
+                                            created_at: row.original.created_at,
+                                        })
+                                    }
                                     style={{
                                         transform: `translateY(${vr.start}px)`,
                                         height: vr.size,
+                                        ...(isSelected ? { backgroundColor: "#0e1116" } : {}),
                                     }}
                                 >
                                     {row.getVisibleCells().map((cell) => (

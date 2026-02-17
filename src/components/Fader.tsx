@@ -94,7 +94,7 @@ function Fader({
             ))}
           </div>
           <div
-            className={`absolute top-1/2 h-6 w-${handleSize} bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10`}
+            className={`absolute top-1/2 h-6 w-2 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10`}
             style={{ left: `${normalized * 100}%` }}
             title={title}
           />
@@ -112,7 +112,7 @@ function Fader({
             })}
           </div>
           <div
-            className={`absolute left-1/2 w-6 h-${handleSize} bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10`}
+            className={`absolute left-1/2 w-6 h-1.5 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10`}
             style={{ top: `${(1 - normalized) * 100}%` }}
             title={title}
           />
