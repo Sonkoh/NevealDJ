@@ -1,4 +1,5 @@
 export interface Track {
+    path: string,
     title: string,
     artist: string,
     bpm: number,

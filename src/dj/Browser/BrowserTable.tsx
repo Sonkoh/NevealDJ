@@ -18,16 +18,17 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Input } from "@/components/ui/input";
 import { invoke } from "@tauri-apps/api/core";
 import { useNotify } from "@/notifications/NotificationsContext";
-import { Track } from "./shared";
+import { type Track } from "../shared";
+import { useBrowser } from "./BrowserContext";
 
 type Props = { path: string | null };
 
-const STORAGE_KEY = "browserTable.columnSizing.v1";
 const MIN_COL_WIDTH = 72;
 const STATIC_WIDTH_COLUMN_IDS = new Set(["preview", "bpm", "duration"]);
 
 interface TableTrack {
     preview: null,
+    path: string,
     title: string,
     artist: string,
     bpm: number,
@@ -39,7 +40,7 @@ export default function BrowserTable({ path }: Props) {
     const [tracks, setTracks] = useState<TableTrack[]>([]);
     const [sorting, setSorting] = useState<SortingState>([]);
     const [globalFilter, setGlobalFilter] = useState("");
-    const [selectedTrack, setSelectedTrack] = useState<Track|null>(null);
+    const { selectedTrack, setSelectedTrack } = useBrowser();
     const notify = useNotify();
 
     useEffect(() => {
@@ -47,14 +48,16 @@ export default function BrowserTable({ path }: Props) {
         (async () => {
             try {
                 const data = await invoke<Track[]>("get_browser_tracks", { path });
-                setTracks(data.map(track => ({
+                const table_track = data.map(track => ({
                     preview: null,
+                    path: track.path,
                     title: track.title,
                     artist: track.artist,
                     bpm: track.bpm,
                     duration: track.duration,
                     created_at: track.created_at
-                } as TableTrack)));
+                } as TableTrack));
+                setTracks(table_track);
             } catch (e) {
                 const message = e instanceof Error ? e.message : String(e);
                 notify({ message, kind: "error" });
@@ -112,22 +115,7 @@ export default function BrowserTable({ path }: Props) {
         []
     );
 
-    const [columnSizing, setColumnSizing] = useState<Record<string, number>>(() => {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            return raw ? JSON.parse(raw) : {};
-        } catch {
-            return {};
-        }
-    });
-
-    useEffect(() => {
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(columnSizing));
-        } catch {
-            // ignore
-        }
-    }, [columnSizing]);
+    const [columnSizing, setColumnSizing] = useState<Record<string, number>>({});
 
     const table = useReactTable({
         data: tracks,
@@ -147,11 +135,10 @@ export default function BrowserTable({ path }: Props) {
         globalFilterFn: (row, _columnId, filterValue) => {
             const q = String(filterValue ?? "").toLowerCase().trim();
             if (!q) return true;
-            const t = row.original as Record<string, unknown>;
+            const t = row.original;
             const hay = [
                 t.title,
                 t.artist,
-                t.path,
                 String(t.bpm ?? ""),
                 String(t.duration ?? ""),
             ]
@@ -331,14 +318,16 @@ export default function BrowserTable({ path }: Props) {
                                 <div
                                     key={row.id}
                                     className={`absolute left-0 flex w-full border-b cursor-pointer ${isSelected ? "" : "hover:bg-muted/20"}`}
-                                    onClick={() =>
+                                    onClick={() => {
                                         setSelectedTrack({
+                                            path: row.original.path,
                                             title: row.original.title,
                                             artist: row.original.artist,
                                             bpm: row.original.bpm,
                                             duration: row.original.duration,
                                             created_at: row.original.created_at,
                                         })
+                                    }
                                     }
                                     style={{
                                         transform: `translateY(${vr.start}px)`,

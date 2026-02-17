@@ -3,6 +3,8 @@ import { useI18n } from "@/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
 import { Track } from "./shared";
+import { useBrowser } from "./Browser/BrowserContext";
+import { useNotify } from "@/notifications/NotificationsContext";
 
 function DeckPitchFader({ deck }: { deck: number }) {
     const { t } = useI18n();
@@ -11,7 +13,7 @@ function DeckPitchFader({ deck }: { deck: number }) {
             <div className="flex-1">
                 <Fader className="m-0! h-full! max-h-full!" />
             </div>
-            <b className="text-[.6em] text-gray-400">{useMemo(() => ( t("deck.tempo")), [t])}</b>
+            <b className="text-[.6em] text-gray-400">{useMemo(() => (t("deck.tempo")), [t])}</b>
         </div>
     );
 }
@@ -126,17 +128,36 @@ function DeckLoopPanel({ deck }: { deck: number }) {
     );
 }
 
-function DeckLoadButton({ deck }: { deck: number }) {
+function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispatch<React.SetStateAction<DeckData | null>> }) {
+    const [loading, setLoading] = useState<boolean>(false);
+    const { selectedTrack, setSelectedTrack } = useBrowser();
+    const notify = useNotify();
+    const onClick = () => {
+        setLoading(true);
+        (async () => {
+            try {
+                const data = await invoke<DeckData>("load_deck", { deck, track: selectedTrack });
+                setData(data)
+            } catch (e) {
+                const message = e instanceof Error ? e.message : String(e);
+                notify({ message, kind: "error" });
+            }
+            setLoading(false);
+        })();
+    }
+
     return (
-        <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-            LOAD
+        <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white"
+            onClick={onClick}
+            disabled={loading}>
+            {loading ? "LOADING" : "LOAD"}
         </button>
     );
 }
 
 function DeckVinylFader({ deck }: { deck: number }) {
     return (
-        <Fader progressive ticks={8} max={255} min={0} value={0} onChange={() => {}} className="m-0! h-full! max-h-full!" />
+        <Fader progressive ticks={8} max={255} min={0} value={0} onChange={() => { }} className="m-0! h-full! max-h-full!" />
     )
 }
 
@@ -168,7 +189,7 @@ function Deck({ deck }: { deck: number }) {
                         <DeckLoopPanel deck={deck} />
                         <div className="flex flex-col gap-1 w-15 h-full items-center">
                             <main className="px-px pb-px w-full">
-                                <DeckLoadButton deck={deck} />
+                                <DeckLoadButton deck={deck} setData={setData} />
                             </main>
                             <div className="flex-1 flex flex-col gap-1">
                                 <b className="text-[.6em] text-gray-400 flex">VINYL</b>

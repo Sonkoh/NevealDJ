@@ -4,6 +4,7 @@ use std::time::UNIX_EPOCH;
 
 #[derive(Clone, Serialize)]
 pub struct Track {
+    path: String,
     title: String,
     artist: String,
     bpm: f64,
@@ -26,6 +27,7 @@ impl Track {
             .unwrap_or(0);
 
         Self {
+            path: path.to_string_lossy().into_owned(),
             title,
             artist: String::new(),
             bpm: 0.0,

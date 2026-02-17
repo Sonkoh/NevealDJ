@@ -1,7 +1,8 @@
 import { config } from "@/config/ConfigContext";
 import Deck from "./Deck";
 import Mixer from "./Mixer";
-import Browser from "./Browser";
+import Browser from "./Browser/Browser";
+import { BrowserProvider } from "./Browser/BrowserContext";
 
 function StackedWaveform({ deck }: { deck: number }) {
     return (
@@ -18,25 +19,27 @@ function DJMode() {
     decks = [...evenDecks, ...oddDecks];
 
     return (
-        <main className="h-full flex flex-col">
-            {decks.map((deck) => (
-                <StackedWaveform deck={deck} />
-            ))}
-            <main className="grid grid-cols-[1fr_auto_1fr]">
-                <main className="flex flex-col">
-                    {evenDecks.map((deck) => (
-                        <Deck deck={deck} />
-                    ))}
+        <BrowserProvider>
+            <main className="h-full flex flex-col">
+                {decks.map((deck) => (
+                    <StackedWaveform deck={deck} />
+                ))}
+                <main className="grid grid-cols-[1fr_auto_1fr]">
+                    <main className="flex flex-col">
+                        {evenDecks.map((deck) => (
+                            <Deck deck={deck} />
+                        ))}
+                    </main>
+                    <Mixer decks={decks} />
+                    <main className="flex flex-col">
+                        {oddDecks.map((deck) => (
+                            <Deck deck={deck} />
+                        ))}
+                    </main>
                 </main>
-                <Mixer decks={decks} />
-                <main className="flex flex-col">
-                    {oddDecks.map((deck) => (
-                        <Deck deck={deck} />
-                    ))}
-                </main>
+                <Browser />
             </main>
-            <Browser />
-        </main>
+        </BrowserProvider>
     );
 }
 
