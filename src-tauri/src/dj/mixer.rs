@@ -54,7 +54,17 @@ impl Mixer {
             .find(|ch| channel == ch.source.id())
     }
 
+    pub fn get_channel_mut(&mut self, channel: u8) -> Option<&mut MixerChannel> {
+        self.channels
+            .iter_mut()
+            .find(|ch| channel == ch.source.id())
+    }
+
     pub fn get_deck(&self, channel: u8) -> Option<&Deck> {
         self.get_channel(channel).map(|ch| &ch.source)
+    }
+
+    pub fn get_deck_mut(&mut self, channel: u8) -> Option<&mut Deck> {
+        self.get_channel_mut(channel).map(|ch| &mut ch.source)
     }
 }

@@ -1,8 +1,7 @@
-use crate::dj::deck::Deck;
 use std::sync::Arc;
 
 use super::mixer::Mixer;
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 #[derive(Clone)]
 pub struct WorkspaceHandler {
@@ -16,7 +15,11 @@ impl WorkspaceHandler {
         }
     }
 
-    pub async fn mixer(&self) -> tokio::sync::RwLockReadGuard<'_, Mixer> {
-        return self.mixer.read().await;
+    pub async fn mixer(&self) -> RwLockReadGuard<'_, Mixer> {
+        self.mixer.read().await
+    }
+
+    pub async fn mixer_mut(&self) -> RwLockWriteGuard<'_, Mixer> {
+        self.mixer.write().await
     }
 }

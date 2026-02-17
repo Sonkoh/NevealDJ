@@ -34,4 +34,8 @@ impl Deck {
     pub fn track(&self) -> Option<&Track> {
         self.track.as_ref()
     }
+
+    pub fn set_track (&mut self, track: Track) {
+        self.track = Some(track);
+    }
 }

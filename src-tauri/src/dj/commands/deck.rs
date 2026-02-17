@@ -84,3 +84,28 @@ fn is_audio_file(path: &Path) -> bool {
         .iter()
         .any(|allowed| ext.eq_ignore_ascii_case(allowed))
 }
+
+#[tauri::command]
+pub async fn load_deck(workspace: State<'_, WorkspaceHandler>, deck: u8, path: String ) -> Result<Option<Deck>, String> {
+    let file_path = Path::new(&path);
+
+    if !file_path.exists() {
+        return Err(format!("El archivo no existe: '{}'", path));
+    }
+
+    if !file_path.is_file() {
+        return Err(format!("El path no corresponde a un archivo: '{}'", path));
+    }
+
+    if !is_audio_file(file_path) {
+        return Err(format!("El archivo no es un audio valido: '{}'", path));
+    }
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    deck.set_track(Track::from_path(file_path));
+    Ok(Some(deck.clone()))
+}

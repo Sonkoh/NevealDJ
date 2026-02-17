@@ -133,10 +133,12 @@ function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispat
     const { selectedTrack, setSelectedTrack } = useBrowser();
     const notify = useNotify();
     const onClick = () => {
+        if (!selectedTrack) return;
         setLoading(true);
         (async () => {
+
             try {
-                const data = await invoke<DeckData>("load_deck", { deck, track: selectedTrack });
+                const data = await invoke<DeckData>("load_deck", { deck, path: selectedTrack.path });
                 setData(data)
             } catch (e) {
                 const message = e instanceof Error ? e.message : String(e);
