@@ -1,12 +1,12 @@
 import Fader from "@/components/Fader";
 import { useI18n } from "@/i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Track } from "./shared";
 import { useBrowser } from "./Browser/BrowserContext";
 import { useNotify } from "@/notifications/NotificationsContext";
 
-function DeckPitchFader({ deck }: { deck: number }) {
+function DeckPitchFader() {
     const { t } = useI18n();
     return (
         <div className="module p-1 flex flex-col items-center gap-2">
@@ -25,20 +25,36 @@ interface DeckData {
     track: Track | null
 }
 
-function DeckTopBar({ deck, data }: { deck: number, data: DeckData | null }) {
+interface DeckContextValue {
+    data: DeckData;
+    setData: Dispatch<SetStateAction<DeckData>>;
+}
+
+const DeckContext = createContext<DeckContextValue | null>(null);
+
+function useDeckContext() {
+    const ctx = useContext(DeckContext);
+    if (!ctx) {
+        throw new Error("useDeckContext debe usarse dentro de DeckContext.Provider");
+    }
+    return ctx;
+}
+
+function DeckTopBar() {
     const { t } = useI18n();
+    const { data } = useDeckContext();
     const noTrack = useMemo(() => { return t("deck.noTrack") }, [t]);
     return (
         <main className="flex flex-row">
             <div className="module-1 flex px-2 items-center">
-                <span className="text-[.8em]">{deck}</span>
+                <span className="text-[.8em]">{data.id}</span>
             </div>
             <div className="flex-1 module-1 p-1">
-                <h1 className="text-[.8em] text-white/90">{data ? (data.track?.title ?? noTrack) : ""}</h1>
+                <h1 className="text-[.8em] text-white/90">{data.track?.title ?? noTrack}</h1>
                 <div className="flex justify-between w-full">
-                    <p className="text-white/70 text-[.6em]">{data ? data.track?.artist : ""} {data ? `${data.track?.bpm} BPM` : null}</p>
+                    <p className="text-white/70 text-[.6em]">{data.track?.artist ?? ""} {data.track ? `${data.track.bpm} BPM` : null}</p>
                     <p>
-                        <span>{data ? `-adasd` : null}</span>
+                        <span>-adasd</span>
                         <span>00:00.00</span>
                     </p>
                 </div>
@@ -47,7 +63,7 @@ function DeckTopBar({ deck, data }: { deck: number, data: DeckData | null }) {
     );
 }
 
-function DeckHotCues({ deck }: { deck: number }) {
+function DeckHotCues() {
     return (
         <main className="flex flex-row">
             {["A", "B", "C", "D", "E", "F", "G", "H"].map((hotCue) => (
@@ -60,7 +76,7 @@ function DeckHotCues({ deck }: { deck: number }) {
     );
 }
 
-function DeckJogWheel({ deck }: { deck: number }) {
+function DeckJogWheel() {
     return (
         <div className="rounded-full module-1 shadow">
             <div className="col-start-1 row-start-1 size-[110px] rounded-full border-11 border-white mask-conic-from-95% mask-conic-to-95% cursor-grab active:cursor-grabbing">
@@ -69,41 +85,80 @@ function DeckJogWheel({ deck }: { deck: number }) {
     );
 }
 
-function DeckWaveform({ deck }: { deck: number }) {
+function DeckWaveform() {
     return (
         <div className="module-1 h-6 w-full"></div>
     );
 }
 
+function DeckButtonsPlayPause() {
+    const notify = useNotify();
+    const { data, setData } = useDeckContext();
 
-function DeckButtons({ deck }: { deck: number }) {
+    const onClick = () => {
+        (async () => {
+            try {
+                const res = await invoke<DeckData>(!data.playing ? "play_deck" : "pause_deck", { deck: data.id });
+                setData((prev) => res ?? prev);
+            } catch (e) {
+                const message = e instanceof Error ? e.message : String(e);
+                notify({ message, kind: "error" });
+            }
+        })();
+    }
+
+    return (
+        <main className="px-px pb-px">
+            <button className={`w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${!data.playing ? "border-green-400/70 active:border-green" : "border-red-400/70 active:border-red-400"}`} onClick={onClick}>
+                <span className={`material-symbols-outlined text-[2em]! ${!data.playing ? "text-green-400" : "text-red-400"}`} style={{ fontVariationSettings: "'FILL' 1" }}>{data.playing ? "pause" : "play_arrow"}</span>
+            </button>
+        </main>
+    );
+}
+
+
+function DeckButtonsCue() {
+    return (
+        <main className="px-px pb-px">
+            <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+                CUE
+            </button>
+        </main>
+    );
+}
+
+function DeckButtonsSync() {
+    return (
+        <main className="px-px pb-px">
+            <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+                SYNC
+            </button>
+        </main>
+    );
+}
+
+function DeckButtonsSlip() {
+    return (
+        <main className="px-px pb-px">
+            <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+                SLIP
+            </button>
+        </main>
+    );
+}
+
+function DeckButtons() {
     return (
         <div className="flex flex-col gap-1 w-20 h-full">
-            <main className="px-px pb-px">
-                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                    <span className="material-symbols-outlined text-[2em]!" style={{ fontVariationSettings: "'FILL' 1" }}>play_pause</span>
-                </button>
-            </main>
-            <main className="px-px pb-px">
-                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                    CUE
-                </button>
-            </main>
-            <main className="px-px pb-px">
-                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                    SYNC
-                </button>
-            </main>
-            <main className="px-px pb-px">
-                <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                    SLIP
-                </button>
-            </main>
+            <DeckButtonsPlayPause/>
+            <DeckButtonsCue/>
+            <DeckButtonsSync/>
+            <DeckButtonsSlip/>
         </div>
     );
 }
 
-function DeckLoopPanel({ deck }: { deck: number }) {
+function DeckLoopPanel() {
     return (
         <main className="flex flex-col p-px w-20 h-full">
             <main className="grid grid-cols-2">
@@ -128,9 +183,10 @@ function DeckLoopPanel({ deck }: { deck: number }) {
     );
 }
 
-function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispatch<React.SetStateAction<DeckData | null>> }) {
+function DeckLoadButton() {
     const [loading, setLoading] = useState<boolean>(false);
-    const { selectedTrack, setSelectedTrack } = useBrowser();
+    const { selectedTrack } = useBrowser();
+    const { data, setData } = useDeckContext();
     const { t } = useI18n();
     const notify = useNotify();
     const onClick = () => {
@@ -138,8 +194,8 @@ function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispat
         setLoading(true);
         (async () => {
             try {
-                const data = await invoke<DeckData>("load_deck", { deck, path: selectedTrack.path });
-                setData(data)
+                const res = await invoke<DeckData>("load_deck", { deck: data.id, path: selectedTrack.path });
+                setData((prev) => res ?? prev)
             } catch (e) {
                 const message = e instanceof Error ? e.message : String(e);
                 notify({ message, kind: "error" });
@@ -157,7 +213,7 @@ function DeckLoadButton({ deck, setData }: { deck: number, setData: React.Dispat
     );
 }
 
-function DeckVinylFader({ deck }: { deck: number }) {
+function DeckVinylFader() {
     return (
         <Fader progressive ticks={8} max={255} min={0} value={0} onChange={() => { }} className="m-0! h-full! max-h-full!" />
     );
@@ -165,7 +221,14 @@ function DeckVinylFader({ deck }: { deck: number }) {
 
 
 function Deck({ deck }: { deck: number }) {
-    const [data, setData] = useState<DeckData | null>(null);
+    const DEFAULT_DECK = {
+        id: deck,
+        playback: 0,
+        playing: false,
+        track: null
+    } as DeckData;
+
+    const [data, setData] = useState<DeckData>(DEFAULT_DECK);
     const order = deck % 2 == 0 ? "flex-row-reverse" : "flex-row";
     const norder = deck % 2 == 1 ? "flex-row-reverse" : "flex-row";
 
@@ -177,36 +240,38 @@ function Deck({ deck }: { deck: number }) {
     }, [deck]);
 
     return (
-        <main className={`flex h-full ${order}`}>
-            <DeckPitchFader deck={deck} />
-            <main className="flex-1 flex flex-col">
-                <DeckTopBar deck={deck} data={data} />
-                <DeckWaveform deck={deck} />
-                <div className="module-1">
-                    <DeckHotCues deck={deck} />
-                </div>
-                <main className={`flex ${order}`}>
-                    <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
-                        <DeckButtons deck={deck} />
-                        <DeckLoopPanel deck={deck} />
-                        <div className="flex flex-col gap-1 w-15 h-full items-center">
-                            <main className="px-px pb-px w-full">
-                                <DeckLoadButton deck={deck} setData={setData} />
-                            </main>
-                            <div className="flex-1 flex flex-col gap-1">
-                                <b className="text-[.6em] text-gray-400 flex">VINYL</b>
-                                <div className="flex-1">
-                                    <DeckVinylFader deck={deck} />
+        <DeckContext.Provider value={{ data, setData }}>
+            <main className={`flex h-full ${order}`}>
+                <DeckPitchFader/>
+                <main className="flex-1 flex flex-col">
+                    <DeckTopBar/>
+                    <DeckWaveform/>
+                    <div className="module-1">
+                        <DeckHotCues/>
+                    </div>
+                    <main className={`flex ${order}`}>
+                        <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
+                            <DeckButtons/>
+                            <DeckLoopPanel/>
+                            <div className="flex flex-col gap-1 w-15 h-full items-center">
+                                <main className="px-px pb-px w-full">
+                                    <DeckLoadButton/>
+                                </main>
+                                <div className="flex-1 flex flex-col gap-1">
+                                    <b className="text-[.6em] text-gray-400 flex">VINYL</b>
+                                    <div className="flex-1">
+                                        <DeckVinylFader/>
+                                    </div>
                                 </div>
                             </div>
+                        </main>
+                        <div className="module p-2">
+                            <DeckJogWheel/>
                         </div>
                     </main>
-                    <div className="module p-2">
-                        <DeckJogWheel deck={deck} />
-                    </div>
                 </main>
             </main>
-        </main>
+        </DeckContext.Provider>
     );
 }
 

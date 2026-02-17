@@ -1,3 +1,4 @@
+pub mod audio_engine;
 pub mod deck;
 pub mod commands;
 pub mod mixer;

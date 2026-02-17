@@ -101,11 +101,80 @@ pub async fn load_deck(workspace: State<'_, WorkspaceHandler>, deck: u8, path: S
         return Err(format!("El archivo no es un audio valido: '{}'", path));
     }
 
+    if workspace.mixer().await.get_deck(deck).is_none() {
+        return Ok(None);
+    }
+
+    {
+        let audio_engine = workspace.audio_engine();
+        audio_engine.load_deck(deck, file_path)?;
+    }
+
     let mut mixer = workspace.mixer_mut().await;
-    let Some(deck) = mixer.get_deck_mut(deck) else {
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
         return Ok(None);
     };
 
-    deck.set_track(Track::from_path(file_path));
-    Ok(Some(deck.clone()))
+    deck_state.set_track(Track::from_path(file_path));
+    deck_state.set_playing(false);
+    deck_state.set_playback(0.0);
+    Ok(Some(deck_state.clone()))
+}
+
+#[tauri::command]
+pub async fn play_deck(workspace: State<'_, WorkspaceHandler>, deck: u8) -> Result<Option<Deck>, String> {
+    let track_path = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+
+        track.path().to_string()
+    };
+
+    {
+        let audio_engine = workspace.audio_engine();
+        if !audio_engine.is_loaded(deck)? {
+            audio_engine.load_deck(deck, Path::new(&track_path))?;
+        }
+        audio_engine.play_deck(deck)?;
+    }
+
+    let playback = {
+        let audio_engine = workspace.audio_engine();
+        audio_engine.playback_deck(deck)?
+    };
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+    deck_state.set_playing(true);
+    deck_state.set_playback(playback);
+    Ok(Some(deck_state.clone()))
+}
+
+#[tauri::command]
+pub async fn pause_deck(workspace: State<'_, WorkspaceHandler>, deck: u8) -> Result<Option<Deck>, String> {
+    {
+        let audio_engine = workspace.audio_engine();
+        audio_engine.pause_deck(deck)?;
+    }
+
+    let playback = {
+        let audio_engine = workspace.audio_engine();
+        audio_engine.playback_deck(deck)?
+    };
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+    deck_state.set_playing(false);
+    deck_state.set_playback(playback);
+    Ok(Some(deck_state.clone()))
 }

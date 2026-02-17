@@ -38,4 +38,12 @@ impl Deck {
     pub fn set_track (&mut self, track: Track) {
         self.track = Some(track);
     }
+
+    pub fn set_playing(&mut self, playing: bool) {
+        self.playing = playing;
+    }
+
+    pub fn set_playback(&mut self, playback: f64) {
+        self.playback = playback.max(0.0);
+    }
 }

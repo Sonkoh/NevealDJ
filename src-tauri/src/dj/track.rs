@@ -40,6 +40,10 @@ impl Track {
         &self.title
     }
 
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
     pub fn artist(&self) -> &str {
         &self.artist
     }

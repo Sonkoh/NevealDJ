@@ -19,6 +19,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             dj::commands::deck::get_deck,
             dj::commands::deck::load_deck,
+            dj::commands::deck::play_deck,
+            dj::commands::deck::pause_deck,
             dj::commands::deck::get_browser,
             dj::commands::deck::get_browser_tracks,
             dj::commands::deck::get_browser_track

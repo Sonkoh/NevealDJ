@@ -1,0 +1,231 @@
+use rodio::{Decoder, OutputStream, Sink};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+enum AudioCommand {
+    Load {
+        deck: u8,
+        path: PathBuf,
+        reply: Sender<Result<(), String>>,
+    },
+    Play {
+        deck: u8,
+        reply: Sender<Result<(), String>>,
+    },
+    Pause {
+        deck: u8,
+        reply: Sender<Result<(), String>>,
+    },
+    Playback {
+        deck: u8,
+        reply: Sender<Result<f64, String>>,
+    },
+    IsLoaded {
+        deck: u8,
+        reply: Sender<bool>,
+    },
+    Shutdown,
+}
+
+struct DeckPlayer {
+    sink: Sink,
+    playback_offset: Duration,
+    started_at: Option<Instant>,
+}
+
+pub struct AudioEngine {
+    sender: Sender<AudioCommand>,
+}
+
+impl AudioEngine {
+    pub fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || worker_loop(rx));
+        Self { sender: tx }
+    }
+
+    pub fn load_deck(&self, deck: u8, path: &Path) -> Result<(), String> {
+        self.request(|reply| AudioCommand::Load {
+            deck,
+            path: path.to_path_buf(),
+            reply,
+        })
+    }
+
+    pub fn play_deck(&self, deck: u8) -> Result<(), String> {
+        self.request(|reply| AudioCommand::Play { deck, reply })
+    }
+
+    pub fn pause_deck(&self, deck: u8) -> Result<(), String> {
+        self.request(|reply| AudioCommand::Pause { deck, reply })
+    }
+
+    pub fn playback_deck(&self, deck: u8) -> Result<f64, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.sender
+            .send(AudioCommand::Playback {
+                deck,
+                reply: reply_tx,
+            })
+            .map_err(|_| "No se pudo enviar comando al audio engine".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "No se pudo recibir respuesta del audio engine".to_string())?
+    }
+
+    pub fn is_loaded(&self, deck: u8) -> Result<bool, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.sender
+            .send(AudioCommand::IsLoaded {
+                deck,
+                reply: reply_tx,
+            })
+            .map_err(|_| "No se pudo enviar comando al audio engine".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "No se pudo recibir respuesta del audio engine".to_string())
+    }
+
+    fn request<F>(&self, builder: F) -> Result<(), String>
+    where
+        F: FnOnce(Sender<Result<(), String>>) -> AudioCommand,
+    {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.sender
+            .send(builder(reply_tx))
+            .map_err(|_| "No se pudo enviar comando al audio engine".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "No se pudo recibir respuesta del audio engine".to_string())?
+    }
+}
+
+impl Drop for AudioEngine {
+    fn drop(&mut self) {
+        let _ = self.sender.send(AudioCommand::Shutdown);
+    }
+}
+
+fn worker_loop(rx: Receiver<AudioCommand>) {
+    let stream_bundle = OutputStream::try_default()
+        .map_err(|err| format!("No se pudo abrir el dispositivo de audio: {err}"));
+    let mut players: HashMap<u8, DeckPlayer> = HashMap::new();
+
+    loop {
+        let Ok(command) = rx.recv() else {
+            break;
+        };
+
+        match command {
+            AudioCommand::Load { deck, path, reply } => {
+                let result = load_sink_for_deck(&stream_bundle, &mut players, deck, &path);
+                let _ = reply.send(result);
+            }
+            AudioCommand::Play { deck, reply } => {
+                let result = play_deck(&mut players, deck);
+                let _ = reply.send(result);
+            }
+            AudioCommand::Pause { deck, reply } => {
+                let result = pause_deck(&mut players, deck);
+                let _ = reply.send(result);
+            }
+            AudioCommand::Playback { deck, reply } => {
+                let result = playback_deck(&players, deck);
+                let _ = reply.send(result);
+            }
+            AudioCommand::IsLoaded { deck, reply } => {
+                let _ = reply.send(players.contains_key(&deck));
+            }
+            AudioCommand::Shutdown => {
+                break;
+            }
+        }
+    }
+}
+
+fn load_sink_for_deck(
+    stream_bundle: &Result<(OutputStream, rodio::OutputStreamHandle), String>,
+    players: &mut HashMap<u8, DeckPlayer>,
+    deck: u8,
+    path: &Path,
+) -> Result<(), String> {
+    let (_, stream_handle) = stream_bundle.as_ref().map_err(|err| err.to_string())?;
+
+    let file = File::open(path).map_err(|err| {
+        format!(
+            "No se pudo abrir el archivo de audio '{}': {}",
+            path.display(),
+            err
+        )
+    })?;
+    let reader = BufReader::new(file);
+    let source = Decoder::new(reader)
+        .map_err(|err| format!("No se pudo decodificar '{}': {}", path.display(), err))?;
+    let sink = Sink::try_new(stream_handle)
+        .map_err(|err| format!("No se pudo crear el reproductor para deck {}: {}", deck, err))?;
+    sink.pause();
+    sink.append(source);
+
+    if let Some(previous) = players.insert(
+        deck,
+        DeckPlayer {
+            sink,
+            playback_offset: Duration::ZERO,
+            started_at: None,
+        },
+    ) {
+        previous.sink.stop();
+    }
+
+    Ok(())
+}
+
+fn play_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), String> {
+    let player = players
+        .get(&deck)
+        .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
+
+    if player.sink.empty() {
+        return Err(format!(
+            "El track cargado en deck {} ya termino; recargalo para reproducir de nuevo",
+            deck
+        ));
+    }
+
+    let player = players
+        .get_mut(&deck)
+        .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
+
+    if player.started_at.is_none() {
+        player.started_at = Some(Instant::now());
+    }
+    player.sink.play();
+    Ok(())
+}
+
+fn pause_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), String> {
+    let player = players
+        .get_mut(&deck)
+        .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
+    if let Some(started_at) = player.started_at.take() {
+        player.playback_offset += started_at.elapsed();
+    }
+    player.sink.pause();
+    Ok(())
+}
+
+fn playback_deck(players: &HashMap<u8, DeckPlayer>, deck: u8) -> Result<f64, String> {
+    let player = players
+        .get(&deck)
+        .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
+    let dynamic = player
+        .started_at
+        .map(|started_at| started_at.elapsed())
+        .unwrap_or(Duration::ZERO);
+    Ok((player.playback_offset + dynamic).as_secs_f64())
+}
