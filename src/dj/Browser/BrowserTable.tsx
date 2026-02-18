@@ -93,7 +93,7 @@ export default function BrowserTable({ path }: Props) {
             {
                 accessorKey: "bpm",
                 header: t("browser.bpm"),
-                size: 20,
+                size: 60,
                 enableResizing: false,
                 cell: (ctx) => {
                     const v = ctx.getValue() as number | null | undefined;
@@ -103,7 +103,7 @@ export default function BrowserTable({ path }: Props) {
             {
                 accessorKey: "duration",
                 header: t("browser.duration"),
-                size: 60,
+                size: 80,
                 enableResizing: false,
                 cell: (ctx) => {
                     const s = ctx.getValue() as number | null | undefined;

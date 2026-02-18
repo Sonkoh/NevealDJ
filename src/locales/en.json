@@ -11,7 +11,7 @@
   "browser.title": "Title",
   "browser.artist": "Artist",
   "browser.bpm": "BPM",
-  "browser.duration": "Duración",
+  "browser.duration": "Duration",
   "browser.lighting": "Lighting",
   "browser.toLighting": "Send to lighting",
   "browser.statusPrefix": "Browser:",

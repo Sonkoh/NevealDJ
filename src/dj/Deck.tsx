@@ -11,7 +11,7 @@ function DeckPitchFader() {
     return (
         <div className="module p-1 flex flex-col items-center gap-2">
             <div className="flex-1">
-                <Fader className="m-0! h-full! max-h-full!" />
+                <Fader min={0} max={255} value={128} ticks={11} className="m-0! h-full! max-h-full!" />
             </div>
             <b className="text-[.6em] text-gray-400">{useMemo(() => (t("deck.tempo")), [t])}</b>
         </div>
@@ -40,6 +40,19 @@ function useDeckContext() {
     return ctx;
 }
 
+function DeckFormatTime(time: number) {
+  const minutes = Math.floor(time / 60);
+  const seconds = Math.floor(time % 60);
+  const centiseconds = Math.floor((time % 1) * 100);
+
+  return (
+    String(minutes).padStart(2, '0') + ':' +
+    String(seconds).padStart(2, '0') + '.' +
+    String(centiseconds).padStart(2, '0')
+  );
+}
+
+
 function DeckTopBar() {
     const { t } = useI18n();
     const { data } = useDeckContext();
@@ -53,9 +66,9 @@ function DeckTopBar() {
                 <h1 className="text-[.8em] text-white/90">{data.track?.title ?? noTrack}</h1>
                 <div className="flex justify-between w-full">
                     <p className="text-white/70 text-[.6em]">{data.track?.artist ?? ""} {data.track ? `${data.track.bpm} BPM` : null}</p>
-                    <p>
-                        <span>-adasd</span>
-                        <span>00:00.00</span>
+                    <p className="flex gap-1.5 items-end">
+                        <span className="text-white/50 text-sm">-00:00.00</span>
+                        <span>{DeckFormatTime(data.track ? data.track.duration : 0)}</span>
                     </p>
                 </div>
             </div>
