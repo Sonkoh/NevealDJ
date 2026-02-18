@@ -22,18 +22,18 @@ function DJMode() {
         <BrowserProvider>
             <main className="h-full flex flex-col">
                 {decks.map((deck) => (
-                    <StackedWaveform deck={deck} />
+                    <StackedWaveform key={`stacked-${deck}`} deck={deck} />
                 ))}
                 <main className="grid grid-cols-[1fr_auto_1fr]">
                     <main className="flex flex-col">
                         {evenDecks.map((deck) => (
-                            <Deck deck={deck} />
+                            <Deck key={`deck-left-${deck}`} deck={deck} />
                         ))}
                     </main>
                     <Mixer decks={decks} />
                     <main className="flex flex-col">
                         {oddDecks.map((deck) => (
-                            <Deck deck={deck} />
+                            <Deck key={`deck-right-${deck}`} deck={deck} />
                         ))}
                     </main>
                 </main>

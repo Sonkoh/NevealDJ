@@ -86,7 +86,15 @@ function MixerEqualizatorKnobs({ channel }: { channel: number }) {
 
     return (
         <div className="flex flex-col justify-center gap-2 pe-2.75">
-            {EQ_KNOBS.map(eqKnob => <MixerKnob text="bottom" title={eqKnob.title} value={0} onChange={() => { }} />)}
+            {EQ_KNOBS.map((eqKnob) => (
+                <MixerKnob
+                    key={eqKnob.frequence}
+                    text="bottom"
+                    title={eqKnob.title}
+                    value={0}
+                    onChange={() => { }}
+                />
+            ))}
         </div>
     );
 }
@@ -174,7 +182,9 @@ function MixerChannel({ channel }: { channel: number }) {
 function Mixer({ decks }: { decks: number[] }) {
     return (
         <main className="module-1 h-full px-px gap-px grid grid-flow-col py-2">
-            {decks.map((deck: number) => (<MixerChannel channel={deck} />))}
+            {decks.map((deck: number) => (
+                <MixerChannel key={deck} channel={deck} />
+            ))}
         </main>
     );
 }

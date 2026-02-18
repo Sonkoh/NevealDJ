@@ -40,7 +40,7 @@ function NavSelect({
                 showIcon={false}
                 data-tauri-drag-region="false"
                 className="no-drag border-0 outline-none! ring-0! bg-transparent flex items-center justify-between gap-1 cursor-pointer p-0 m-0 h-[27px]!"
-                style={{ ["-webkit-app-region" as any]: "no-drag" }}
+                style={{ WebkitAppRegion: "no-drag" }}
             >
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_left</span>
                 <span className="text-gray-400 text-sm font-semibold">
