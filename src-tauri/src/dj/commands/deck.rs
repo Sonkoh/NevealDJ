@@ -1,19 +1,31 @@
-use tauri::State;
-use serde::Serialize;
 use crate::dj::deck::Deck;
 use crate::dj::track::Track;
+use crate::dj::waveform::{build_waveform, Waveform};
 use crate::dj::workspace::WorkspaceHandler;
+use serde::Serialize;
 use std::path::Path;
+use tauri::State;
 
 #[tauri::command]
-pub async fn get_deck(workspace: State<'_, WorkspaceHandler>, id: u8) -> Result<Option<Deck>, String> {
+pub async fn get_deck(
+    workspace: State<'_, WorkspaceHandler>,
+    id: u8,
+) -> Result<Option<Deck>, String> {
     Ok(workspace.mixer().await.get_deck(id).cloned())
+}
+
+#[tauri::command]
+pub async fn get_waveform(
+    path: String,
+) -> Result<Option<Waveform>, String> {
+    let waveform = build_waveform(Path::new(&path))?;
+    Ok(Some(waveform))
 }
 
 #[derive(Serialize)]
 pub struct Folder {
     name: String,
-    path: String
+    path: String,
 }
 
 #[tauri::command]
@@ -24,10 +36,14 @@ pub async fn get_browser(path: String) -> Result<Vec<Folder>, String> {
     let mut folders = Vec::new();
 
     for entry in entries {
-        let entry = entry.map_err(|err| format!("No se pudo leer una entrada de '{}': {}", path, err))?;
-        let file_type = entry
-            .file_type()
-            .map_err(|err| format!("No se pudo obtener el tipo de entrada en '{}': {}", path, err))?;
+        let entry =
+            entry.map_err(|err| format!("No se pudo leer una entrada de '{}': {}", path, err))?;
+        let file_type = entry.file_type().map_err(|err| {
+            format!(
+                "No se pudo obtener el tipo de entrada en '{}': {}",
+                path, err
+            )
+        })?;
 
         if file_type.is_dir() {
             folders.push(Folder {
@@ -49,10 +65,14 @@ pub async fn get_browser_tracks(path: String) -> Result<Vec<Track>, String> {
     let mut tracks = Vec::new();
 
     for entry in entries {
-        let entry = entry.map_err(|err| format!("No se pudo leer una entrada de '{}': {}", path, err))?;
-        let file_type = entry
-            .file_type()
-            .map_err(|err| format!("No se pudo obtener el tipo de entrada en '{}': {}", path, err))?;
+        let entry =
+            entry.map_err(|err| format!("No se pudo leer una entrada de '{}': {}", path, err))?;
+        let file_type = entry.file_type().map_err(|err| {
+            format!(
+                "No se pudo obtener el tipo de entrada en '{}': {}",
+                path, err
+            )
+        })?;
 
         if file_type.is_file() {
             let file_path = entry.path();
@@ -86,7 +106,11 @@ fn is_audio_file(path: &Path) -> bool {
 }
 
 #[tauri::command]
-pub async fn load_deck(workspace: State<'_, WorkspaceHandler>, deck: u8, path: String ) -> Result<Option<Deck>, String> {
+pub async fn load_deck(
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    path: String,
+) -> Result<Option<Deck>, String> {
     let file_path = Path::new(&path);
 
     if !file_path.exists() {
@@ -122,7 +146,10 @@ pub async fn load_deck(workspace: State<'_, WorkspaceHandler>, deck: u8, path: S
 }
 
 #[tauri::command]
-pub async fn play_deck(workspace: State<'_, WorkspaceHandler>, deck: u8) -> Result<Option<Deck>, String> {
+pub async fn play_deck(
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+) -> Result<Option<Deck>, String> {
     let track_path = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
@@ -159,7 +186,10 @@ pub async fn play_deck(workspace: State<'_, WorkspaceHandler>, deck: u8) -> Resu
 }
 
 #[tauri::command]
-pub async fn pause_deck(workspace: State<'_, WorkspaceHandler>, deck: u8) -> Result<Option<Deck>, String> {
+pub async fn pause_deck(
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+) -> Result<Option<Deck>, String> {
     {
         let audio_engine = workspace.audio_engine();
         audio_engine.pause_deck(deck)?;

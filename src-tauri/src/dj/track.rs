@@ -1,9 +1,12 @@
-use rodio::{Decoder, Source};
 use serde::Serialize;
 use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
+use symphonia::core::formats::FormatOptions;
+use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::meta::MetadataOptions;
+use symphonia::core::probe::Hint;
+use symphonia::default::get_probe;
 
 #[derive(Clone, Serialize)]
 pub struct Track {
@@ -68,28 +71,24 @@ impl Track {
 
 fn read_duration_seconds(path: &Path) -> Option<f64> {
     let file = File::open(path).ok()?;
-    let reader = BufReader::new(file);
-    let decoder = Decoder::new(reader).ok()?;
-
-    if let Some(duration) = decoder.total_duration() {
-        return Some(duration.as_secs_f64());
+    let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
     }
 
-    let channels = decoder.channels() as usize;
-    let sample_rate = decoder.sample_rate();
-    if channels == 0 || sample_rate == 0 {
-        return None;
-    }
+    let probed = get_probe()
+        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .ok()?;
+    let format = probed.format;
+    let track = format.default_track()?;
+    let params = &track.codec_params;
 
-    let mut frames: u64 = 0;
-    let mut channel_samples = 0usize;
-    for _sample in decoder.convert_samples::<f32>() {
-        channel_samples += 1;
-        if channel_samples == channels {
-            frames += 1;
-            channel_samples = 0;
+    if let (Some(n_frames), Some(sample_rate)) = (params.n_frames, params.sample_rate) {
+        if sample_rate > 0 {
+            return Some(n_frames as f64 / sample_rate as f64);
         }
     }
 
-    Some(frames as f64 / sample_rate as f64)
+    None
 }

@@ -1,8 +1,15 @@
-use rodio::{Decoder, Source};
 use serde::Serialize;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::ErrorKind;
 use std::path::Path;
+use symphonia::core::audio::{SampleBuffer, Signal};
+use symphonia::core::codecs::DecoderOptions;
+use symphonia::core::errors::Error as SymphoniaError;
+use symphonia::core::formats::FormatOptions;
+use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::meta::MetadataOptions;
+use symphonia::core::probe::Hint;
+use symphonia::default::{get_codecs, get_probe};
 
 const FRAMES_PER_BUCKET: usize = 1024;
 const MAX_POINTS: usize = 2048;
@@ -22,19 +29,32 @@ pub fn build_waveform(path: &Path) -> Result<Waveform, String> {
             err
         )
     })?;
-    let reader = BufReader::new(file);
-    let decoder = Decoder::new(reader)
-        .map_err(|err| format!("No se pudo decodificar '{}': {}", path.display(), err))?;
+    let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
 
-    let channels = decoder.channels() as usize;
-    if channels == 0 {
-        return Err("El archivo de audio no tiene canales validos".to_string());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
     }
 
-    let sample_rate = decoder.sample_rate();
+    let probed = get_probe()
+        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .map_err(|err| format!("No se pudo leer el archivo de audio '{}': {}", path.display(), err))?;
+    let mut format = probed.format;
+
+    let track = format
+        .default_track()
+        .ok_or_else(|| "El archivo de audio no tiene pistas validas".to_string())?;
+    let track_id = track.id;
+    let codec_params = track.codec_params.clone();
+
+    let mut decoder = get_codecs()
+        .make(&codec_params, &DecoderOptions::default())
+        .map_err(|err| format!("No se pudo crear el decoder de '{}': {}", path.display(), err))?;
+
     let mut peaks = Vec::new();
     let mut rms = Vec::new();
     let mut total_frames: u64 = 0;
+    let mut sample_rate = track.codec_params.sample_rate;
 
     let mut frame_sum = 0.0f32;
     let mut frame_count = 0usize;
@@ -43,31 +63,78 @@ pub fn build_waveform(path: &Path) -> Result<Waveform, String> {
     let mut sum_sq = 0.0f32;
     let mut bucket_frames = 0usize;
 
-    for sample in decoder.convert_samples::<f32>() {
-        frame_sum += sample;
-        frame_count += 1;
+    loop {
+        match format.next_packet() {
+            Ok(packet) => {
+                if packet.track_id() != track_id {
+                    continue;
+                }
 
-        if frame_count == channels {
-            let mono = frame_sum / channels as f32;
-            frame_sum = 0.0;
-            frame_count = 0;
+                let decoded = match decoder.decode(&packet) {
+                    Ok(decoded) => decoded,
+                    Err(SymphoniaError::DecodeError(_)) => continue,
+                    Err(SymphoniaError::IoError(err)) if err.kind() == ErrorKind::UnexpectedEof => {
+                        break;
+                    }
+                    Err(err) => {
+                        return Err(format!(
+                            "No se pudo decodificar '{}': {}",
+                            path.display(),
+                            err
+                        ));
+                    }
+                };
 
-            let abs = mono.abs();
-            if abs > max {
-                max = abs;
+                let spec = *decoded.spec();
+                if sample_rate.is_none() {
+                    sample_rate = Some(spec.rate);
+                }
+
+                let mut sample_buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                sample_buf.copy_interleaved_ref(decoded);
+
+                let channels = spec.channels.count();
+                if channels == 0 {
+                    return Err("El archivo de audio no tiene canales validos".to_string());
+                }
+
+                for sample in sample_buf.samples() {
+                    frame_sum += *sample;
+                    frame_count += 1;
+
+                    if frame_count == channels {
+                        let mono = frame_sum / channels as f32;
+                        frame_sum = 0.0;
+                        frame_count = 0;
+
+                        let abs = mono.abs();
+                        if abs > max {
+                            max = abs;
+                        }
+                        sum_sq += mono * mono;
+                        bucket_frames += 1;
+                        total_frames += 1;
+
+                        if bucket_frames >= FRAMES_PER_BUCKET {
+                            peaks.push(max.min(1.0));
+                            let rms_value = (sum_sq / bucket_frames as f32).sqrt().min(1.0);
+                            rms.push(rms_value);
+                            max = 0.0;
+                            sum_sq = 0.0;
+                            bucket_frames = 0;
+                        }
+                    }
+                }
             }
-            sum_sq += mono * mono;
-            bucket_frames += 1;
-
-            total_frames += 1;
-
-            if bucket_frames >= FRAMES_PER_BUCKET {
-                peaks.push(max.min(1.0));
-                let rms_value = (sum_sq / bucket_frames as f32).sqrt().min(1.0);
-                rms.push(rms_value);
-                max = 0.0;
-                sum_sq = 0.0;
-                bucket_frames = 0;
+            Err(SymphoniaError::IoError(err)) if err.kind() == ErrorKind::UnexpectedEof => {
+                break;
+            }
+            Err(err) => {
+                return Err(format!(
+                    "No se pudo leer el archivo de audio '{}': {}",
+                    path.display(),
+                    err
+                ));
             }
         }
     }
@@ -88,8 +155,12 @@ pub fn build_waveform(path: &Path) -> Result<Waveform, String> {
         rms = downsample_avg(&rms, MAX_POINTS);
     }
 
-    let duration = if sample_rate > 0 {
-        total_frames as f32 / sample_rate as f32
+    let duration = if let Some(sr) = sample_rate {
+        if sr > 0 {
+            total_frames as f32 / sr as f32
+        } else {
+            0.0
+        }
     } else {
         0.0
     };

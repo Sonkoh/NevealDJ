@@ -1,7 +1,7 @@
 import Fader from "@/components/Fader";
 import { useI18n } from "@/i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { createContext, useContext, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Track } from "./shared";
 import { useBrowser } from "./Browser/BrowserContext";
 import { useNotify } from "@/notifications/NotificationsContext";
@@ -13,7 +13,7 @@ function DeckPitchFader() {
             <div className="flex-1">
                 <Fader min={0} max={255} value={128} ticks={11} className="m-0! h-full! max-h-full!" />
             </div>
-            <b className="text-[.6em] text-gray-400">{useMemo(() => (t("deck.tempo")), [t])}</b>
+            <b className="text-[.6em] text-gray-400">{t("deck.tempo")}</b>
         </div>
     );
 }
@@ -23,6 +23,12 @@ interface DeckData {
     playback: number,
     playing: boolean,
     track: Track | null
+}
+
+interface WaveformData {
+    peaks: number[];
+    rms: number[];
+    duration: number;
 }
 
 interface DeckContextValue {
@@ -41,22 +47,22 @@ function useDeckContext() {
 }
 
 function DeckFormatTime(time: number) {
-  const minutes = Math.floor(time / 60);
-  const seconds = Math.floor(time % 60);
-  const centiseconds = Math.floor((time % 1) * 100);
+    const minutes = Math.floor(time / 60);
+    const seconds = Math.floor(time % 60);
+    const centiseconds = Math.floor((time % 1) * 100);
 
-  return (
-    String(minutes).padStart(2, '0') + ':' +
-    String(seconds).padStart(2, '0') + '.' +
-    String(centiseconds).padStart(2, '0')
-  );
+    return (
+        String(minutes).padStart(2, '0') + ':' +
+        String(seconds).padStart(2, '0') + '.' +
+        String(centiseconds).padStart(2, '0')
+    );
 }
 
 
 function DeckTopBar() {
     const { t } = useI18n();
     const { data } = useDeckContext();
-    const noTrack = useMemo(() => { return t("deck.noTrack") }, [t]);
+    const noTrack = t("deck.noTrack");
     return (
         <main className="flex flex-row">
             <div className="module-1 flex px-2 items-center">
@@ -98,9 +104,123 @@ function DeckJogWheel() {
     );
 }
 
+function Waveform({ track, container }: { track: Track | null, container: React.MutableRefObject<HTMLDivElement | null> }) {
+    const notify = useNotify();
+    const [loading, setLoading] = useState<boolean>(false);
+    const [waveform, setWaveform] = useState<WaveformData | null>(null);
+
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const [size, setSize] = useState({ width: 0, height: 0 });
+    const { t } = useI18n();
+
+    useEffect(() => {
+        const el = container.current;
+        if (!el) return;
+        const observer = new ResizeObserver((entries) => {
+            const rect = entries[0]?.contentRect;
+            if (!rect) return;
+            setSize({
+                width: Math.max(0, Math.floor(rect.width)),
+                height: Math.max(0, Math.floor(rect.height)),
+            });
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
+
+    useEffect(() => {
+        if (!track) return;
+        setWaveform(null);
+        let cancelled = false;
+        setLoading(true);
+        (async () => {
+            try {
+                const res = await invoke<WaveformData | null>("get_waveform", { path: track.path });
+                if (!cancelled) {
+                    setWaveform(res);
+                }
+            } catch (e) {
+                if (!cancelled) {
+                    const message = e instanceof Error ? e.message : String(e);
+                    notify({ message, kind: "error" });
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [track]);
+
+    useEffect(() => {
+        if (!waveform) return;
+        if (!canvasRef.current) return;
+        if (size.width === 0 || size.height === 0) return;
+
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(1, Math.floor(size.width * dpr));
+        canvas.height = Math.max(1, Math.floor(size.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, size.width, size.height);
+
+        const points = Math.min(waveform.peaks.length, waveform.rms.length);
+        if (points === 0) return;
+
+        const baseline = size.height - 1;
+        const maxHeight = Math.max(1, size.height - 1);
+        const step = points / size.width;
+        const peakScale = 0.65;
+        const rmsScale = 0.45;
+        const gamma = 1.6;
+
+        for (let x = 0; x < size.width; x += 1) {
+            const index = Math.min(points - 1, Math.floor(x * step));
+            const rawPeak = waveform.peaks[index] ?? 0;
+            const rawRms = waveform.rms[index] ?? 0;
+            const peak = Math.min(1, Math.pow(rawPeak, gamma) * peakScale);
+            const rms = Math.min(1, Math.pow(rawRms, gamma) * rmsScale);
+
+            const peakY = baseline - peak * maxHeight;
+            const rmsTop = baseline - rms * maxHeight;
+            const xPos = x + 0.5;
+
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+            ctx.beginPath();
+            ctx.moveTo(xPos, baseline);
+            ctx.lineTo(xPos, peakY);
+            ctx.stroke();
+
+            ctx.strokeStyle = "rgba(255, 159, 10, 0.9)";
+            ctx.beginPath();
+            ctx.moveTo(xPos, baseline);
+            ctx.lineTo(xPos, rmsTop);
+            ctx.stroke();
+        }
+    }, [waveform, size.height, size.width]);
+
+
+    if (!track) return;
+
+    if (loading)
+        return <span>{t("common.loading")}</span>;
+    else
+        return <canvas ref={canvasRef} className="h-full w-full block" />
+}
+
 function DeckWaveform() {
+    const { data } = useDeckContext();
+    const container = useRef<HTMLDivElement | null>(null);
     return (
-        <div className="module-1 h-6 w-full"></div>
+        <div className="module-1 h-6 w-full relative" ref={container}>
+            <Waveform track={data.track} container={container} />
+        </div>
     );
 }
 
@@ -163,10 +283,10 @@ function DeckButtonsSlip() {
 function DeckButtons() {
     return (
         <div className="flex flex-col gap-1 w-20 h-full">
-            <DeckButtonsPlayPause/>
-            <DeckButtonsCue/>
-            <DeckButtonsSync/>
-            <DeckButtonsSlip/>
+            <DeckButtonsPlayPause />
+            <DeckButtonsCue />
+            <DeckButtonsSync />
+            <DeckButtonsSlip />
         </div>
     );
 }
@@ -221,7 +341,7 @@ function DeckLoadButton() {
         <button className={`w-full module text-[.6em] cursor-pointer flex items-center justify-center h-6 border-t-2 ${(!loading && !!selectedTrack) ? "border-white/70 active:bg-[#020409]! active:border-white text-white" : "border-white/20 text-white/70"}`}
             onClick={onClick}
             disabled={loading || !selectedTrack}>
-            {loading ? useMemo(() => t("deck.loadingTrack"), [t]) : useMemo(() => t("deck.load"), [t])}
+            {loading ? t("deck.loadingTrack") : t("deck.load")}
         </button>
     );
 }
@@ -255,31 +375,31 @@ function Deck({ deck }: { deck: number }) {
     return (
         <DeckContext.Provider value={{ data, setData }}>
             <main className={`flex h-full ${order}`}>
-                <DeckPitchFader/>
+                <DeckPitchFader />
                 <main className="flex-1 flex flex-col">
-                    <DeckTopBar/>
-                    <DeckWaveform/>
+                    <DeckTopBar />
+                    <DeckWaveform />
                     <div className="module-1">
-                        <DeckHotCues/>
+                        <DeckHotCues />
                     </div>
                     <main className={`flex ${order}`}>
                         <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
-                            <DeckButtons/>
-                            <DeckLoopPanel/>
+                            <DeckButtons />
+                            <DeckLoopPanel />
                             <div className="flex flex-col gap-1 w-15 h-full items-center">
                                 <main className="px-px pb-px w-full">
-                                    <DeckLoadButton/>
+                                    <DeckLoadButton />
                                 </main>
                                 <div className="flex-1 flex flex-col gap-1">
                                     <b className="text-[.6em] text-gray-400 flex">VINYL</b>
                                     <div className="flex-1">
-                                        <DeckVinylFader/>
+                                        <DeckVinylFader />
                                     </div>
                                 </div>
                             </div>
                         </main>
                         <div className="module p-2">
-                            <DeckJogWheel/>
+                            <DeckJogWheel />
                         </div>
                     </main>
                 </main>
