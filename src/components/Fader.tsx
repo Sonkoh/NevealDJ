@@ -112,7 +112,7 @@ function Fader({
             })}
           </div>
           <div
-            className={`absolute left-1/2 w-6 h-1.5 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10`}
+            className={`absolute left-1/2 w-6 h-1.5 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 fader-tumb`}
             style={{ top: `${(1 - normalized) * 100}%` }}
             title={title}
           />
