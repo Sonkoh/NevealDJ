@@ -27,3 +27,5 @@ tauri-plugin-decorum = "1.1.1"
 tokio = "1.49.0"
 rodio = "0.19"
 symphonia = { version = "0.5.4", features = ["aac", "alac", "flac", "mp3", "ogg", "vorbis", "wav", "isomp4"] }
+lofty = "0.23.2"
+filetime = "0.2"
