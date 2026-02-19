@@ -1,28 +1,38 @@
-import { useI18n } from "@/i18n";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { invoke } from "@tauri-apps/api/core";
 import { memo, useEffect, useRef, useState } from "react";
 
-type WaveformProps = {
+export type WaveformProps = {
     trackPath: string | null;
-    showLoading?: boolean;
+    maxPoints?: number;
 };
 
-interface WaveformData {
+export interface WaveformData {
     peaks: number[];
     rms: number[];
     duration: number;
 }
 
-const Waveform = memo(function Waveform({ trackPath, showLoading = true }: WaveformProps) {
+let waveformQueue: Promise<void> = Promise.resolve();
+let waveformQueueToken = 0;
+
+export function bumpWaveformQueueToken() {
+    waveformQueueToken += 1;
+}
+
+function enqueueWaveform(task: (token: number) => Promise<void>) {
+    const token = waveformQueueToken;
+    waveformQueue = waveformQueue.then(() => task(token)).catch(() => {});
+}
+
+const Waveform = memo(function Waveform({ trackPath, maxPoints }: WaveformProps) {
     const notify = useNotify();
-    const [loading, setLoading] = useState<boolean>(false);
+    const [loading, setLoading] = useState(false);
     const [waveform, setWaveform] = useState<WaveformData | null>(null);
 
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const [size, setSize] = useState({ width: 0, height: 0 });
-    const { t } = useI18n();
 
     useEffect(() => {
         const el = containerRef.current;
@@ -47,33 +57,39 @@ const Waveform = memo(function Waveform({ trackPath, showLoading = true }: Wavef
         }
         let cancelled = false;
         setLoading(true);
-        (async () => {
+        enqueueWaveform(async (token) => {
+            if (cancelled || token !== waveformQueueToken) {
+                if (!cancelled) setLoading(false);
+                return;
+            }
             try {
-                const res = await invoke<WaveformData | null>("get_waveform", { path: trackPath });
-                if (!cancelled) {
+                const res = await invoke<WaveformData | null>("get_waveform", {
+                    path: trackPath,
+                    maxPoints,
+                });
+                if (!cancelled && token === waveformQueueToken) {
                     setWaveform(res);
                 }
             } catch (e) {
-                if (!cancelled) {
+                if (!cancelled && token === waveformQueueToken) {
                     const message = e instanceof Error ? e.message : String(e);
                     notify({ message, kind: "error" });
                 }
             } finally {
-                if (!cancelled) {
+                if (!cancelled && token === waveformQueueToken) {
                     setLoading(false);
                 }
             }
-        })();
+        });
         return () => {
             cancelled = true;
         };
-    }, [trackPath]);
+    }, [trackPath, maxPoints]);
 
     useEffect(() => {
         if (!waveform) return;
         if (!canvasRef.current) return;
         if (size.width === 0 || size.height === 0) return;
-
         const canvas = canvasRef.current;
         const ctx = canvas.getContext("2d");
         if (!ctx) return;
@@ -89,13 +105,15 @@ const Waveform = memo(function Waveform({ trackPath, showLoading = true }: Wavef
 
         const baseline = size.height - 1;
         const maxHeight = Math.max(1, size.height - 1);
-        const step = points / size.width;
+        const columnWidth = 2;
+        const columns = Math.max(1, Math.floor(size.width / columnWidth));
+        const step = points / columns;
         const peakScale = 0.65;
         const rmsScale = 0.45;
         const gamma = 1.6;
 
-        for (let x = 0; x < size.width; x += 1) {
-            const index = Math.min(points - 1, Math.floor(x * step));
+        for (let col = 0; col < columns; col += 1) {
+            const index = Math.min(points - 1, Math.floor(col * step));
             const rawPeak = waveform.peaks[index] ?? 0;
             const rawRms = waveform.rms[index] ?? 0;
             const peak = Math.min(1, Math.pow(rawPeak, gamma) * peakScale);
@@ -103,7 +121,7 @@ const Waveform = memo(function Waveform({ trackPath, showLoading = true }: Wavef
 
             const peakY = baseline - peak * maxHeight;
             const rmsTop = baseline - rms * maxHeight;
-            const xPos = x + 0.5;
+            const xPos = col * columnWidth + 0.5;
 
             ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
             ctx.beginPath();
@@ -118,15 +136,14 @@ const Waveform = memo(function Waveform({ trackPath, showLoading = true }: Wavef
             ctx.stroke();
         }
     }, [waveform, size.height, size.width]);
-
     return (
         <div ref={containerRef} className="w-full h-full relative">
             {!trackPath ? "" : loading ? (
-                showLoading ? (
-                    <span className="absolute inset-0 flex items-center justify-center text-[0.6em] text-white/60">
-                        {t("common.loading")}
-                    </span>
-                ) : ""
+                <span className="absolute inset-0 flex items-center justify-center text-[0.6em] text-white/60">
+                    Loading...
+                </span>
+            ) : !waveform ? (
+                ""
             ) : (
                 <canvas ref={canvasRef} className="h-full w-full block" />
             )}

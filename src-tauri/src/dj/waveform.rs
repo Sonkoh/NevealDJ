@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::fs::File;
 use std::io::ErrorKind;
 use std::path::Path;
-use symphonia::core::audio::{SampleBuffer, Signal};
+use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::FormatOptions;
@@ -12,7 +12,7 @@ use symphonia::core::probe::Hint;
 use symphonia::default::{get_codecs, get_probe};
 
 const FRAMES_PER_BUCKET: usize = 1024;
-const MAX_POINTS: usize = 2048;
+pub const DEFAULT_MAX_POINTS: usize = 2048;
 
 #[derive(Clone, Serialize)]
 pub struct Waveform {
@@ -22,6 +22,11 @@ pub struct Waveform {
 }
 
 pub fn build_waveform(path: &Path) -> Result<Waveform, String> {
+    build_waveform_with_limit(path, DEFAULT_MAX_POINTS)
+}
+
+pub fn build_waveform_with_limit(path: &Path, max_points: usize) -> Result<Waveform, String> {
+    let max_points = if max_points == 0 { DEFAULT_MAX_POINTS } else { max_points };
     let file = File::open(path).map_err(|err| {
         format!(
             "No se pudo abrir el archivo de audio '{}': {}",
@@ -150,9 +155,9 @@ pub fn build_waveform(path: &Path) -> Result<Waveform, String> {
         rms.push(0.0);
     }
 
-    if peaks.len() > MAX_POINTS {
-        peaks = downsample_max(&peaks, MAX_POINTS);
-        rms = downsample_avg(&rms, MAX_POINTS);
+    if peaks.len() > max_points {
+        peaks = downsample_max(&peaks, max_points);
+        rms = downsample_avg(&rms, max_points);
     }
 
     let duration = if let Some(sr) = sample_rate {

@@ -1,6 +1,6 @@
 use crate::dj::deck::Deck;
 use crate::dj::track::Track;
-use crate::dj::waveform::{build_waveform, Waveform};
+use crate::dj::waveform::{build_waveform_with_limit, Waveform};
 use crate::dj::workspace::WorkspaceHandler;
 use serde::Serialize;
 use std::path::Path;
@@ -17,8 +17,10 @@ pub async fn get_deck(
 #[tauri::command]
 pub async fn get_waveform(
     path: String,
+    max_points: Option<u32>,
 ) -> Result<Option<Waveform>, String> {
-    let waveform = build_waveform(Path::new(&path))?;
+    let max_points = max_points.unwrap_or(0) as usize;
+    let waveform = build_waveform_with_limit(Path::new(&path), max_points)?;
     Ok(Some(waveform))
 }
 

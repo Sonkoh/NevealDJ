@@ -21,14 +21,15 @@ import { useNotify } from "@/notifications/NotificationsContext";
 import { type Track } from "../shared";
 import { useBrowser } from "./BrowserContext";
 import { useI18n } from "@/i18n";
+import Waveform, { bumpWaveformQueueToken } from "../Waveform";
 
 type Props = { path: string | null };
 
 const MIN_COL_WIDTH = 72;
 const STATIC_WIDTH_COLUMN_IDS = new Set(["preview", "bpm", "duration"]);
+const BROWSER_WAVEFORM_POINTS = 120;
 
 interface TableTrack {
-    preview: null,
     path: string,
     title: string,
     artist: string,
@@ -43,15 +44,21 @@ export default function BrowserTable({ path }: Props) {
     const [globalFilter, setGlobalFilter] = useState("");
     const { selectedTrack, setSelectedTrack } = useBrowser();
     const notify = useNotify();
-    const {t} = useI18n();
+    const { t } = useI18n();
 
     useEffect(() => {
-        if (!path) return setSelectedTrack(null);
+        if (!path) {
+            setSelectedTrack(null);
+            setTracks([]);
+            bumpWaveformQueueToken();
+            return;
+        }
+        bumpWaveformQueueToken();
+        let cancelled = false;
         (async () => {
             try {
                 const data = await invoke<Track[]>("get_browser_tracks", { path });
                 const table_track = data.map(track => ({
-                    preview: null,
                     path: track.path,
                     title: track.title,
                     artist: track.artist,
@@ -65,8 +72,10 @@ export default function BrowserTable({ path }: Props) {
                 notify({ message, kind: "error" });
             }
         })();
-        setTracks((prev) => prev);
-    }, [path]);
+        return () => {
+            cancelled = true;
+        };
+    }, [path, notify, setSelectedTrack]);
 
     const columns = useMemo<ColumnDef<TableTrack>[]>(
         () => [
@@ -76,7 +85,14 @@ export default function BrowserTable({ path }: Props) {
                 size: 260,
                 enableSorting: false,
                 enableResizing: false,
-                cell: (ctx) => (ctx.getValue() as string) ?? "-",
+                cell: (ctx) => (
+                    <div className="h-7 w-full">
+                        <Waveform
+                            trackPath={ctx.row.original.path}
+                            maxPoints={BROWSER_WAVEFORM_POINTS}
+                        />
+                    </div>
+                ),
             },
             {
                 accessorKey: "title",
