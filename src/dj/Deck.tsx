@@ -1,7 +1,7 @@
 import Fader from "@/components/Fader";
 import { useI18n } from "@/i18n";
 import { invoke } from "@tauri-apps/api/core";
-import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useEffect, memo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Track } from "./shared";
 import { useBrowser } from "./Browser/BrowserContext";
 import { useNotify } from "@/notifications/NotificationsContext";
@@ -104,17 +104,22 @@ function DeckJogWheel() {
     );
 }
 
-function Waveform({ track, container }: { track: Track | null, container: React.MutableRefObject<HTMLDivElement | null> }) {
+type WaveformProps = {
+    trackPath: string | null;
+};
+
+const Waveform = memo(function Waveform({ trackPath }: WaveformProps) {
     const notify = useNotify();
     const [loading, setLoading] = useState<boolean>(false);
     const [waveform, setWaveform] = useState<WaveformData | null>(null);
 
+    const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const [size, setSize] = useState({ width: 0, height: 0 });
     const { t } = useI18n();
 
     useEffect(() => {
-        const el = container.current;
+        const el = containerRef.current;
         if (!el) return;
         const observer = new ResizeObserver((entries) => {
             const rect = entries[0]?.contentRect;
@@ -129,13 +134,16 @@ function Waveform({ track, container }: { track: Track | null, container: React.
     }, []);
 
     useEffect(() => {
-        if (!track) return;
         setWaveform(null);
+        if (!trackPath) {
+            setLoading(false);
+            return;
+        }
         let cancelled = false;
         setLoading(true);
         (async () => {
             try {
-                const res = await invoke<WaveformData | null>("get_waveform", { path: track.path });
+                const res = await invoke<WaveformData | null>("get_waveform", { path: trackPath });
                 if (!cancelled) {
                     setWaveform(res);
                 }
@@ -153,7 +161,7 @@ function Waveform({ track, container }: { track: Track | null, container: React.
         return () => {
             cancelled = true;
         };
-    }, [track]);
+    }, [trackPath, notify]);
 
     useEffect(() => {
         if (!waveform) return;
@@ -205,21 +213,25 @@ function Waveform({ track, container }: { track: Track | null, container: React.
         }
     }, [waveform, size.height, size.width]);
 
-
-    if (!track) return;
-
-    if (loading)
-        return <span>{t("common.loading")}</span>;
-    else
-        return <canvas ref={canvasRef} className="h-full w-full block" />
-}
+    return (
+        <div ref={containerRef} className="w-full h-full">
+            {!trackPath ? null : loading ? (
+                <span className="absolute inset-0 flex items-center justify-center text-[0.6em] text-white/60">
+                    {t("common.loading")}
+                </span>
+            ) : (
+                <canvas ref={canvasRef} className="h-full w-full block" />
+            )}
+        </div>
+    );
+});
 
 function DeckWaveform() {
     const { data } = useDeckContext();
-    const container = useRef<HTMLDivElement | null>(null);
+    const trackPath = data.track?.path ?? null;
     return (
-        <div className="module-1 h-6 w-full relative" ref={container}>
-            <Waveform track={data.track} container={container} />
+        <div className="module-1 h-6 w-full relative">
+            <Waveform trackPath={trackPath} />
         </div>
     );
 }
