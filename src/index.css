@@ -26,7 +26,8 @@
     box-sizing: border-box;
     user-select: none;
     min-height: 0;
-    @apply border-border outline-ring/50;
+    outline: none;
+    @apply border-border;
   }
 
   main {
