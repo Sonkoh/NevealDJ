@@ -90,6 +90,7 @@ export default function BrowserTable({ path }: Props) {
                         <Waveform
                             trackPath={ctx.row.original.path}
                             maxPoints={BROWSER_WAVEFORM_POINTS}
+                            detail="compact"
                         />
                     </div>
                 ),

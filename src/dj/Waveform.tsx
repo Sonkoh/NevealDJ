@@ -5,6 +5,7 @@ import { memo, useEffect, useRef, useState } from "react";
 export type WaveformProps = {
     trackPath: string | null;
     maxPoints?: number;
+    detail?: "compact" | "detailed";
 };
 
 export interface WaveformData {
@@ -25,7 +26,7 @@ function enqueueWaveform(task: (token: number) => Promise<void>) {
     waveformQueue = waveformQueue.then(() => task(token)).catch(() => {});
 }
 
-const Waveform = memo(function Waveform({ trackPath, maxPoints }: WaveformProps) {
+const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = "compact" }: WaveformProps) {
     const notify = useNotify();
     const [loading, setLoading] = useState(false);
     const [waveform, setWaveform] = useState<WaveformData | null>(null);
@@ -84,7 +85,7 @@ const Waveform = memo(function Waveform({ trackPath, maxPoints }: WaveformProps)
         return () => {
             cancelled = true;
         };
-    }, [trackPath, maxPoints]);
+    }, [trackPath, maxPoints, notify]);
 
     useEffect(() => {
         if (!waveform) return;
@@ -105,7 +106,7 @@ const Waveform = memo(function Waveform({ trackPath, maxPoints }: WaveformProps)
 
         const baseline = size.height - 1;
         const maxHeight = Math.max(1, size.height - 1);
-        const columnWidth = 2;
+        const columnWidth = detail === "detailed" ? 1 : 2;
         const columns = Math.max(1, Math.floor(size.width / columnWidth));
         const step = points / columns;
         const peakScale = 0.65;
@@ -135,7 +136,7 @@ const Waveform = memo(function Waveform({ trackPath, maxPoints }: WaveformProps)
             ctx.lineTo(xPos, rmsTop);
             ctx.stroke();
         }
-    }, [waveform, size.height, size.width]);
+    }, [waveform, size.height, size.width, detail]);
     return (
         <div ref={containerRef} className="w-full h-full relative">
             {!trackPath ? "" : loading ? (
