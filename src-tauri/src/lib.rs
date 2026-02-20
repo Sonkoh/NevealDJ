@@ -19,6 +19,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             dj::commands::deck::get_deck,
             dj::commands::deck::get_waveform,
+            dj::commands::deck::get_track_tempo,
             dj::commands::deck::load_deck,
             dj::commands::deck::play_deck,
             dj::commands::deck::pause_deck,

@@ -1,4 +1,5 @@
 use crate::dj::deck::Deck;
+use crate::dj::tempo::get_track_tempo as analyze_track_tempo;
 use crate::dj::track::Track;
 use crate::dj::waveform::{build_waveform_with_limit, Waveform};
 use crate::dj::workspace::WorkspaceHandler;
@@ -22,6 +23,12 @@ pub async fn get_waveform(
     let max_points = max_points.unwrap_or(0) as usize;
     let waveform = build_waveform_with_limit(Path::new(&path), max_points)?;
     Ok(Some(waveform))
+}
+
+#[tauri::command]
+pub async fn get_track_tempo(path: String) -> Result<Option<f64>, String> {
+    let tempo = analyze_track_tempo(Path::new(&path))?;
+    Ok(Some(tempo))
 }
 
 #[derive(Serialize)]

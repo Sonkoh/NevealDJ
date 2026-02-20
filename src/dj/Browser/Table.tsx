@@ -22,6 +22,7 @@ import { type Track } from "../shared";
 import { useBrowser } from "./Context";
 import { useI18n } from "@/i18n";
 import { Waveform, bumpWaveformQueueToken } from "../Waveform";
+import { Tempo, bumpTempoQueueToken } from "../Tempo";
 
 type Props = { path: string | null };
 
@@ -51,10 +52,11 @@ export default function BrowserTable({ path }: Props) {
             setSelectedTrack(null);
             setTracks([]);
             bumpWaveformQueueToken();
+            bumpTempoQueueToken();
             return;
         }
         bumpWaveformQueueToken();
-        let cancelled = false;
+        bumpTempoQueueToken();
         (async () => {
             try {
                 const data = await invoke<Track[]>("get_browser_tracks", { path });
@@ -72,9 +74,7 @@ export default function BrowserTable({ path }: Props) {
                 notify({ message, kind: "error" });
             }
         })();
-        return () => {
-            cancelled = true;
-        };
+        return () => {};
     }, [path, notify, setSelectedTrack]);
 
     const columns = useMemo<ColumnDef<TableTrack>[]>(
@@ -110,11 +110,10 @@ export default function BrowserTable({ path }: Props) {
             {
                 accessorKey: "bpm",
                 header: t("browser.bpm"),
-                size: 60,
+                size: 70,
                 enableResizing: false,
                 cell: (ctx) => {
-                    const v = ctx.getValue() as number | null | undefined;
-                    return v == null ? "-" : Math.round(v);
+                    return <Tempo trackPath={ctx.row.original.path} />;
                 },
             },
             {

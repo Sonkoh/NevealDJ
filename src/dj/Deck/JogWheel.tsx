@@ -5,6 +5,7 @@ import {
     WheelPickerWrapper,
     type WheelPickerOption
 } from "@/components/ui/wheel-picker"
+import { useDeckContext } from "./Context";
 
 function Wheel() {
     return (
@@ -42,10 +43,11 @@ function Data() {
 }
 
 export function DeckJogWheel() {
+    const { data } = useDeckContext();
     return (
         <div className="rounded-full module-1 shadow size-[110px] relative">
             <div className="absolute size-[110px] z-20">
-                <Data />
+                {data.track ? <Data /> : null}
             </div>
             <div className="absolute size-[110px]">
                 <Wheel />
