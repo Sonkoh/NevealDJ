@@ -1,0 +1,66 @@
+import { invoke } from "@tauri-apps/api/core";
+
+import { useEffect, useState } from "react";
+
+import { DeckContext, DeckData } from "./Context";
+
+import { DeckLoadButton } from "./LoadButton";
+import { DeckVinylFader } from "./VinylFader";
+import { DeckLoopPanel } from "./LoopPanel";
+import { DeckJogWheel } from "./JogWheel";
+import { DeckWaveform } from "./Waveform";
+import { DeckButtons } from "./Buttons";
+import { DeckHotCues } from "./HotCues";
+import { DeckTopBar } from "./Topbar";
+
+export function Deck({ deck }: { deck: number }) {
+    const DEFAULT_DECK = {
+        id: deck,
+        playback: 0,
+        playing: false,
+        track: null
+    } as DeckData;
+
+    const [data, setData] = useState<DeckData>(DEFAULT_DECK);
+    const order = deck % 2 == 0 ? "flex-row-reverse" : "flex-row";
+    const norder = deck % 2 == 1 ? "flex-row-reverse" : "flex-row";
+
+    useEffect(() => {
+        (async () => {
+            const deckData = await invoke<DeckData>("get_deck", { id: deck });
+            setData(deckData);
+        })();
+    }, [deck]);
+
+    return (
+        <DeckContext.Provider value={{ data, setData }}>
+            <main className="flex-1 flex flex-col">
+                <DeckTopBar />
+                <DeckWaveform />
+                <div className="module-1">
+                    <DeckHotCues />
+                </div>
+                <main className={`flex ${order}`}>
+                    <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
+                        <DeckButtons />
+                        <DeckLoopPanel />
+                        <div className="flex flex-col gap-1 w-15 h-full items-center">
+                            <main className="px-px pb-px w-full">
+                                <DeckLoadButton />
+                            </main>
+                            <div className="flex-1 flex flex-col gap-1">
+                                <b className="text-[.6em] text-gray-400 flex">VINYL</b>
+                                <div className="flex-1">
+                                    <DeckVinylFader />
+                                </div>
+                            </div>
+                        </div>
+                    </main>
+                    <div className="module p-2">
+                        <DeckJogWheel />
+                    </div>
+                </main>
+            </main>
+        </DeckContext.Provider>
+    );
+}

@@ -179,7 +179,7 @@ function MixerChannel({ channel }: { channel: number }) {
     );
 }
 
-function Mixer({ decks }: { decks: number[] }) {
+export function Mixer({ decks }: { decks: number[] }) {
     return (
         <main className="module-1 h-full px-px gap-px grid grid-flow-col py-2">
             {decks.map((deck: number) => (
@@ -188,5 +188,3 @@ function Mixer({ decks }: { decks: number[] }) {
         </main>
     );
 }
-
-export default Mixer;

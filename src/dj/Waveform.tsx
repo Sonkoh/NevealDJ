@@ -26,7 +26,7 @@ function enqueueWaveform(task: (token: number) => Promise<void>) {
     waveformQueue = waveformQueue.then(() => task(token)).catch(() => {});
 }
 
-const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = "compact" }: WaveformProps) {
+export const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = "compact" }: WaveformProps) {
     const notify = useNotify();
     const [loading, setLoading] = useState(false);
     const [waveform, setWaveform] = useState<WaveformData | null>(null);
@@ -151,5 +151,3 @@ const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = "compac
         </div>
     );
 });
-
-export default Waveform;

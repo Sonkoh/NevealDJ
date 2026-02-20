@@ -19,9 +19,9 @@ import { Input } from "@/components/ui/input";
 import { invoke } from "@tauri-apps/api/core";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { type Track } from "../shared";
-import { useBrowser } from "./BrowserContext";
+import { useBrowser } from "./Context";
 import { useI18n } from "@/i18n";
-import Waveform, { bumpWaveformQueueToken } from "../Waveform";
+import { Waveform, bumpWaveformQueueToken } from "../Waveform";
 
 type Props = { path: string | null };
 

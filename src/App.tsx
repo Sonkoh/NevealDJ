@@ -1,10 +1,10 @@
 import { useState } from "react";
 import BottomBar from "./ui/BottomBar";
 import TopBar from "./ui/TopBar";
-import DJMode from "./dj/DJMode";
 import LightingMode from "./lighting/LightingMode";
+import { DJMode } from "./dj/Mode";
 
-function App() {
+export function App() {
   const [mode, setMode] = useState("dj");
   return (
     <main className="flex flex-col h-screen">
@@ -17,5 +17,3 @@ function App() {
     </main>
   );
 }
-
-export default App;

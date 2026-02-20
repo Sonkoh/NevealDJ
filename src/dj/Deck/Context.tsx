@@ -1,0 +1,36 @@
+import { createContext, Dispatch, SetStateAction, useContext } from "react";
+import { Track } from "../shared";
+
+interface DeckContextValue {
+    data: DeckData;
+    setData: Dispatch<SetStateAction<DeckData>>;
+}
+
+export interface DeckData {
+    id: number,
+    playback: number,
+    playing: boolean,
+    track: Track | null
+}
+
+export const DeckContext = createContext<DeckContextValue | null>(null);
+
+export function useDeckContext() {
+    const ctx = useContext(DeckContext);
+    if (!ctx) {
+        throw new Error("useDeckContext debe usarse dentro de DeckContext.Provider");
+    }
+    return ctx;
+}
+
+export function formatTime(time: number) {
+    const minutes = Math.floor(time / 60);
+    const seconds = Math.floor(time % 60);
+    const centiseconds = Math.floor((time % 1) * 100);
+
+    return (
+        String(minutes).padStart(2, '0') + ':' +
+        String(seconds).padStart(2, '0') + '.' +
+        String(centiseconds).padStart(2, '0')
+    );
+}

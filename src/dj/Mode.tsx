@@ -1,8 +1,10 @@
 import { config } from "@/config/ConfigContext";
-import Deck from "./Deck";
-import Mixer from "./Mixer";
-import Browser from "./Browser/Browser";
-import { BrowserProvider } from "./Browser/BrowserContext";
+
+import { BrowserProvider } from "./Browser/Context";
+
+import { Deck } from "./Deck/Deck";
+import { Mixer } from "./Mixer/Mixer";
+import { Browser } from "./Browser/Browser";
 
 function StackedWaveform({ deck }: { deck: number }) {
     return (
@@ -10,7 +12,7 @@ function StackedWaveform({ deck }: { deck: number }) {
     );
 }
 
-function DJMode() {
+export function DJMode() {
     var decks: number[] = Array.from({ length: config((config) => config.mixer.visibleDeckCount) }, (_, i) => i + 1);
 
     const evenDecks = decks.filter((deckId: number) => deckId % 2 == 1);
@@ -42,5 +44,3 @@ function DJMode() {
         </BrowserProvider>
     );
 }
-
-export default DJMode;

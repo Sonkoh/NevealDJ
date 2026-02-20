@@ -1,9 +1,8 @@
 import { useState } from "react";
-import BrowserNode from "./BrowserNode";
-import BrowserTable from "./BrowserTable";
+import BrowserNode from "./Node";
+import BrowserTable from "./Table";
 
-
-function Browser() {
+export function Browser() {
     const [path, setPath] = useState<string|null>(null);
     return (
         <main className="grid grid-cols-[300px_auto] flex-1">
@@ -16,5 +15,3 @@ function Browser() {
         </main>
     );
 }
-
-export default Browser;
