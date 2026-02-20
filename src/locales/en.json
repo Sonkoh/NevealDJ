@@ -15,6 +15,8 @@
   "browser.lighting": "Lighting",
   "browser.toLighting": "Send to lighting",
   "browser.statusPrefix": "Browser:",
+  "browser.rows": "rows",
+  "browser.search": "Seach (Title, Artist, BPM, Path, etc...)",
   "errors.loadRoot": "Failed to load root directory",
   "errors.readFolder": "Failed to read the selected folder",
   "errors.mixerLoad": "Failed to load mixer",
