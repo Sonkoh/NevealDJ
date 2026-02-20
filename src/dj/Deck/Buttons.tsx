@@ -1,5 +1,5 @@
 import { useNotify } from "@/notifications/NotificationsContext";
-import { DeckData, useDeckContext } from "./context";
+import { DeckData, useDeckContext } from "./Context";
 import { invoke } from "@tauri-apps/api/core";
 
 function DeckButtonsPlayPause() {
