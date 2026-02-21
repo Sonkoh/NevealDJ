@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::audio_engine::AudioEngine;
+use super::deck_modes::load_deck_modes;
 use super::mixer::Mixer;
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -12,8 +13,19 @@ pub struct WorkspaceHandler {
 
 impl WorkspaceHandler {
     pub fn new() -> Self {
+        let deck_ids = vec![5, 3, 1, 2, 4, 6];
+        let mut mixer = Mixer::new(deck_ids.clone());
+
+        for deck_id in deck_ids {
+            let modes = load_deck_modes(deck_id);
+            if let Some(deck) = mixer.get_deck_mut(deck_id) {
+                deck.set_vinyl(modes.vinyl);
+                deck.set_slip(modes.slip);
+            }
+        }
+
         Self {
-            mixer: Arc::new(RwLock::new(Mixer::new(vec![5, 3, 1, 2, 4, 6]))),
+            mixer: Arc::new(RwLock::new(mixer)),
             audio_engine: Arc::new(AudioEngine::new()),
         }
     }

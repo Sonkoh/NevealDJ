@@ -6,8 +6,7 @@ import { useEffect, useState } from "react";
 import { DeckContext, DeckData } from "./Context";
 
 import { DeckPitchFader } from "./PitchFader";
-import { DeckLoadButton } from "./LoadButton";
-import { DeckVinylFader } from "./VinylFader";
+import { DeckVinylMode } from "./VinylMode";
 import { DeckLoopPanel } from "./LoopPanel";
 import { DeckJogWheel } from "./JogWheel";
 import { DeckWaveform } from "./Waveform";
@@ -21,6 +20,8 @@ export function Deck({ deck }: { deck: number }) {
         playback: 0,
         playback_rate: 1,
         playing: false,
+        vinyl: false,
+        slip: false,
         track: null
     } as DeckData;
 
@@ -70,14 +71,7 @@ export function Deck({ deck }: { deck: number }) {
                         <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
                             <DeckButtons />
                             <DeckLoopPanel />
-                            <div className="flex flex-col gap-1 w-15 h-full items-center">
-                                <div className="flex-1 flex flex-col gap-1">
-                                    <b className="text-[.6em] text-gray-400 flex">VINYL</b>
-                                    <div className="flex-1">
-                                        <DeckVinylFader />
-                                    </div>
-                                </div>
-                            </div>
+                            <DeckVinylMode />
                         </main>
                         <div className="module p-2">
                             <DeckJogWheel />

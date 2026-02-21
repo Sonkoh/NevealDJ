@@ -1,13 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useNotify } from "@/notifications/NotificationsContext";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { DeckData } from "./Deck/Context";
 
 const PIXELS_PER_SECOND = 100;
 const POLL_INTERVAL_MS = 250;
 const BYTES_PER_BLOCK = 7;
 const FALLBACK_SEGMENT_SECONDS = 16;
+const SCRATCH_SEND_INTERVAL_MS = 16;
+const SCRATCH_SEND_MIN_DELTA_SECONDS = 0.02;
 
 type BeatGrid = {
     bpm: number;
@@ -40,6 +42,8 @@ const EMPTY_DECK: DeckData = {
     playback: 0,
     playback_rate: 1,
     playing: false,
+    vinyl: false,
+    slip: false,
     track: null,
 };
 
@@ -91,6 +95,14 @@ function pickLevel(meta: TrackAnalysisMeta, secondsPerPixel: number) {
     return best;
 }
 
+function clampPlayback(playback: number, duration: number) {
+    const safe = Number.isFinite(playback) ? playback : 0;
+    if (Number.isFinite(duration) && duration > 0) {
+        return Math.min(Math.max(safe, 0), duration);
+    }
+    return Math.max(safe, 0);
+}
+
 export function StackedWaveform({ deck }: { deck: number }) {
     const notify = useNotify();
     const [data, setData] = useState<DeckData>({ ...EMPTY_DECK, id: deck });
@@ -99,6 +111,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
     const [beatgrid, setBeatgrid] = useState<BeatGrid | null>(null);
     const [chunk, setChunk] = useState<WaveChunk | null>(null);
     const [loading, setLoading] = useState(false);
+    const [scratching, setScratching] = useState(false);
 
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -112,10 +125,93 @@ export function StackedWaveform({ deck }: { deck: number }) {
     const visualPlaybackRef = useRef(0);
     const trackPathRef = useRef<string | null>(null);
     const currentHashRef = useRef<string | null>(null);
+    const scratchRef = useRef({
+        active: false,
+        pointerId: -1,
+        startX: 0,
+        startPlayback: 0,
+        duration: 0,
+        wasPlaying: false,
+        lastSentTs: 0,
+        lastSentPlayback: 0,
+    });
+    const seekInFlightRef = useRef(false);
+    const queuedSeekRef = useRef<number | null>(null);
     const trackPath = data.track?.path ?? null;
     const trackDuration = data.track?.duration ?? 0;
     const trackBpm = data.track?.bpm ?? 0;
     const playbackRate = Math.max(0, data.playback_rate ?? 1);
+
+    const flushScratchSeek = useCallback(async (nextPlayback: number) => {
+        const target = Math.max(0, nextPlayback);
+        if (seekInFlightRef.current) {
+            queuedSeekRef.current = target;
+            return;
+        }
+
+        seekInFlightRef.current = true;
+        try {
+            const res = await invoke<DeckData | null>("seek_deck", {
+                deck,
+                playback: target,
+            });
+            if (res) {
+                const now = performance.now();
+                transportRef.current = {
+                    playback: res.playback ?? target,
+                    playbackRate: res.playback_rate ?? transportRef.current.playbackRate ?? 1,
+                    playing: scratchRef.current.active ? false : Boolean(res.playing),
+                    duration: res.track?.duration ?? transportRef.current.duration ?? 0,
+                    syncTs: now,
+                };
+                visualPlaybackRef.current = res.playback ?? target;
+                setData((prev) => (isSameDeckSnapshot(prev, res) ? prev : res));
+            }
+        } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            notify({ message, kind: "error" });
+        } finally {
+            seekInFlightRef.current = false;
+            const queued = queuedSeekRef.current;
+            queuedSeekRef.current = null;
+            if (queued != null && Math.abs(queued - target) > 1e-6) {
+                void flushScratchSeek(queued);
+            }
+        }
+    }, [deck, notify]);
+
+    const handleScratchPointerUp = useCallback((pointerId: number) => {
+        const scratch = scratchRef.current;
+        if (!scratch.active || scratch.pointerId !== pointerId) return;
+
+        scratch.active = false;
+        scratch.pointerId = -1;
+        setScratching(false);
+
+        const target = clampPlayback(visualPlaybackRef.current, scratch.duration);
+        void flushScratchSeek(target);
+
+        if (scratch.wasPlaying) {
+            (async () => {
+                try {
+                    const res = await invoke<DeckData | null>("play_deck", { deck });
+                    if (res) {
+                        setData((prev) => (isSameDeckSnapshot(prev, res) ? prev : res));
+                        transportRef.current = {
+                            playback: res.playback ?? target,
+                            playbackRate: res.playback_rate ?? transportRef.current.playbackRate ?? 1,
+                            playing: Boolean(res.playing),
+                            duration: res.track?.duration ?? transportRef.current.duration ?? 0,
+                            syncTs: performance.now(),
+                        };
+                    }
+                } catch (e) {
+                    const message = e instanceof Error ? e.message : String(e);
+                    notify({ message, kind: "error" });
+                }
+            })();
+        }
+    }, [deck, flushScratchSeek, notify]);
 
     useEffect(() => {
         let cancelled = false;
@@ -133,6 +229,10 @@ export function StackedWaveform({ deck }: { deck: number }) {
                 const prevTrackPath = trackPathRef.current;
                 const trackChanged = prevTrackPath !== nextTrackPath;
                 trackPathRef.current = nextTrackPath;
+
+                if (scratchRef.current.active) {
+                    return;
+                }
 
                 // `get_deck` can report stale playback while playing.
                 // Keep local clock unless snapshot is coherent or state changed.
@@ -185,6 +285,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             const payload = event.payload;
             if (!payload || payload.id !== deck) return;
             setData((prev) => (isSameDeckSnapshot(prev, payload) ? prev : payload));
+            if (scratchRef.current.active) return;
             const now = performance.now();
             transportRef.current = {
                 playback: payload.playback ?? 0,
@@ -204,6 +305,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             cancelled = true;
             window.clearInterval(timer);
             if (unlisten) unlisten();
+            scratchRef.current.active = false;
         };
     }, [deck, notify]);
 
@@ -466,15 +568,114 @@ export function StackedWaveform({ deck }: { deck: number }) {
         return () => window.cancelAnimationFrame(raf);
     }, [analysis, beatgrid, chunk, trackPath, trackDuration, size.height, size.width]);
 
+    const handleScratchPointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
+        if (e.button !== 0) return;
+        if (!trackPath) return;
+        if (!data.vinyl) return;
+
+        const duration = trackDuration > 0
+            ? trackDuration
+            : analysis?.duration ?? transportRef.current.duration ?? 0;
+        const startPlayback = clampPlayback(visualPlaybackRef.current, duration);
+
+        scratchRef.current.active = true;
+        scratchRef.current.pointerId = e.pointerId;
+        scratchRef.current.startX = e.clientX;
+        scratchRef.current.startPlayback = startPlayback;
+        scratchRef.current.duration = duration;
+        scratchRef.current.wasPlaying = transportRef.current.playing;
+        scratchRef.current.lastSentTs = 0;
+        scratchRef.current.lastSentPlayback = startPlayback;
+        setScratching(true);
+
+        transportRef.current = {
+            playback: startPlayback,
+            playbackRate: transportRef.current.playbackRate,
+            playing: false,
+            duration,
+            syncTs: performance.now(),
+        };
+        visualPlaybackRef.current = startPlayback;
+
+        e.currentTarget.setPointerCapture(e.pointerId);
+
+        if (scratchRef.current.wasPlaying) {
+            (async () => {
+                try {
+                    const res = await invoke<DeckData | null>("pause_deck", { deck });
+                    if (res) {
+                        setData((prev) => (isSameDeckSnapshot(prev, res) ? prev : res));
+                        transportRef.current = {
+                            playback: res.playback ?? startPlayback,
+                            playbackRate: res.playback_rate ?? transportRef.current.playbackRate ?? 1,
+                            playing: false,
+                            duration: res.track?.duration ?? duration,
+                            syncTs: performance.now(),
+                        };
+                        visualPlaybackRef.current = res.playback ?? startPlayback;
+                    }
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : String(error);
+                    notify({ message, kind: "error" });
+                }
+            })();
+        }
+    }, [analysis?.duration, data.vinyl, deck, notify, trackDuration, trackPath]);
+
+    const handleScratchPointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
+        const scratch = scratchRef.current;
+        if (!scratch.active || scratch.pointerId !== e.pointerId) return;
+
+        const renderRate = Math.max(0, transportRef.current.playbackRate);
+        const effectiveRate = renderRate > 0 ? renderRate : 1e-6;
+        const deltaSeconds = ((scratch.startX - e.clientX) / PIXELS_PER_SECOND) * effectiveRate;
+        const target = clampPlayback(scratch.startPlayback + deltaSeconds, scratch.duration);
+
+        visualPlaybackRef.current = target;
+        transportRef.current = {
+            playback: target,
+            playbackRate: transportRef.current.playbackRate,
+            playing: false,
+            duration: scratch.duration,
+            syncTs: performance.now(),
+        };
+
+        const now = performance.now();
+        if (
+            now - scratch.lastSentTs >= SCRATCH_SEND_INTERVAL_MS ||
+            Math.abs(target - scratch.lastSentPlayback) >= SCRATCH_SEND_MIN_DELTA_SECONDS
+        ) {
+            scratch.lastSentTs = now;
+            scratch.lastSentPlayback = target;
+            void flushScratchSeek(target);
+        }
+    }, [flushScratchSeek]);
+
     return (
         <div className="module-1 h-12 w-full relative overflow-hidden" ref={containerRef}>
             <div className="absolute bg-black/80 size-4 text-xs flex items-center justify-center z-10 text-white/60 pointer-events-none">{deck}</div>
-            <div style={{ maskImage: "linear-gradient(to right, transparent 0px, black 100px, black calc(100% - 100px), transparent 100%)" }}>
+            <div
+                className={`touch-none ${trackPath && data.vinyl ? (scratching ? "cursor-grabbing" : "cursor-grab") : ""}`}
+                style={{ maskImage: "linear-gradient(to right, transparent 0px, black 100px, black calc(100% - 100px), transparent 100%)" }}
+                onPointerDown={handleScratchPointerDown}
+                onPointerMove={handleScratchPointerMove}
+                onPointerUp={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                    handleScratchPointerUp(e.pointerId);
+                }}
+                onPointerCancel={(e) => {
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                    }
+                    handleScratchPointerUp(e.pointerId);
+                }}
+            >
                 <canvas ref={canvasRef} className="h-full w-full block" />
             </div>
             {loading ? (
                 <div className="pointer-events-none absolute left-2 top-1 text-[0.62rem] text-white/60">
-                    analyzing...
                 </div>
             ) : null}
         </div>

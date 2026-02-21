@@ -5,7 +5,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 enum AudioCommand {
     Load {
@@ -24,6 +24,11 @@ enum AudioCommand {
     SetSpeed {
         deck: u8,
         speed: f32,
+        reply: Sender<Result<(), String>>,
+    },
+    Seek {
+        deck: u8,
+        position_secs: f64,
         reply: Sender<Result<(), String>>,
     },
     Playback {
@@ -74,6 +79,14 @@ impl AudioEngine {
 
     pub fn set_speed_deck(&self, deck: u8, speed: f32) -> Result<(), String> {
         self.request(|reply| AudioCommand::SetSpeed { deck, speed, reply })
+    }
+
+    pub fn seek_deck(&self, deck: u8, position_secs: f64) -> Result<(), String> {
+        self.request(|reply| AudioCommand::Seek {
+            deck,
+            position_secs,
+            reply,
+        })
     }
 
     pub fn playback_deck(&self, deck: u8) -> Result<f64, String> {
@@ -147,6 +160,14 @@ fn worker_loop(rx: Receiver<AudioCommand>) {
             }
             AudioCommand::SetSpeed { deck, speed, reply } => {
                 let result = set_speed_deck(&mut players, deck, speed);
+                let _ = reply.send(result);
+            }
+            AudioCommand::Seek {
+                deck,
+                position_secs,
+                reply,
+            } => {
+                let result = seek_deck(&mut players, deck, position_secs);
                 let _ = reply.send(result);
             }
             AudioCommand::Playback { deck, reply } => {
@@ -272,6 +293,41 @@ fn set_speed_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, speed: f32) -
         player.started_at = Some(Instant::now());
     }
     player.frozen_by_zero_speed = false;
+    Ok(())
+}
+
+fn seek_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, position_secs: f64) -> Result<(), String> {
+    if !position_secs.is_finite() || position_secs < 0.0 {
+        return Err(format!(
+            "Posicion invalida para deck {}: {}",
+            deck, position_secs
+        ));
+    }
+
+    let player = players
+        .get_mut(&deck)
+        .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
+
+    if player.sink.empty() {
+        return Err(format!(
+            "El track cargado en deck {} ya termino; recargalo para hacer seek",
+            deck
+        ));
+    }
+
+    let target = Duration::from_secs_f64(position_secs.max(0.0));
+    player
+        .sink
+        .try_seek(target)
+        .map_err(|err| format!("No se pudo hacer seek en deck {}: {}", deck, err))?;
+
+    let was_running = player.started_at.is_some();
+    player.playback_offset_secs = target.as_secs_f64();
+    player.started_at = if was_running && player.speed > 0.0 {
+        Some(Instant::now())
+    } else {
+        None
+    };
     Ok(())
 }
 

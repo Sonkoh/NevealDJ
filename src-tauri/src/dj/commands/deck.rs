@@ -1,4 +1,5 @@
 use crate::dj::deck::Deck;
+use crate::dj::deck_modes::{store_deck_modes, DeckModes};
 use crate::dj::analysis::{analyze_track_async, get_beatgrid as get_cached_beatgrid, get_waveform_chunk as get_cached_waveform_chunk, BeatGrid, TrackAnalysisMeta};
 use crate::dj::tempo::{
     get_track_source_tempo as analyze_track_source_tempo,
@@ -65,6 +66,60 @@ pub async fn set_deck_playback_rate(
     deck_state.set_playback_rate(playback_rate);
     let snapshot = deck_state.clone();
     drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn set_deck_vinyl(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    vinyl: bool,
+) -> Result<Option<Deck>, String> {
+    let (snapshot, modes) = {
+        let mut mixer = workspace.mixer_mut().await;
+        let Some(deck_state) = mixer.get_deck_mut(deck) else {
+            return Ok(None);
+        };
+
+        deck_state.set_vinyl(vinyl);
+        let snapshot = deck_state.clone();
+        let modes = DeckModes {
+            vinyl: deck_state.vinyl(),
+            slip: deck_state.slip(),
+        };
+        (snapshot, modes)
+    };
+
+    store_deck_modes(deck, modes)?;
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn set_deck_slip(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    slip: bool,
+) -> Result<Option<Deck>, String> {
+    let (snapshot, modes) = {
+        let mut mixer = workspace.mixer_mut().await;
+        let Some(deck_state) = mixer.get_deck_mut(deck) else {
+            return Ok(None);
+        };
+
+        deck_state.set_slip(slip);
+        let snapshot = deck_state.clone();
+        let modes = DeckModes {
+            vinyl: deck_state.vinyl(),
+            slip: deck_state.slip(),
+        };
+        (snapshot, modes)
+    };
+
+    store_deck_modes(deck, modes)?;
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))
 }
@@ -345,6 +400,70 @@ pub async fn play_deck(
     };
     deck_state.set_playing(true);
     deck_state.set_playback(playback);
+    deck_state.set_playback_rate(speed as f64);
+    let snapshot = deck_state.clone();
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn seek_deck(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    playback: f64,
+) -> Result<Option<Deck>, String> {
+    if !playback.is_finite() || playback < 0.0 {
+        return Err(format!(
+            "Posicion de playback invalida para deck {}: {}",
+            deck, playback
+        ));
+    }
+
+    let (track_path, track_duration, deck_target_rate) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+
+        (
+            track.path().to_string(),
+            track.duration().max(0.0),
+            deck_state.playback_rate(),
+        )
+    };
+
+    let clamped_playback = if track_duration > 0.0 {
+        playback.min(track_duration)
+    } else {
+        playback.max(0.0)
+    };
+    let speed = sanitize_playback_rate(deck_target_rate);
+
+    {
+        let audio_engine = workspace.audio_engine();
+        if !audio_engine.is_loaded(deck)? {
+            audio_engine.load_deck(deck, Path::new(&track_path))?;
+            audio_engine.set_speed_deck(deck, speed)?;
+        }
+        audio_engine.seek_deck(deck, clamped_playback)?;
+    }
+
+    let playback_now = {
+        let audio_engine = workspace.audio_engine();
+        audio_engine.playback_deck(deck)?
+    };
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    deck_state.set_playback(playback_now);
     deck_state.set_playback_rate(speed as f64);
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);

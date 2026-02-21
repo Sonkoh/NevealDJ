@@ -7,6 +7,8 @@ pub struct Deck {
     playback: f64,
     playback_rate: f64,
     playing: bool,
+    vinyl: bool,
+    slip: bool,
     track: Option<Track>,
 }
 
@@ -17,6 +19,8 @@ impl Deck {
             playing: false,
             playback: 0.0,
             playback_rate: 1.0,
+            vinyl: false,
+            slip: false,
             track: None,
         }
     }
@@ -35,6 +39,14 @@ impl Deck {
 
     pub fn playing(&self) -> bool {
         self.playing
+    }
+
+    pub fn vinyl(&self) -> bool {
+        self.vinyl
+    }
+
+    pub fn slip(&self) -> bool {
+        self.slip
     }
 
     pub fn track(&self) -> Option<&Track> {
@@ -59,5 +71,13 @@ impl Deck {
         } else {
             1.0
         };
+    }
+
+    pub fn set_vinyl(&mut self, vinyl: bool) {
+        self.vinyl = vinyl;
+    }
+
+    pub fn set_slip(&mut self, slip: bool) {
+        self.slip = slip;
     }
 }

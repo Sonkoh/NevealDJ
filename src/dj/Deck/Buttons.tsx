@@ -28,14 +28,14 @@ function DeckButtonsPlayPause() {
                 "border-red-400/70 active:border-red-400 cursor-pointer active:bg-[#020409]!"
         )
         :
-        "border-gray-600";
+        "border-white/20";
 
     var SPAN_STYLES = data.track ?
         (
             !data.playing ? "text-green-400" : "text-red-400"
         )
         :
-        "text-gray-600"
+        "text-white/30"
 
 
     return (
