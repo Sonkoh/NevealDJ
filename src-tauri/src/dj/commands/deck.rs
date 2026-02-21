@@ -58,12 +58,26 @@ pub async fn set_deck_playback_rate(
         return Err(format!("Playback rate invalido para deck {}: {}", deck, playback_rate));
     }
 
+    let speed = sanitize_playback_rate(playback_rate);
+    let playback_now = {
+        let audio_engine = workspace.audio_engine();
+        if audio_engine.is_loaded(deck)? {
+            audio_engine.set_speed_deck(deck, speed)?;
+            Some(audio_engine.playback_deck(deck)?)
+        } else {
+            None
+        }
+    };
+
     let mut mixer = workspace.mixer_mut().await;
     let Some(deck_state) = mixer.get_deck_mut(deck) else {
         return Ok(None);
     };
 
-    deck_state.set_playback_rate(playback_rate);
+    if let Some(now) = playback_now {
+        deck_state.set_playback(now);
+    }
+    deck_state.set_playback_rate(speed as f64);
     let snapshot = deck_state.clone();
     drop(mixer);
     let _ = app.emit("deck_state_changed", &snapshot);
@@ -382,7 +396,8 @@ pub async fn play_deck(
     let speed = sanitize_playback_rate(deck_target_rate);
     {
         let audio_engine = workspace.audio_engine();
-        if !audio_engine.is_loaded(deck)? {
+        let should_reload = !audio_engine.is_loaded(deck)? || audio_engine.is_finished(deck)?;
+        if should_reload {
             audio_engine.load_deck(deck, Path::new(&track_path))?;
         }
         audio_engine.set_speed_deck(deck, speed)?;
@@ -420,7 +435,7 @@ pub async fn seek_deck(
         ));
     }
 
-    let (track_path, track_duration, deck_target_rate) = {
+    let (track_path, track_duration, deck_target_rate, deck_was_playing) = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
             return Ok(None);
@@ -434,6 +449,7 @@ pub async fn seek_deck(
             track.path().to_string(),
             track.duration().max(0.0),
             deck_state.playback_rate(),
+            deck_state.playing(),
         )
     };
 
@@ -446,11 +462,15 @@ pub async fn seek_deck(
 
     {
         let audio_engine = workspace.audio_engine();
-        if !audio_engine.is_loaded(deck)? {
+        let should_reload = !audio_engine.is_loaded(deck)? || audio_engine.is_finished(deck)?;
+        if should_reload {
             audio_engine.load_deck(deck, Path::new(&track_path))?;
             audio_engine.set_speed_deck(deck, speed)?;
         }
         audio_engine.seek_deck(deck, clamped_playback)?;
+        if deck_was_playing {
+            audio_engine.play_deck(deck)?;
+        }
     }
 
     let playback_now = {

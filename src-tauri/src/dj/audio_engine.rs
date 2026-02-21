@@ -39,6 +39,10 @@ enum AudioCommand {
         deck: u8,
         reply: Sender<bool>,
     },
+    IsFinished {
+        deck: u8,
+        reply: Sender<bool>,
+    },
     Shutdown,
 }
 
@@ -115,6 +119,19 @@ impl AudioEngine {
             .map_err(|_| "No se pudo recibir respuesta del audio engine".to_string())
     }
 
+    pub fn is_finished(&self, deck: u8) -> Result<bool, String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.sender
+            .send(AudioCommand::IsFinished {
+                deck,
+                reply: reply_tx,
+            })
+            .map_err(|_| "No se pudo enviar comando al audio engine".to_string())?;
+        reply_rx
+            .recv()
+            .map_err(|_| "No se pudo recibir respuesta del audio engine".to_string())
+    }
+
     fn request<F>(&self, builder: F) -> Result<(), String>
     where
         F: FnOnce(Sender<Result<(), String>>) -> AudioCommand,
@@ -171,11 +188,15 @@ fn worker_loop(rx: Receiver<AudioCommand>) {
                 let _ = reply.send(result);
             }
             AudioCommand::Playback { deck, reply } => {
-                let result = playback_deck(&players, deck);
+                let result = playback_deck(&mut players, deck);
                 let _ = reply.send(result);
             }
             AudioCommand::IsLoaded { deck, reply } => {
                 let _ = reply.send(players.contains_key(&deck));
+            }
+            AudioCommand::IsFinished { deck, reply } => {
+                let finished = players.get(&deck).map(|player| player.sink.empty()).unwrap_or(false);
+                let _ = reply.send(finished);
             }
             AudioCommand::Shutdown => {
                 break;
@@ -308,13 +329,6 @@ fn seek_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, position_secs: f64
         .get_mut(&deck)
         .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
 
-    if player.sink.empty() {
-        return Err(format!(
-            "El track cargado en deck {} ya termino; recargalo para hacer seek",
-            deck
-        ));
-    }
-
     let target = Duration::from_secs_f64(position_secs.max(0.0));
     player
         .sink
@@ -331,10 +345,21 @@ fn seek_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, position_secs: f64
     Ok(())
 }
 
-fn playback_deck(players: &HashMap<u8, DeckPlayer>, deck: u8) -> Result<f64, String> {
+fn playback_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<f64, String> {
     let player = players
-        .get(&deck)
+        .get_mut(&deck)
         .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
+
+    if player.sink.empty() {
+        let ended_pos = player.sink.get_pos().as_secs_f64();
+        if ended_pos.is_finite() && ended_pos >= 0.0 {
+            player.playback_offset_secs = ended_pos;
+        }
+        player.started_at = None;
+        player.frozen_by_zero_speed = false;
+        return Ok(player.playback_offset_secs);
+    }
+
     let dynamic = player
         .started_at
         .map(|started_at| started_at.elapsed().as_secs_f64() * player.speed)

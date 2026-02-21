@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { useDeckContext } from "./Context";
-import { getTrackSourceTempo, getTrackTempo, setTrackTempo, subscribeTrackTempo } from "../shared";
+import { getTrackSourceTempo, setDeckPlaybackRate } from "../shared";
 
 const TEMPO_MIN = 0;
 const TEMPO_MAX = 20000;
@@ -18,10 +18,6 @@ function bpmToTempoValue(bpm: number) {
     return clampTempo(Math.round(bpm * 100));
 }
 
-function tempoValueToBpm(value: number) {
-    return Number((value / 100).toFixed(2));
-}
-
 function isValidBpm(value: number | null | undefined): value is number {
     return value != null && Number.isFinite(value) && value >= 0;
 }
@@ -33,17 +29,21 @@ function splitTempoLabel(value: number) {
 
 function Wheel() {
     return (
-        <div className="col-start-1 row-start-1 size-[110px] rounded-full border-11 border-white mask-conic-from-95% mask-conic-to-95% cursor-grab active:cursor-grabbing" />
+        <div className="col-start-1 row-start-1 size-[110px] rounded-full border-10 border-white mask-conic-from-95% mask-conic-to-95% cursor-grab active:cursor-grabbing" />
     );
 }
 
-function Data({ trackPath }: { trackPath: string }) {
+function Data({ onDragStateChange }: { onDragStateChange: (dragging: boolean) => void }) {
     const notify = useNotify();
+    const { data } = useDeckContext();
+    const trackPath = data.track?.path ?? null;
+
     const [tempo, setTempo] = useState<number | null>(null);
     const [originalTempo, setOriginalTempo] = useState<number | null>(null);
 
     const notifyRef = useRef(notify);
-    const activeTrackRef = useRef(trackPath);
+    const activeDeckRef = useRef(data.id);
+    const referenceTempoRef = useRef<number | null>(null);
     const commitInFlightRef = useRef(false);
     const queuedCommitRef = useRef<number | null>(null);
     const lastCommittedRef = useRef<number | null>(null);
@@ -57,43 +57,53 @@ function Data({ trackPath }: { trackPath: string }) {
     }, [notify]);
 
     useEffect(() => {
-        activeTrackRef.current = trackPath;
+        activeDeckRef.current = data.id;
+    }, [data.id]);
+
+    useEffect(() => {
         commitInFlightRef.current = false;
         queuedCommitRef.current = null;
         lastCommittedRef.current = null;
         setOriginalTempo(null);
         setTempo(null);
 
-        let cancelled = false;
-        const unsubscribe = subscribeTrackTempo(trackPath, (syncedBpm) => {
-            if (cancelled) return;
-            if (!isValidBpm(syncedBpm)) return;
-            const syncedValue = bpmToTempoValue(syncedBpm);
-            setTempo(syncedValue);
-            lastCommittedRef.current = syncedValue;
-        });
+        if (!trackPath) {
+            referenceTempoRef.current = null;
+            return;
+        }
 
+        let cancelled = false;
         (async () => {
-            const [currentBpm, sourceBpm] = await Promise.all([
-                getTrackTempo(trackPath).catch(() => null),
-                getTrackSourceTempo(trackPath).catch(() => null),
-            ]);
+            const sourceBpm = await getTrackSourceTempo(trackPath).catch(() => null);
             if (cancelled) return;
 
             const sourceValue = isValidBpm(sourceBpm) ? bpmToTempoValue(sourceBpm) : null;
-            const currentValue = isValidBpm(currentBpm) ? bpmToTempoValue(currentBpm) : null;
-            const nextValue = currentValue ?? sourceValue;
+            if (sourceValue == null) {
+                referenceTempoRef.current = null;
+                setOriginalTempo(null);
+                setTempo(null);
+                lastCommittedRef.current = null;
+                return;
+            }
 
-            setOriginalTempo(nextValue);
-            setTempo(nextValue);
-            lastCommittedRef.current = nextValue;
+            referenceTempoRef.current = sourceValue;
+            setOriginalTempo(sourceValue);
+            const applied = clampTempo(Math.round(sourceValue * Math.max(0, data.playback_rate ?? 1)));
+            setTempo(applied);
+            lastCommittedRef.current = applied;
         })();
 
         return () => {
             cancelled = true;
-            unsubscribe();
         };
-    }, [trackPath]);
+    }, [trackPath, data.playback_rate]);
+
+    useEffect(() => {
+        if (originalTempo == null) return;
+        const applied = clampTempo(Math.round(originalTempo * Math.max(0, data.playback_rate ?? 1)));
+        setTempo(applied);
+        lastCommittedRef.current = applied;
+    }, [data.playback_rate, originalTempo]);
 
     const flushTempoCommit = useCallback(async (nextTempo: number) => {
         const rounded = clampTempo(nextTempo);
@@ -106,14 +116,15 @@ function Data({ trackPath }: { trackPath: string }) {
             return;
         }
 
+        const deck = activeDeckRef.current;
+        const referenceTempo = referenceTempoRef.current;
+        if (referenceTempo == null || referenceTempo <= 0) return;
+
         commitInFlightRef.current = true;
-        const track = activeTrackRef.current;
         try {
-            const backendTempo = await setTrackTempo(track, tempoValueToBpm(rounded));
-            const committed = backendTempo != null && Number.isFinite(backendTempo) && backendTempo >= 0
-                ? bpmToTempoValue(backendTempo)
-                : rounded;
-            lastCommittedRef.current = committed;
+            const rate = rounded / referenceTempo;
+            await setDeckPlaybackRate(deck, rate);
+            lastCommittedRef.current = rounded;
         } catch (e) {
             const message = e instanceof Error ? e.message : String(e);
             notifyRef.current({ message, kind: "error" });
@@ -161,17 +172,20 @@ function Data({ trackPath }: { trackPath: string }) {
     const handleMouseUp = useCallback(() => {
         isDraggingRef.current = false;
         accumulatedRef.current = 0;
+        onDragStateChange(false);
         window.removeEventListener("mousemove", handleMouseMove);
         window.removeEventListener("mouseup", handleMouseUp);
-    }, [handleMouseMove]);
+    }, [handleMouseMove, onDragStateChange]);
 
     const handleMouseDown = useCallback((e: React.MouseEvent<HTMLParagraphElement>) => {
+        e.preventDefault();
         isDraggingRef.current = true;
+        onDragStateChange(true);
         startYRef.current = e.clientY;
         accumulatedRef.current = 0;
         window.addEventListener("mousemove", handleMouseMove);
         window.addEventListener("mouseup", handleMouseUp);
-    }, [handleMouseMove, handleMouseUp]);
+    }, [handleMouseMove, handleMouseUp, onDragStateChange]);
 
     useEffect(() => {
         return () => {
@@ -201,7 +215,7 @@ function Data({ trackPath }: { trackPath: string }) {
         <div className="w-full h-full flex items-center justify-center px-4">
             <div className="flex flex-col items-center">
                 <p
-                    className="text-white cursor-ns-resize select-none text-sm leading-none flex items-end"
+                    className="mb-px text-white cursor-ns-resize select-none text-sm leading-none flex items-end"
                     onWheel={handleWheel}
                     onMouseDown={handleMouseDown}
                 >
@@ -210,7 +224,7 @@ function Data({ trackPath }: { trackPath: string }) {
                 </p>
                 <div className="flex items-center justify-between gap-1">
                     <button
-                        className={`text-[9px] text-zinc-400 hover:text-white disabled:opacity-40 disabled:hover:text-zinc-400 ${originalTempo != null && deltaTempo !== 0 ? "cursor-pointer" : ""}`}
+                        className={`text-[9px] text-zinc-400 disabled:opacity-40 disabled:hover:text-zinc-200 ${originalTempo != null && deltaTempo !== 0 ? "cursor-pointer hover:text-white" : ""}`}
                         onClick={handleReset}
                         disabled={originalTempo == null || deltaTempo === 0}
                     >
@@ -225,14 +239,28 @@ function Data({ trackPath }: { trackPath: string }) {
 
 export function DeckJogWheel() {
     const { data } = useDeckContext();
+    const [tempoDragging, setTempoDragging] = useState(false);
     return (
-        <div className="rounded-full module-1 shadow size-[110px] relative">
+        <>
+            {tempoDragging ? (
+                <div
+                    className="fixed inset-0 z-[9999] cursor-ns-resize select-none"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onWheel={(e) => e.preventDefault()}
+                    onContextMenu={(e) => e.preventDefault()}
+                />
+            ) : null}
+            <div className="rounded-full module-1 shadow size-[110px] relative">
             <div className="absolute size-[110px] z-20">
-                {data.track ? <Data trackPath={data.track.path} /> : null}
+                {data.track ? <Data onDragStateChange={setTempoDragging} /> : null}
             </div>
             <div className="absolute size-[110px]">
                 <Wheel />
             </div>
-        </div>
+            <div className="absolute size-[110px] flex items-center justify-center">
+                <div className={`border size-20 rounded-full transition-colors duration-1000 ${data.vinyl ? "border-rose-500" : "border-blue-500"}`} />
+            </div>
+            </div>
+        </>
     );
 }

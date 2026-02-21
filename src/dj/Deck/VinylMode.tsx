@@ -23,8 +23,8 @@ function VinylButton() {
         })();
     };
 
-    const activeStyles = "border-indigo-400/70 text-indigo-300 active:border-green-300";
-    const inactiveStyles = "border-cyan-400/70 text-cyan-300 active:border-white/70";
+    const activeStyles = "border-rose-400/70 text-rose-300 active:border-green-300";
+    const inactiveStyles = "border-blue-400/70 text-blue-300 active:border-white/70";
 
     return (
         <main className="px-px pb-px w-15">
@@ -61,9 +61,9 @@ function SlipButton() {
     };
 
     const activeStyles = data.vinyl ?
-        "border-indigo-400/70 text-indigo-300 active:border-green-300"
+        "border-rose-400/70 text-rose-300 active:border-green-300"
         :
-        "border-cyan-400/70 text-cyan-300 active:border-white/70";
+        "border-blue-400/70 text-blue-300 active:border-white/70";
     const inactiveStyles = "border-white/20 text-white/30 active:border-white/70";
 
     return (
