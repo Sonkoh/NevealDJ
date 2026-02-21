@@ -57,6 +57,10 @@ impl Deck {
         self.track = Some(track);
     }
 
+    pub fn clear_track(&mut self) {
+        self.track = None;
+    }
+
     pub fn set_playing(&mut self, playing: bool) {
         self.playing = playing;
     }

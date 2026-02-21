@@ -375,6 +375,31 @@ pub async fn load_deck(
 }
 
 #[tauri::command]
+pub async fn eject_deck(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+) -> Result<Option<Deck>, String> {
+    {
+        let audio_engine = workspace.audio_engine();
+        audio_engine.unload_deck(deck)?;
+    }
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    deck_state.clear_track();
+    deck_state.set_playing(false);
+    deck_state.set_playback(0.0);
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
 pub async fn play_deck(
     app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,

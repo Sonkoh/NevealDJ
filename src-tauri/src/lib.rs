@@ -29,6 +29,7 @@ pub fn run() {
             dj::commands::deck::get_waveform_chunk,
             dj::commands::deck::get_beatgrid,
             dj::commands::deck::load_deck,
+            dj::commands::deck::eject_deck,
             dj::commands::deck::play_deck,
             dj::commands::deck::seek_deck,
             dj::commands::deck::pause_deck,

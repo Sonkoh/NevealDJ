@@ -21,6 +21,10 @@ enum AudioCommand {
         deck: u8,
         reply: Sender<Result<(), String>>,
     },
+    Unload {
+        deck: u8,
+        reply: Sender<Result<(), String>>,
+    },
     SetSpeed {
         deck: u8,
         speed: f32,
@@ -79,6 +83,10 @@ impl AudioEngine {
 
     pub fn pause_deck(&self, deck: u8) -> Result<(), String> {
         self.request(|reply| AudioCommand::Pause { deck, reply })
+    }
+
+    pub fn unload_deck(&self, deck: u8) -> Result<(), String> {
+        self.request(|reply| AudioCommand::Unload { deck, reply })
     }
 
     pub fn set_speed_deck(&self, deck: u8, speed: f32) -> Result<(), String> {
@@ -173,6 +181,10 @@ fn worker_loop(rx: Receiver<AudioCommand>) {
             }
             AudioCommand::Pause { deck, reply } => {
                 let result = pause_deck(&mut players, deck);
+                let _ = reply.send(result);
+            }
+            AudioCommand::Unload { deck, reply } => {
+                let result = unload_deck(&mut players, deck);
                 let _ = reply.send(result);
             }
             AudioCommand::SetSpeed { deck, speed, reply } => {
@@ -283,6 +295,13 @@ fn pause_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), Str
     player.started_at = None;
     player.frozen_by_zero_speed = false;
     player.sink.pause();
+    Ok(())
+}
+
+fn unload_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), String> {
+    if let Some(player) = players.remove(&deck) {
+        player.sink.stop();
+    }
     Ok(())
 }
 

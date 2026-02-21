@@ -1,7 +1,37 @@
 import { useI18n } from "@/i18n"
-import { formatTime, useDeckContext } from "./Context";
+import { DeckData, formatTime, useDeckContext } from "./Context";
 import { useEffect, useRef, useState } from "react";
 import { getTrackTempo } from "../shared";
+import { invoke } from "@tauri-apps/api/core";
+import { useNotify } from "@/notifications/NotificationsContext";
+
+function DeckEjectTrack() {
+    const notify = useNotify();
+    const { data, setData } = useDeckContext();
+
+    const handleEject = () => {
+        (async () => {
+            try {
+                const res = await invoke<DeckData | null>("eject_deck", { deck: data.id });
+                if (res) {
+                    setData(res);
+                }
+            } catch (e) {
+                const message = e instanceof Error ? e.message : String(e);
+                notify({ message, kind: "error" });
+            }
+        })();
+    };
+
+    return (
+        <button onClick={handleEject} className={`bg-[#020409] size-[52px] flex items-center justify-center cursor-pointer enabled:active:bg-[#0e1116] text-white/70 disabled:text-white/30`} disabled={!Boolean(data.track)}>
+            <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>
+                eject
+            </span>
+        </button>
+    );
+
+}
 
 export function DeckTopBar() {
     const { t } = useI18n();
@@ -72,11 +102,11 @@ export function DeckTopBar() {
         analyzedBpm && analyzedBpm > 0 ? analyzedBpm.toFixed(2) : null;
     const [bpmMain = "", bpmDecimals = "00"] = bpmText ? bpmText.split(".") : [];
     return (
-        <main className="flex flex-row">
+        <main className="flex flex-row h-[52px]">
             <div className="module-1 flex px-2 items-center">
                 <span className="text-[.8em]">{data.id}</span>
             </div>
-            <div className="flex-1 module-1 p-1">
+            <div className="flex-1 module-1 p-1 flex flex-col justify-between">
                 <h1 className="text-[.8em] text-white/90 flex items-center">{data.track?.title ?? noTrack}</h1>
                 <div className="grid grid-cols-[1fr_auto_1fr] w-full">
                     <p className="text-white text-[.7em] flex items-center">
@@ -107,6 +137,7 @@ export function DeckTopBar() {
                     </p>
                 </div>
             </div>
+            <DeckEjectTrack />
         </main>
     );
 }
