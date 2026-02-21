@@ -27,8 +27,10 @@ export function Deck({ deck }: { deck: number }) {
 
     useEffect(() => {
         (async () => {
-            const deckData = await invoke<DeckData>("get_deck", { id: deck });
-            setData(deckData);
+            const deckData = await invoke<DeckData | null>("get_deck", { id: deck });
+            if (deckData) {
+                setData(deckData);
+            }
         })();
     }, [deck]);
 

@@ -1,22 +1,12 @@
 import { useNotify } from "@/notifications/NotificationsContext";
-import { invoke } from "@tauri-apps/api/core";
 import { memo, useEffect, useState } from "react";
+import { enqueueTempoTask, getTempoQueueToken, getTrackTempo } from "./shared";
 
 type TempoProps = {
     trackPath: string | null;
 };
 
-let tempoQueue: Promise<void> = Promise.resolve();
-let tempoQueueToken = 0;
-
-export function bumpTempoQueueToken() {
-    tempoQueueToken += 1;
-}
-
-function enqueueTempo(task: (token: number) => Promise<void>) {
-    const token = tempoQueueToken;
-    tempoQueue = tempoQueue.then(() => task(token)).catch(() => {});
-}
+export { bumpTempoQueueToken } from "./shared";
 
 function formatTempo(value: number | null) {
     if (value == null || !Number.isFinite(value) || value <= 0) return "-";
@@ -37,23 +27,23 @@ export const Tempo = memo(function Tempo({ trackPath }: TempoProps) {
 
         let cancelled = false;
         setLoading(true);
-        enqueueTempo(async (token) => {
-            if (cancelled || token !== tempoQueueToken) {
+        enqueueTempoTask(async (token) => {
+            if (cancelled || token !== getTempoQueueToken()) {
                 if (!cancelled) setLoading(false);
                 return;
             }
             try {
-                const res = await invoke<number | null>("get_track_tempo", { path: trackPath });
-                if (!cancelled && token === tempoQueueToken) {
+                const res = await getTrackTempo(trackPath);
+                if (!cancelled && token === getTempoQueueToken()) {
                     setTempo(res);
                 }
             } catch (e) {
-                if (!cancelled && token === tempoQueueToken) {
+                if (!cancelled && token === getTempoQueueToken()) {
                     const message = e instanceof Error ? e.message : String(e);
                     notify({ message, kind: "error" });
                 }
             } finally {
-                if (!cancelled && token === tempoQueueToken) {
+                if (!cancelled && token === getTempoQueueToken()) {
                     setLoading(false);
                 }
             }
