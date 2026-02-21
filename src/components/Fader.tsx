@@ -15,6 +15,9 @@ type FaderProps = {
   progressive?: boolean;
   style?: any
   handleSize?: number
+  snapToMinZonePx?: number;
+  snapValue?: number;
+  snapToValueZonePx?: number;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -32,7 +35,10 @@ function Fader({
   orientation = "vertical",
   progressive = false,
   style={},
-  handleSize= 2
+  handleSize= 2,
+  snapToMinZonePx = 0,
+  snapValue,
+  snapToValueZonePx = 0,
 }: FaderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const safeMin = Number.isFinite(min) ? min : 0;
@@ -52,6 +58,33 @@ function Fader({
     const percent = orientation === "horizontal"
       ? relative / rect.width
       : 1 - relative / rect.height;
+
+    if (snapToMinZonePx > 0) {
+      const distanceToMinPx = orientation === "horizontal"
+        ? relative
+        : rect.height - relative;
+      if (distanceToMinPx <= snapToMinZonePx) {
+        onChange(safeMin);
+        return;
+      }
+    }
+
+    if (
+      snapToValueZonePx > 0 &&
+      snapValue != null &&
+      Number.isFinite(snapValue)
+    ) {
+      const snapCandidate = clamp(snapValue, safeMin, safeMax);
+      const snapNormalized = clamp((snapCandidate - safeMin) / range, 0, 1);
+      const snapRelative = orientation === "horizontal"
+        ? snapNormalized * rect.width
+        : (1 - snapNormalized) * rect.height;
+      if (Math.abs(relative - snapRelative) <= snapToValueZonePx) {
+        onChange(snapCandidate);
+        return;
+      }
+    }
+
     const next = safeMin + percent * range;
     onChange(clamp(next, safeMin, safeMax));
   };

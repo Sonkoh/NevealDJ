@@ -2,8 +2,6 @@ use crate::dj::deck::Deck;
 use crate::dj::analysis::{analyze_track_async, get_beatgrid as get_cached_beatgrid, get_waveform_chunk as get_cached_waveform_chunk, BeatGrid, TrackAnalysisMeta};
 use crate::dj::tempo::{
     get_track_source_tempo as analyze_track_source_tempo,
-    get_track_tempo as analyze_track_tempo,
-    set_track_tempo as update_track_tempo,
 };
 use crate::dj::track::Track;
 use crate::dj::waveform::{build_waveform_with_limit, Waveform};
@@ -36,7 +34,7 @@ pub async fn get_waveform(
 
 #[tauri::command]
 pub async fn get_track_tempo(path: String) -> Result<Option<f64>, String> {
-    let tempo = catch_unwind(AssertUnwindSafe(|| analyze_track_tempo(Path::new(&path))))
+    let tempo = catch_unwind(AssertUnwindSafe(|| analyze_track_source_tempo(Path::new(&path))))
         .map_err(|_| format!("Panic analizando BPM '{}'", path))??;
     Ok(Some(tempo))
 }
@@ -49,16 +47,40 @@ pub async fn get_track_source_tempo(path: String) -> Result<Option<f64>, String>
 }
 
 #[tauri::command]
+pub async fn set_deck_playback_rate(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    playback_rate: f64,
+) -> Result<Option<Deck>, String> {
+    if !playback_rate.is_finite() || playback_rate < 0.0 {
+        return Err(format!("Playback rate invalido para deck {}: {}", deck, playback_rate));
+    }
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    deck_state.set_playback_rate(playback_rate);
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
 pub async fn set_track_tempo(
     app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,
     path: String,
     bpm: f64,
 ) -> Result<Option<f64>, String> {
-    let tempo = catch_unwind(AssertUnwindSafe(|| update_track_tempo(Path::new(&path), bpm)))
-        .map_err(|_| format!("Panic guardando BPM '{}' ({})", path, bpm))??;
+    if !bpm.is_finite() || bpm < 0.0 {
+        return Err(format!("BPM invalido para '{}': {}", path, bpm));
+    }
 
-    let speed = playback_speed_for_target(Path::new(&path), tempo)?;
+    let speed = playback_speed_for_target(Path::new(&path), bpm)?;
     let deck_ids = {
         let mixer = workspace.mixer().await;
         mixer.deck_ids_for_track_path(&path)
@@ -94,7 +116,7 @@ pub async fn set_track_tempo(
         let _ = app.emit("deck_state_changed", &snapshot);
     }
 
-    Ok(Some(tempo))
+    Ok(Some(bpm))
 }
 
 #[tauri::command]
@@ -205,11 +227,6 @@ fn is_audio_file(path: &Path) -> bool {
         .any(|allowed| ext.eq_ignore_ascii_case(allowed))
 }
 
-fn playback_speed_for_track(path: &Path) -> Result<f32, String> {
-    let target_bpm = analyze_track_tempo(path)?;
-    playback_speed_for_target(path, target_bpm)
-}
-
 fn playback_speed_for_target(path: &Path, target_bpm: f64) -> Result<f32, String> {
     let base_bpm = analyze_track_source_tempo(path)?;
     Ok(playback_speed_ratio(base_bpm, target_bpm))
@@ -227,6 +244,14 @@ fn playback_speed_ratio(base_bpm: f64, target_bpm: f64) -> f32 {
     }
 
     (target_bpm / base_bpm).clamp(0.25, 4.0) as f32
+}
+
+fn sanitize_playback_rate(playback_rate: f64) -> f32 {
+    if !playback_rate.is_finite() || playback_rate < 0.0 {
+        return 1.0;
+    }
+
+    playback_rate.clamp(0.0, 4.0) as f32
 }
 
 #[tauri::command]
@@ -250,11 +275,16 @@ pub async fn load_deck(
         return Err(format!("El archivo no es un audio valido: '{}'", path));
     }
 
-    if workspace.mixer().await.get_deck(deck).is_none() {
-        return Ok(None);
-    }
+    let deck_target_rate = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+        let rate = deck_state.playback_rate();
+        if rate.is_finite() { rate.max(0.0) } else { 1.0 }
+    };
 
-    let speed = playback_speed_for_track(file_path)?;
+    let speed = sanitize_playback_rate(deck_target_rate);
     {
         let audio_engine = workspace.audio_engine();
         audio_engine.load_deck(deck, file_path)?;
@@ -281,7 +311,7 @@ pub async fn play_deck(
     workspace: State<'_, WorkspaceHandler>,
     deck: u8,
 ) -> Result<Option<Deck>, String> {
-    let track_path = {
+    let (track_path, deck_target_rate) = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
             return Ok(None);
@@ -291,10 +321,10 @@ pub async fn play_deck(
             return Err(format!("El deck {} no tiene ningun track cargado", deck));
         };
 
-        track.path().to_string()
+        (track.path().to_string(), deck_state.playback_rate())
     };
 
-    let speed = playback_speed_for_track(Path::new(&track_path))?;
+    let speed = sanitize_playback_rate(deck_target_rate);
     {
         let audio_engine = workspace.audio_engine();
         if !audio_engine.is_loaded(deck)? {

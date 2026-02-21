@@ -255,12 +255,12 @@ export default function BrowserTable({ path }: Props) {
                         value={globalFilter}
                         onChange={(e) => setGlobalFilter(e.target.value)}
                         placeholder={t("browser.search")}
-                        className="h-8 w-[420px] border-0 ring-0! text-[.8em]"
+                        className="w-[420px] border-0 ring-0! text-xs!"
                         maxLength={32}
                     />
                 </div>
                 <div className="bg-muted/30 flex-1 h-full flex items-center px-2">
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-xs! text-muted-foreground">
                         {rows.length.toLocaleString()} / {tracks.length.toLocaleString()} {t("browser.rows")}
                     </div>
                 </div>

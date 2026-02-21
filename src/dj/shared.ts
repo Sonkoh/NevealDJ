@@ -116,8 +116,14 @@ export async function getTrackSourceTempo(path: string): Promise<number | null> 
 export async function setTrackTempo(path: string, bpm: number): Promise<number | null> {
     if (!path) return null;
     const next = await invoke<number | null>("set_track_tempo", { path, bpm });
-    tempoCache.set(path, next);
+    tempoCache.delete(path);
     tempoPending.delete(path);
     emitTempo(path, next);
     return next;
+}
+
+export async function setDeckPlaybackRate(deck: number, playbackRate: number) {
+    if (!Number.isFinite(deck) || deck <= 0) return null;
+    if (!Number.isFinite(playbackRate) || playbackRate < 0) return null;
+    return invoke("set_deck_playback_rate", { deck, playbackRate });
 }

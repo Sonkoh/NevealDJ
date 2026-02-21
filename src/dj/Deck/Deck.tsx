@@ -71,9 +71,6 @@ export function Deck({ deck }: { deck: number }) {
                             <DeckButtons />
                             <DeckLoopPanel />
                             <div className="flex flex-col gap-1 w-15 h-full items-center">
-                                <main className="px-px pb-px w-full">
-                                    <DeckLoadButton />
-                                </main>
                                 <div className="flex-1 flex flex-col gap-1">
                                     <b className="text-[.6em] text-gray-400 flex">VINYL</b>
                                     <div className="flex-1">

@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
@@ -15,10 +14,7 @@ use symphonia::core::probe::Hint;
 use symphonia::default::{get_codecs, get_probe};
 
 const TEMPO_CACHE_VERSION: u8 = 8;
-const TEMPO_OVERRIDE_VERSION: u8 = 1;
 const TEMPO_CACHE_DIR: &str = "tempo_auto";
-const TEMPO_OVERRIDE_DIR: &str = "tempo";
-static TEMPO_OVERRIDE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 const MIN_BPM: f64 = 60.0;
 const MAX_BPM: f64 = 200.0;
 const PREFERRED_MIN_BPM: f64 = 85.0;
@@ -36,18 +32,7 @@ struct TempoCache {
     bpm: f64,
 }
 
-#[derive(Serialize, Deserialize)]
-struct TempoOverride {
-    v: u8,
-    mtime_ms: u64,
-    bpm: f64,
-}
-
 pub fn get_track_tempo(path: &Path) -> Result<f64, String> {
-    if let Some(override_bpm) = load_override_tempo(path) {
-        return Ok(override_bpm);
-    }
-
     get_track_source_tempo(path)
 }
 
@@ -58,14 +43,6 @@ pub fn get_track_source_tempo(path: &Path) -> Result<f64, String> {
 
     let bpm = analyze_tempo(path)?;
     store_tempo_cache(path, bpm);
-    Ok(bpm)
-}
-
-pub fn set_track_tempo(path: &Path, bpm: f64) -> Result<f64, String> {
-    if !bpm.is_finite() || bpm < 0.0 {
-        return Err("El BPM no puede ser negativo".to_string());
-    }
-    store_override_tempo(path, bpm)?;
     Ok(bpm)
 }
 
@@ -286,52 +263,6 @@ fn file_mtime_ms(path: &Path) -> Option<u64> {
     let modified = metadata.modified().ok()?;
     let duration = modified.duration_since(UNIX_EPOCH).ok()?;
     Some(duration.as_millis() as u64)
-}
-
-fn load_override_tempo(path: &Path) -> Option<f64> {
-    let lock = TEMPO_OVERRIDE_LOCK.get_or_init(|| Mutex::new(()));
-    let _guard = lock.lock().ok()?;
-
-    let mtime_ms = file_mtime_ms(path)?;
-    let override_path = override_file_path(path).ok()?;
-    let payload = std::fs::read_to_string(override_path).ok()?;
-    let override_data: TempoOverride = serde_json::from_str(&payload).ok()?;
-    if override_data.v != TEMPO_OVERRIDE_VERSION || override_data.mtime_ms != mtime_ms {
-        return None;
-    }
-    if !override_data.bpm.is_finite() || override_data.bpm < 0.0 {
-        return None;
-    }
-    Some(override_data.bpm)
-}
-
-fn store_override_tempo(path: &Path, bpm: f64) -> Result<(), String> {
-    let lock = TEMPO_OVERRIDE_LOCK.get_or_init(|| Mutex::new(()));
-    let _guard = lock
-        .lock()
-        .map_err(|_| "No se pudo bloquear el override de BPM".to_string())?;
-
-    let mtime_ms = file_mtime_ms(path)
-        .ok_or_else(|| format!("No se pudo leer mtime de '{}'", path.display()))?;
-    let override_data = TempoOverride {
-        v: TEMPO_OVERRIDE_VERSION,
-        mtime_ms,
-        bpm,
-    };
-    let payload = serde_json::to_string(&override_data)
-        .map_err(|err| format!("No se pudo serializar override BPM: {}", err))?;
-    let override_path = override_file_path(path)?;
-    if let Some(parent) = override_path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|err| format!("No se pudo crear cache de tempo '{}': {}", parent.display(), err))?;
-    }
-    std::fs::write(&override_path, payload)
-        .map_err(|err| format!("No se pudo guardar override BPM '{}': {}", override_path.display(), err))
-}
-
-fn override_file_path(path: &Path) -> Result<std::path::PathBuf, String> {
-    let key = track_cache_key(path);
-    Ok(cache_subdir(TEMPO_OVERRIDE_DIR)?.join(format!("{}.json", key)))
 }
 
 fn tempo_cache_file_path(path: &Path) -> Result<PathBuf, String> {

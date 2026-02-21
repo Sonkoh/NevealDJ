@@ -28,10 +28,12 @@ export function DeckLoadButton() {
     }
 
     return (
-        <button className={`w-full module text-[.6em] cursor-pointer flex items-center justify-center h-6 border-t-2 ${(!loading && !!selectedTrack) ? "border-white/70 active:bg-[#020409]! active:border-white text-white" : "border-white/20 text-white/70"}`}
-            onClick={onClick}
-            disabled={loading || !selectedTrack}>
-            {loading ? t("deck.loadingTrack") : t("deck.load")}
-        </button>
+        <main className="p-px">
+            <button className={`w-full module text-[.6em] flex items-center justify-center h-6 border-t-2 ${(!loading && !!selectedTrack) ? "border-white/70 active:bg-[#020409]! active:border-white text-white cursor-pointer" : "border-white/20 text-white/70"}`}
+                onClick={onClick}
+                disabled={loading || !selectedTrack}>
+                {loading ? t("deck.loadingTrack") : t("deck.load")}
+            </button>
+        </main>
     );
 }

@@ -21,6 +21,7 @@ pub fn run() {
             dj::commands::deck::get_waveform,
             dj::commands::deck::get_track_tempo,
             dj::commands::deck::get_track_source_tempo,
+            dj::commands::deck::set_deck_playback_rate,
             dj::commands::deck::set_track_tempo,
             dj::commands::deck::analyze_track,
             dj::commands::deck::get_waveform_chunk,
