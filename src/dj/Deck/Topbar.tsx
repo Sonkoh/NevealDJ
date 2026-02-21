@@ -14,22 +14,24 @@ export function DeckTopBar() {
     const [analyzedBpm, setAnalyzedBpm] = useState<number | null>(null);
     const [loadingBpm, setLoadingBpm] = useState(false);
     const basePlaybackRef = useRef(data.playback ?? 0);
+    const basePlaybackRateRef = useRef(data.playback_rate ?? 1);
     const baseTsRef = useRef(performance.now());
 
     useEffect(() => {
         basePlaybackRef.current = data.playback ?? 0;
+        basePlaybackRateRef.current = data.playback_rate ?? 1;
         baseTsRef.current = performance.now();
         if (!data.playing) {
             setClientPlayback(data.playback ?? 0);
         }
-    }, [data.playback, data.playing, data.track?.path]);
+    }, [data.playback, data.playback_rate, data.playing, data.track?.path]);
 
     useEffect(() => {
         if (!data.playing) return;
 
         const timer = window.setInterval(() => {
             const elapsed = (performance.now() - baseTsRef.current) / 1000;
-            const next = basePlaybackRef.current + elapsed;
+            const next = basePlaybackRef.current + elapsed * basePlaybackRateRef.current;
             setClientPlayback(Math.min(next, Math.max(0, duration)));
         }, 50);
 

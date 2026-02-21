@@ -37,6 +37,7 @@ type DeckEventPayload = DeckData;
 const EMPTY_DECK: DeckData = {
     id: 0,
     playback: 0,
+    playback_rate: 1,
     playing: false,
     track: null,
 };
@@ -102,6 +103,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const transportRef = useRef({
         playback: 0,
+        playbackRate: 1,
         playing: false,
         duration: 0,
         syncTs: performance.now(),
@@ -123,6 +125,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
                 const now = performance.now();
                 const prev = transportRef.current;
                 const nextPlayback = next.playback ?? 0;
+                const nextPlaybackRate = next.playback_rate ?? prev.playbackRate ?? 1;
                 const nextPlaying = Boolean(next.playing);
                 const nextTrackPath = next.track?.path ?? null;
                 const prevTrackPath = trackPathRef.current;
@@ -134,6 +137,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
                 if (trackChanged || prev.playing !== nextPlaying) {
                     transportRef.current = {
                         playback: nextPlayback,
+                        playbackRate: nextPlaybackRate,
                         playing: nextPlaying,
                         duration: next.track?.duration ?? 0,
                         syncTs: now,
@@ -141,17 +145,19 @@ export function StackedWaveform({ deck }: { deck: number }) {
                 } else if (!nextPlaying) {
                     transportRef.current = {
                         playback: nextPlayback,
+                        playbackRate: nextPlaybackRate,
                         playing: false,
                         duration: next.track?.duration ?? 0,
                         syncTs: now,
                     };
                 } else {
-                    const predictedNow = prev.playback + (now - prev.syncTs) / 1000;
+                    const predictedNow = prev.playback + (now - prev.syncTs) / 1000 * prev.playbackRate;
                     const drift = Math.abs(nextPlayback - predictedNow);
                     const staleBackJump = nextPlayback + 0.2 < predictedNow;
                     if (!staleBackJump && drift > 0.35) {
                         transportRef.current = {
                             playback: nextPlayback,
+                            playbackRate: nextPlaybackRate,
                             playing: true,
                             duration: next.track?.duration ?? 0,
                             syncTs: now,
@@ -180,6 +186,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             const now = performance.now();
             transportRef.current = {
                 playback: payload.playback ?? 0,
+                playbackRate: payload.playback_rate ?? transportRef.current.playbackRate ?? 1,
                 playing: Boolean(payload.playing),
                 duration: payload.track?.duration ?? 0,
                 syncTs: now,
@@ -204,7 +211,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             const state = transportRef.current;
             if (state.playing) {
                 const elapsed = (performance.now() - state.syncTs) / 1000;
-                const next = state.playback + elapsed;
+                const next = state.playback + elapsed * state.playbackRate;
                 visualPlaybackRef.current = Math.min(next, Math.max(0, state.duration));
             }
             raf = window.requestAnimationFrame(animate);

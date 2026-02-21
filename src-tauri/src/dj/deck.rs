@@ -5,6 +5,7 @@ use serde::Serialize;
 pub struct Deck {
     id: u8,
     playback: f64,
+    playback_rate: f64,
     playing: bool,
     track: Option<Track>,
 }
@@ -15,6 +16,7 @@ impl Deck {
             id,
             playing: false,
             playback: 0.0,
+            playback_rate: 1.0,
             track: None,
         }
     }
@@ -25,6 +27,10 @@ impl Deck {
 
     pub fn playback(&self) -> f64 {
         self.playback
+    }
+
+    pub fn playback_rate(&self) -> f64 {
+        self.playback_rate
     }
 
     pub fn playing(&self) -> bool {
@@ -45,5 +51,13 @@ impl Deck {
 
     pub fn set_playback(&mut self, playback: f64) {
         self.playback = playback.max(0.0);
+    }
+
+    pub fn set_playback_rate(&mut self, playback_rate: f64) {
+        self.playback_rate = if playback_rate.is_finite() {
+            playback_rate.max(0.0)
+        } else {
+            1.0
+        };
     }
 }

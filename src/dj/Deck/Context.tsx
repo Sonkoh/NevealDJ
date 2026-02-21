@@ -9,6 +9,7 @@ interface DeckContextValue {
 export interface DeckData {
     id: number,
     playback: number,
+    playback_rate: number,
     playing: boolean,
     track: Track | null
 }

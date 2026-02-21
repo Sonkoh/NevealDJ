@@ -42,7 +42,15 @@ pub async fn get_track_tempo(path: String) -> Result<Option<f64>, String> {
 }
 
 #[tauri::command]
+pub async fn get_track_source_tempo(path: String) -> Result<Option<f64>, String> {
+    let tempo = catch_unwind(AssertUnwindSafe(|| analyze_track_source_tempo(Path::new(&path))))
+        .map_err(|_| format!("Panic analizando BPM original '{}'", path))??;
+    Ok(Some(tempo))
+}
+
+#[tauri::command]
 pub async fn set_track_tempo(
+    app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,
     path: String,
     bpm: f64,
@@ -57,10 +65,33 @@ pub async fn set_track_tempo(
     };
 
     let audio_engine = workspace.audio_engine();
-    for deck_id in deck_ids {
-        if audio_engine.is_loaded(deck_id)? {
-            audio_engine.set_speed_deck(deck_id, speed)?;
+    let mut playback_by_deck: Vec<(u8, f64)> = Vec::new();
+    for deck_id in &deck_ids {
+        if audio_engine.is_loaded(*deck_id)? {
+            audio_engine.set_speed_deck(*deck_id, speed)?;
+            let playback_now = audio_engine.playback_deck(*deck_id)?;
+            playback_by_deck.push((*deck_id, playback_now));
         }
+    }
+
+    let mut snapshots = Vec::new();
+    {
+        let mut mixer = workspace.mixer_mut().await;
+        for deck_id in &deck_ids {
+            if let Some(deck_state) = mixer.get_deck_mut(*deck_id) {
+                if let Some((_, playback_now)) =
+                    playback_by_deck.iter().find(|(id, _)| id == deck_id)
+                {
+                    deck_state.set_playback(*playback_now);
+                }
+                deck_state.set_playback_rate(speed as f64);
+                snapshots.push(deck_state.clone());
+            }
+        }
+    }
+
+    for snapshot in snapshots {
+        let _ = app.emit("deck_state_changed", &snapshot);
     }
 
     Ok(Some(tempo))
@@ -185,7 +216,13 @@ fn playback_speed_for_target(path: &Path, target_bpm: f64) -> Result<f32, String
 }
 
 fn playback_speed_ratio(base_bpm: f64, target_bpm: f64) -> f32 {
-    if !base_bpm.is_finite() || base_bpm <= 0.0 || !target_bpm.is_finite() || target_bpm <= 0.0 {
+    if !target_bpm.is_finite() || target_bpm < 0.0 {
+        return 1.0;
+    }
+    if target_bpm == 0.0 {
+        return 0.0;
+    }
+    if !base_bpm.is_finite() || base_bpm <= 0.0 {
         return 1.0;
     }
 
@@ -217,10 +254,10 @@ pub async fn load_deck(
         return Ok(None);
     }
 
+    let speed = playback_speed_for_track(file_path)?;
     {
         let audio_engine = workspace.audio_engine();
         audio_engine.load_deck(deck, file_path)?;
-        let speed = playback_speed_for_track(file_path)?;
         audio_engine.set_speed_deck(deck, speed)?;
     }
 
@@ -232,6 +269,7 @@ pub async fn load_deck(
     deck_state.set_track(Track::from_path(file_path));
     deck_state.set_playing(false);
     deck_state.set_playback(0.0);
+    deck_state.set_playback_rate(speed as f64);
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))
@@ -256,12 +294,12 @@ pub async fn play_deck(
         track.path().to_string()
     };
 
+    let speed = playback_speed_for_track(Path::new(&track_path))?;
     {
         let audio_engine = workspace.audio_engine();
         if !audio_engine.is_loaded(deck)? {
             audio_engine.load_deck(deck, Path::new(&track_path))?;
         }
-        let speed = playback_speed_for_track(Path::new(&track_path))?;
         audio_engine.set_speed_deck(deck, speed)?;
         audio_engine.play_deck(deck)?;
     }
@@ -277,6 +315,7 @@ pub async fn play_deck(
     };
     deck_state.set_playing(true);
     deck_state.set_playback(playback);
+    deck_state.set_playback_rate(speed as f64);
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))

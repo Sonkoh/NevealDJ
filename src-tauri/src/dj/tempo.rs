@@ -62,8 +62,8 @@ pub fn get_track_source_tempo(path: &Path) -> Result<f64, String> {
 }
 
 pub fn set_track_tempo(path: &Path, bpm: f64) -> Result<f64, String> {
-    if !bpm.is_finite() || bpm <= 0.0 {
-        return Err("El BPM debe ser un numero positivo".to_string());
+    if !bpm.is_finite() || bpm < 0.0 {
+        return Err("El BPM no puede ser negativo".to_string());
     }
     store_override_tempo(path, bpm)?;
     Ok(bpm)
@@ -299,7 +299,7 @@ fn load_override_tempo(path: &Path) -> Option<f64> {
     if override_data.v != TEMPO_OVERRIDE_VERSION || override_data.mtime_ms != mtime_ms {
         return None;
     }
-    if !override_data.bpm.is_finite() || override_data.bpm <= 0.0 {
+    if !override_data.bpm.is_finite() || override_data.bpm < 0.0 {
         return None;
     }
     Some(override_data.bpm)

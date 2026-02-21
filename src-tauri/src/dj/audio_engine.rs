@@ -42,6 +42,7 @@ struct DeckPlayer {
     playback_offset_secs: f64,
     started_at: Option<Instant>,
     speed: f64,
+    frozen_by_zero_speed: bool,
 }
 
 pub struct AudioEngine {
@@ -192,6 +193,7 @@ fn load_sink_for_deck(
             playback_offset_secs: 0.0,
             started_at: None,
             speed: 1.0,
+            frozen_by_zero_speed: false,
         },
     ) {
         previous.sink.stop();
@@ -216,9 +218,17 @@ fn play_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), Stri
         .get_mut(&deck)
         .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
 
+    if player.speed <= 0.0 {
+        player.started_at = None;
+        player.frozen_by_zero_speed = true;
+        player.sink.pause();
+        return Ok(());
+    }
+
     if player.started_at.is_none() {
         player.started_at = Some(Instant::now());
     }
+    player.frozen_by_zero_speed = false;
     player.sink.play();
     Ok(())
 }
@@ -229,12 +239,13 @@ fn pause_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), Str
         .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
     sync_playback_offset(player);
     player.started_at = None;
+    player.frozen_by_zero_speed = false;
     player.sink.pause();
     Ok(())
 }
 
 fn set_speed_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, speed: f32) -> Result<(), String> {
-    if !speed.is_finite() || speed <= 0.0 {
+    if !speed.is_finite() || speed < 0.0 {
         return Err(format!("Speed invalido para deck {}: {}", deck, speed));
     }
 
@@ -243,11 +254,24 @@ fn set_speed_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, speed: f32) -
         .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
 
     sync_playback_offset(player);
+    let was_running = player.started_at.is_some();
+    player.started_at = None;
     player.speed = speed as f64;
-    if player.started_at.is_some() {
+
+    if speed == 0.0 {
+        if was_running {
+            player.frozen_by_zero_speed = true;
+        }
+        player.sink.pause();
+        return Ok(());
+    }
+
+    player.sink.set_speed(speed);
+    if was_running || player.frozen_by_zero_speed {
+        player.sink.play();
         player.started_at = Some(Instant::now());
     }
-    player.sink.set_speed(speed);
+    player.frozen_by_zero_speed = false;
     Ok(())
 }
 
