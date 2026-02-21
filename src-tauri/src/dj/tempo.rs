@@ -1,12 +1,9 @@
-use filetime::{set_file_times, FileTime};
-use lofty::config::WriteOptions;
-use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::read_from_path;
-use lofty::tag::{ItemKey, ItemValue, Tag, TagItem};
+use crate::dj::cache_path::cache_subdir;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
@@ -17,9 +14,11 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::default::{get_codecs, get_probe};
 
-const TEMPO_CACHE_PREFIX: &str = "NEAVEAL_TEMPO:";
-const TEMPO_CACHE_DESC: &str = "NEAVEAL_TEMPO";
-const TEMPO_CACHE_VERSION: u8 = 7;
+const TEMPO_CACHE_VERSION: u8 = 8;
+const TEMPO_OVERRIDE_VERSION: u8 = 1;
+const TEMPO_CACHE_DIR: &str = "tempo_auto";
+const TEMPO_OVERRIDE_DIR: &str = "tempo";
+static TEMPO_OVERRIDE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 const MIN_BPM: f64 = 60.0;
 const MAX_BPM: f64 = 200.0;
 const PREFERRED_MIN_BPM: f64 = 85.0;
@@ -37,13 +36,36 @@ struct TempoCache {
     bpm: f64,
 }
 
+#[derive(Serialize, Deserialize)]
+struct TempoOverride {
+    v: u8,
+    mtime_ms: u64,
+    bpm: f64,
+}
+
 pub fn get_track_tempo(path: &Path) -> Result<f64, String> {
+    if let Some(override_bpm) = load_override_tempo(path) {
+        return Ok(override_bpm);
+    }
+
+    get_track_source_tempo(path)
+}
+
+pub fn get_track_source_tempo(path: &Path) -> Result<f64, String> {
     if let Some(cached) = load_cached_tempo(path) {
         return Ok(cached);
     }
 
     let bpm = analyze_tempo(path)?;
     store_tempo_cache(path, bpm);
+    Ok(bpm)
+}
+
+pub fn set_track_tempo(path: &Path, bpm: f64) -> Result<f64, String> {
+    if !bpm.is_finite() || bpm <= 0.0 {
+        return Err("El BPM debe ser un numero positivo".to_string());
+    }
+    store_override_tempo(path, bpm)?;
     Ok(bpm)
 }
 
@@ -207,9 +229,9 @@ fn analyze_tempo(path: &Path) -> Result<f64, String> {
 
 fn load_cached_tempo(path: &Path) -> Option<f64> {
     let mtime_ms = file_mtime_ms(path)?;
-    let tagged_file = read_from_path(path).ok()?;
-    let tag = tagged_file.primary_tag().or_else(|| tagged_file.first_tag())?;
-    let cache = read_cache_from_tag(tag)?;
+    let cache_path = tempo_cache_file_path(path).ok()?;
+    let payload = std::fs::read_to_string(cache_path).ok()?;
+    let cache: TempoCache = serde_json::from_str(&payload).ok()?;
 
     if cache.mtime_ms != mtime_ms {
         return None;
@@ -217,56 +239,20 @@ fn load_cached_tempo(path: &Path) -> Option<f64> {
     if cache.v != TEMPO_CACHE_VERSION {
         return None;
     }
-    if !cache.bpm.is_finite() {
+    if !cache.bpm.is_finite() || cache.bpm <= 0.0 {
         return None;
     }
 
     Some(cache.bpm)
 }
 
-fn read_cache_from_tag(tag: &Tag) -> Option<TempoCache> {
-    for item in tag.items() {
-        if item.key() != ItemKey::Comment {
-            continue;
-        }
-        let ItemValue::Text(text) = item.value() else {
-            continue;
-        };
-
-        let matches_desc = item.description() == TEMPO_CACHE_DESC;
-        let Some(payload) = text.strip_prefix(TEMPO_CACHE_PREFIX) else {
-            if matches_desc {
-                if let Ok(cache) = serde_json::from_str::<TempoCache>(text) {
-                    return Some(cache);
-                }
-            }
-            continue;
-        };
-
-        if let Ok(cache) = serde_json::from_str::<TempoCache>(payload) {
-            return Some(cache);
-        }
-    }
-
-    None
-}
-
 fn store_tempo_cache(path: &Path, bpm: f64) {
-    if !bpm.is_finite() {
+    if !bpm.is_finite() || bpm <= 0.0 {
         return;
     }
 
-    let metadata = match std::fs::metadata(path) {
-        Ok(meta) => meta,
-        Err(_) => return,
-    };
-
-    let mtime_ms = match metadata
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-    {
-        Some(duration) => duration.as_millis() as u64,
+    let mtime_ms = match file_mtime_ms(path) {
+        Some(value) => value,
         None => return,
     };
 
@@ -277,59 +263,22 @@ fn store_tempo_cache(path: &Path, bpm: f64) {
     };
 
     let payload = match serde_json::to_string(&cache) {
-        Ok(json) => format!("{}{}", TEMPO_CACHE_PREFIX, json),
+        Ok(json) => json,
         Err(_) => return,
     };
 
-    let mut tagged_file = match read_from_path(path) {
-        Ok(file) => file,
+    let cache_path = match tempo_cache_file_path(path) {
+        Ok(path) => path,
         Err(_) => return,
     };
 
-    let tag_type = tagged_file.primary_tag_type();
-    if !tagged_file.tag_support(tag_type).is_writable() {
-        return;
-    }
-
-    if tagged_file.primary_tag().is_none() && tagged_file.first_tag().is_none() {
-        tagged_file.insert_tag(Tag::new(tag_type));
-    }
-
-    let tag = if tagged_file.primary_tag().is_some() {
-        tagged_file.primary_tag_mut()
-    } else {
-        tagged_file.first_tag_mut()
-    };
-
-    let tag = match tag {
-        Some(tag) => tag,
-        None => return,
-    };
-
-    tag.retain(|item| {
-        if item.key() != ItemKey::Comment {
-            return true;
+    if let Some(parent) = cache_path.parent() {
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
         }
-        match item.value() {
-            ItemValue::Text(text) => {
-                if item.description() == TEMPO_CACHE_DESC {
-                    return false;
-                }
-                !text.starts_with(TEMPO_CACHE_PREFIX)
-            }
-            _ => true,
-        }
-    });
-
-    let mut item = TagItem::new(ItemKey::Comment, ItemValue::Text(payload));
-    item.set_description(TEMPO_CACHE_DESC.to_string());
-    tag.push(item);
-
-    if tagged_file.save_to_path(path, WriteOptions::default()).is_ok() {
-        let atime = FileTime::from_last_access_time(&metadata);
-        let mtime = FileTime::from_last_modification_time(&metadata);
-        let _ = set_file_times(path, atime, mtime);
     }
+
+    let _ = std::fs::write(cache_path, payload);
 }
 
 fn file_mtime_ms(path: &Path) -> Option<u64> {
@@ -337,6 +286,64 @@ fn file_mtime_ms(path: &Path) -> Option<u64> {
     let modified = metadata.modified().ok()?;
     let duration = modified.duration_since(UNIX_EPOCH).ok()?;
     Some(duration.as_millis() as u64)
+}
+
+fn load_override_tempo(path: &Path) -> Option<f64> {
+    let lock = TEMPO_OVERRIDE_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock.lock().ok()?;
+
+    let mtime_ms = file_mtime_ms(path)?;
+    let override_path = override_file_path(path).ok()?;
+    let payload = std::fs::read_to_string(override_path).ok()?;
+    let override_data: TempoOverride = serde_json::from_str(&payload).ok()?;
+    if override_data.v != TEMPO_OVERRIDE_VERSION || override_data.mtime_ms != mtime_ms {
+        return None;
+    }
+    if !override_data.bpm.is_finite() || override_data.bpm <= 0.0 {
+        return None;
+    }
+    Some(override_data.bpm)
+}
+
+fn store_override_tempo(path: &Path, bpm: f64) -> Result<(), String> {
+    let lock = TEMPO_OVERRIDE_LOCK.get_or_init(|| Mutex::new(()));
+    let _guard = lock
+        .lock()
+        .map_err(|_| "No se pudo bloquear el override de BPM".to_string())?;
+
+    let mtime_ms = file_mtime_ms(path)
+        .ok_or_else(|| format!("No se pudo leer mtime de '{}'", path.display()))?;
+    let override_data = TempoOverride {
+        v: TEMPO_OVERRIDE_VERSION,
+        mtime_ms,
+        bpm,
+    };
+    let payload = serde_json::to_string(&override_data)
+        .map_err(|err| format!("No se pudo serializar override BPM: {}", err))?;
+    let override_path = override_file_path(path)?;
+    if let Some(parent) = override_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("No se pudo crear cache de tempo '{}': {}", parent.display(), err))?;
+    }
+    std::fs::write(&override_path, payload)
+        .map_err(|err| format!("No se pudo guardar override BPM '{}': {}", override_path.display(), err))
+}
+
+fn override_file_path(path: &Path) -> Result<std::path::PathBuf, String> {
+    let key = track_cache_key(path);
+    Ok(cache_subdir(TEMPO_OVERRIDE_DIR)?.join(format!("{}.json", key)))
+}
+
+fn tempo_cache_file_path(path: &Path) -> Result<PathBuf, String> {
+    let key = track_cache_key(path);
+    Ok(cache_subdir(TEMPO_CACHE_DIR)?.join(format!("{}.json", key)))
+}
+
+fn track_cache_key(path: &Path) -> String {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    blake3::hash(canonical.to_string_lossy().as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 fn build_envelope(mono_samples: &[f32], sample_rate: u32) -> Vec<f32> {

@@ -1,14 +1,10 @@
+use crate::dj::cache_path::cache_subdir;
 use serde::{Deserialize, Serialize};
 use std::cmp::max;
 use std::fs::File;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use filetime::{set_file_times, FileTime};
-use lofty::config::WriteOptions;
-use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::tag::{ItemKey, ItemValue, Tag, TagItem};
-use lofty::read_from_path;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
 use symphonia::core::errors::Error as SymphoniaError;
@@ -20,8 +16,8 @@ use symphonia::default::{get_codecs, get_probe};
 
 const FRAMES_PER_BUCKET: usize = 1024;
 pub const DEFAULT_MAX_POINTS: usize = 2048;
-const WAVEFORM_CACHE_PREFIX: &str = "NEAVEAL_WAVEFORM:";
-const WAVEFORM_CACHE_DESC: &str = "NEAVEAL_WAVEFORM";
+const WAVEFORM_CACHE_VERSION: u8 = 2;
+const WAVEFORM_CACHE_DIR: &str = "waveform_preview";
 
 #[derive(Clone, Serialize)]
 pub struct Waveform {
@@ -210,10 +206,13 @@ fn build_waveform_uncached(path: &Path) -> Result<Waveform, String> {
 
 fn load_cached_waveform(path: &Path, max_points: usize) -> Option<Waveform> {
     let mtime_ms = file_mtime_ms(path)?;
-    let tagged_file = read_from_path(path).ok()?;
-    let tag = tagged_file.primary_tag().or_else(|| tagged_file.first_tag())?;
-    let cache = read_cache_from_tag(tag)?;
+    let cache_path = waveform_cache_path(path).ok()?;
+    let payload = std::fs::read_to_string(cache_path).ok()?;
+    let cache: WaveformCache = serde_json::from_str(&payload).ok()?;
 
+    if cache.v != WAVEFORM_CACHE_VERSION {
+        return None;
+    }
     if cache.mtime_ms != mtime_ms {
         return None;
     }
@@ -234,46 +233,14 @@ fn load_cached_waveform(path: &Path, max_points: usize) -> Option<Waveform> {
     Some(waveform)
 }
 
-fn read_cache_from_tag(tag: &Tag) -> Option<WaveformCache> {
-    for item in tag.items() {
-        if item.key() != ItemKey::Comment {
-            continue;
-        }
-        let ItemValue::Text(text) = item.value() else {
-            continue;
-        };
-
-        let matches_desc = item.description() == WAVEFORM_CACHE_DESC;
-        let Some(payload) = text.strip_prefix(WAVEFORM_CACHE_PREFIX) else {
-            if matches_desc {
-                if let Ok(cache) = serde_json::from_str::<WaveformCache>(text) {
-                    return Some(cache);
-                }
-            }
-            continue;
-        };
-
-        if let Ok(cache) = serde_json::from_str::<WaveformCache>(payload) {
-            return Some(cache);
-        }
-    }
-
-    None
-}
-
 fn store_waveform_cache(path: &Path, waveform: &Waveform) {
-    let metadata = match std::fs::metadata(path) {
-        Ok(meta) => meta,
-        Err(_) => return,
-    };
-
-    let mtime_ms = match metadata.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()) {
-        Some(duration) => duration.as_millis() as u64,
+    let mtime_ms = match file_mtime_ms(path) {
+        Some(value) => value,
         None => return,
     };
 
     let cache = WaveformCache {
-        v: 1,
+        v: WAVEFORM_CACHE_VERSION,
         mtime_ms,
         peaks: waveform.peaks.clone(),
         rms: waveform.rms.clone(),
@@ -281,59 +248,22 @@ fn store_waveform_cache(path: &Path, waveform: &Waveform) {
     };
 
     let payload = match serde_json::to_string(&cache) {
-        Ok(json) => format!("{}{}", WAVEFORM_CACHE_PREFIX, json),
+        Ok(json) => json,
         Err(_) => return,
     };
 
-    let mut tagged_file = match read_from_path(path) {
-        Ok(file) => file,
+    let cache_path = match waveform_cache_path(path) {
+        Ok(path_buf) => path_buf,
         Err(_) => return,
     };
 
-    let tag_type = tagged_file.primary_tag_type();
-    if !tagged_file.tag_support(tag_type).is_writable() {
-        return;
-    }
-
-    if tagged_file.primary_tag().is_none() && tagged_file.first_tag().is_none() {
-        tagged_file.insert_tag(Tag::new(tag_type));
-    }
-
-    let tag = if tagged_file.primary_tag().is_some() {
-        tagged_file.primary_tag_mut()
-    } else {
-        tagged_file.first_tag_mut()
-    };
-
-    let tag = match tag {
-        Some(tag) => tag,
-        None => return,
-    };
-
-    tag.retain(|item| {
-        if item.key() != ItemKey::Comment {
-            return true;
+    if let Some(parent) = cache_path.parent() {
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
         }
-        match item.value() {
-            ItemValue::Text(text) => {
-                if item.description() == WAVEFORM_CACHE_DESC {
-                    return false;
-                }
-                !text.starts_with(WAVEFORM_CACHE_PREFIX)
-            }
-            _ => true,
-        }
-    });
-
-    let mut item = TagItem::new(ItemKey::Comment, ItemValue::Text(payload));
-    item.set_description(WAVEFORM_CACHE_DESC.to_string());
-    tag.push(item);
-
-    if tagged_file.save_to_path(path, WriteOptions::default()).is_ok() {
-        let atime = FileTime::from_last_access_time(&metadata);
-        let mtime = FileTime::from_last_modification_time(&metadata);
-        let _ = set_file_times(path, atime, mtime);
     }
+
+    let _ = std::fs::write(cache_path, payload);
 }
 
 fn file_mtime_ms(path: &Path) -> Option<u64> {
@@ -341,6 +271,14 @@ fn file_mtime_ms(path: &Path) -> Option<u64> {
     let modified = metadata.modified().ok()?;
     let duration = modified.duration_since(UNIX_EPOCH).ok()?;
     Some(duration.as_millis() as u64)
+}
+
+fn waveform_cache_path(path: &Path) -> Result<PathBuf, String> {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let key = blake3::hash(canonical.to_string_lossy().as_bytes())
+        .to_hex()
+        .to_string();
+    Ok(cache_subdir(WAVEFORM_CACHE_DIR)?.join(format!("{}.json", key)))
 }
 
 fn downsample_waveform(waveform: &Waveform, max_points: usize) -> Waveform {

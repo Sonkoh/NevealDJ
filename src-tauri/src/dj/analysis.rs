@@ -1,3 +1,4 @@
+use crate::dj::cache_path::cache_root_dir;
 use crate::dj::tempo::get_track_tempo;
 use biquad::{Biquad, Coefficients, DirectForm1, Hertz, Q_BUTTERWORTH_F32, Type};
 use memmap2::MmapOptions;
@@ -649,9 +650,7 @@ fn read_existing_meta(path: &Path, hash: &str) -> Option<WaveCacheMeta> {
 }
 
 fn cache_dir() -> Result<PathBuf, String> {
-    let dir = Path::new("cache");
-    std::fs::create_dir_all(dir).map_err(|err| format!("No se pudo crear cache dir: {}", err))?;
-    Ok(dir.to_path_buf())
+    cache_root_dir()
 }
 
 fn cache_wave_path(hash: &str) -> Result<PathBuf, String> {

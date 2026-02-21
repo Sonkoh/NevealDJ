@@ -1,6 +1,6 @@
 import { useNotify } from "@/notifications/NotificationsContext";
 import { memo, useEffect, useState } from "react";
-import { enqueueTempoTask, getTempoQueueToken, getTrackTempo } from "./shared";
+import { getTempoQueueToken, getTrackTempo } from "./shared";
 
 type TempoProps = {
     trackPath: string | null;
@@ -26,12 +26,9 @@ export const Tempo = memo(function Tempo({ trackPath }: TempoProps) {
         }
 
         let cancelled = false;
+        const token = getTempoQueueToken();
         setLoading(true);
-        enqueueTempoTask(async (token) => {
-            if (cancelled || token !== getTempoQueueToken()) {
-                if (!cancelled) setLoading(false);
-                return;
-            }
+        (async () => {
             try {
                 const res = await getTrackTempo(trackPath);
                 if (!cancelled && token === getTempoQueueToken()) {
@@ -47,7 +44,7 @@ export const Tempo = memo(function Tempo({ trackPath }: TempoProps) {
                     setLoading(false);
                 }
             }
-        });
+        })();
 
         return () => {
             cancelled = true;

@@ -67,4 +67,18 @@ impl Mixer {
     pub fn get_deck_mut(&mut self, channel: u8) -> Option<&mut Deck> {
         self.get_channel_mut(channel).map(|ch| &mut ch.source)
     }
+
+    pub fn deck_ids_for_track_path(&self, path: &str) -> Vec<u8> {
+        self.channels
+            .iter()
+            .filter_map(|ch| {
+                let track = ch.source.track()?;
+                if track.path() == path {
+                    Some(ch.source.id())
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
 }

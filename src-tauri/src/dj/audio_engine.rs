@@ -5,7 +5,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 enum AudioCommand {
     Load {
@@ -21,6 +21,11 @@ enum AudioCommand {
         deck: u8,
         reply: Sender<Result<(), String>>,
     },
+    SetSpeed {
+        deck: u8,
+        speed: f32,
+        reply: Sender<Result<(), String>>,
+    },
     Playback {
         deck: u8,
         reply: Sender<Result<f64, String>>,
@@ -34,8 +39,9 @@ enum AudioCommand {
 
 struct DeckPlayer {
     sink: Sink,
-    playback_offset: Duration,
+    playback_offset_secs: f64,
     started_at: Option<Instant>,
+    speed: f64,
 }
 
 pub struct AudioEngine {
@@ -63,6 +69,10 @@ impl AudioEngine {
 
     pub fn pause_deck(&self, deck: u8) -> Result<(), String> {
         self.request(|reply| AudioCommand::Pause { deck, reply })
+    }
+
+    pub fn set_speed_deck(&self, deck: u8, speed: f32) -> Result<(), String> {
+        self.request(|reply| AudioCommand::SetSpeed { deck, speed, reply })
     }
 
     pub fn playback_deck(&self, deck: u8) -> Result<f64, String> {
@@ -134,6 +144,10 @@ fn worker_loop(rx: Receiver<AudioCommand>) {
                 let result = pause_deck(&mut players, deck);
                 let _ = reply.send(result);
             }
+            AudioCommand::SetSpeed { deck, speed, reply } => {
+                let result = set_speed_deck(&mut players, deck, speed);
+                let _ = reply.send(result);
+            }
             AudioCommand::Playback { deck, reply } => {
                 let result = playback_deck(&players, deck);
                 let _ = reply.send(result);
@@ -175,8 +189,9 @@ fn load_sink_for_deck(
         deck,
         DeckPlayer {
             sink,
-            playback_offset: Duration::ZERO,
+            playback_offset_secs: 0.0,
             started_at: None,
+            speed: 1.0,
         },
     ) {
         previous.sink.stop();
@@ -212,10 +227,27 @@ fn pause_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), Str
     let player = players
         .get_mut(&deck)
         .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
-    if let Some(started_at) = player.started_at.take() {
-        player.playback_offset += started_at.elapsed();
-    }
+    sync_playback_offset(player);
+    player.started_at = None;
     player.sink.pause();
+    Ok(())
+}
+
+fn set_speed_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, speed: f32) -> Result<(), String> {
+    if !speed.is_finite() || speed <= 0.0 {
+        return Err(format!("Speed invalido para deck {}: {}", deck, speed));
+    }
+
+    let player = players
+        .get_mut(&deck)
+        .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
+
+    sync_playback_offset(player);
+    player.speed = speed as f64;
+    if player.started_at.is_some() {
+        player.started_at = Some(Instant::now());
+    }
+    player.sink.set_speed(speed);
     Ok(())
 }
 
@@ -225,7 +257,13 @@ fn playback_deck(players: &HashMap<u8, DeckPlayer>, deck: u8) -> Result<f64, Str
         .ok_or_else(|| format!("El deck {} no tiene un track cargado en audio engine", deck))?;
     let dynamic = player
         .started_at
-        .map(|started_at| started_at.elapsed())
-        .unwrap_or(Duration::ZERO);
-    Ok((player.playback_offset + dynamic).as_secs_f64())
+        .map(|started_at| started_at.elapsed().as_secs_f64() * player.speed)
+        .unwrap_or(0.0);
+    Ok(player.playback_offset_secs + dynamic)
+}
+
+fn sync_playback_offset(player: &mut DeckPlayer) {
+    if let Some(started_at) = player.started_at {
+        player.playback_offset_secs += started_at.elapsed().as_secs_f64() * player.speed;
+    }
 }

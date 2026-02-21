@@ -52,3 +52,11 @@ export async function getTrackTempo(path: string): Promise<number | null> {
     tempoPending.set(path, request);
     return request;
 }
+
+export async function setTrackTempo(path: string, bpm: number): Promise<number | null> {
+    if (!path) return null;
+    const next = await invoke<number | null>("set_track_tempo", { path, bpm });
+    tempoCache.set(path, next);
+    tempoPending.delete(path);
+    return next;
+}

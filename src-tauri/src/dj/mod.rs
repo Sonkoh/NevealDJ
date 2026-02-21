@@ -1,4 +1,5 @@
 pub mod audio_engine;
+pub mod cache_path;
 pub mod analysis;
 pub mod deck;
 pub mod commands;

@@ -1,10 +1,15 @@
 use crate::dj::deck::Deck;
 use crate::dj::analysis::{analyze_track_async, get_beatgrid as get_cached_beatgrid, get_waveform_chunk as get_cached_waveform_chunk, BeatGrid, TrackAnalysisMeta};
-use crate::dj::tempo::get_track_tempo as analyze_track_tempo;
+use crate::dj::tempo::{
+    get_track_source_tempo as analyze_track_source_tempo,
+    get_track_tempo as analyze_track_tempo,
+    set_track_tempo as update_track_tempo,
+};
 use crate::dj::track::Track;
 use crate::dj::waveform::{build_waveform_with_limit, Waveform};
 use crate::dj::workspace::WorkspaceHandler;
 use serde::Serialize;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, State};
 
@@ -22,19 +27,49 @@ pub async fn get_waveform(
     max_points: Option<u32>,
 ) -> Result<Option<Waveform>, String> {
     let max_points = max_points.unwrap_or(0) as usize;
-    let waveform = build_waveform_with_limit(Path::new(&path), max_points)?;
+    let waveform = catch_unwind(AssertUnwindSafe(|| {
+        build_waveform_with_limit(Path::new(&path), max_points)
+    }))
+    .map_err(|_| format!("Panic analizando waveform '{}'", path))??;
     Ok(Some(waveform))
 }
 
 #[tauri::command]
 pub async fn get_track_tempo(path: String) -> Result<Option<f64>, String> {
-    let tempo = analyze_track_tempo(Path::new(&path))?;
+    let tempo = catch_unwind(AssertUnwindSafe(|| analyze_track_tempo(Path::new(&path))))
+        .map_err(|_| format!("Panic analizando BPM '{}'", path))??;
+    Ok(Some(tempo))
+}
+
+#[tauri::command]
+pub async fn set_track_tempo(
+    workspace: State<'_, WorkspaceHandler>,
+    path: String,
+    bpm: f64,
+) -> Result<Option<f64>, String> {
+    let tempo = catch_unwind(AssertUnwindSafe(|| update_track_tempo(Path::new(&path), bpm)))
+        .map_err(|_| format!("Panic guardando BPM '{}' ({})", path, bpm))??;
+
+    let speed = playback_speed_for_target(Path::new(&path), tempo)?;
+    let deck_ids = {
+        let mixer = workspace.mixer().await;
+        mixer.deck_ids_for_track_path(&path)
+    };
+
+    let audio_engine = workspace.audio_engine();
+    for deck_id in deck_ids {
+        if audio_engine.is_loaded(deck_id)? {
+            audio_engine.set_speed_deck(deck_id, speed)?;
+        }
+    }
+
     Ok(Some(tempo))
 }
 
 #[tauri::command]
 pub async fn analyze_track(app: AppHandle, path: String) -> Result<TrackAnalysisMeta, String> {
-    analyze_track_async(app, path)
+    catch_unwind(AssertUnwindSafe(|| analyze_track_async(app, path.clone())))
+        .map_err(|_| format!("Panic analizando track '{}'", path))?
 }
 
 #[tauri::command]
@@ -44,12 +79,16 @@ pub async fn get_waveform_chunk(
     start_block: i64,
     block_count: u32,
 ) -> Result<Vec<u8>, String> {
-    get_cached_waveform_chunk(&hash, level, start_block, block_count)
+    catch_unwind(AssertUnwindSafe(|| {
+        get_cached_waveform_chunk(&hash, level, start_block, block_count)
+    }))
+    .map_err(|_| format!("Panic leyendo waveform chunk '{}' nivel {}", hash, level))?
 }
 
 #[tauri::command]
 pub async fn get_beatgrid(hash: String) -> Result<BeatGrid, String> {
-    get_cached_beatgrid(&hash)
+    catch_unwind(AssertUnwindSafe(|| get_cached_beatgrid(&hash)))
+        .map_err(|_| format!("Panic leyendo beatgrid '{}'", hash))?
 }
 
 #[derive(Serialize)]
@@ -135,6 +174,24 @@ fn is_audio_file(path: &Path) -> bool {
         .any(|allowed| ext.eq_ignore_ascii_case(allowed))
 }
 
+fn playback_speed_for_track(path: &Path) -> Result<f32, String> {
+    let target_bpm = analyze_track_tempo(path)?;
+    playback_speed_for_target(path, target_bpm)
+}
+
+fn playback_speed_for_target(path: &Path, target_bpm: f64) -> Result<f32, String> {
+    let base_bpm = analyze_track_source_tempo(path)?;
+    Ok(playback_speed_ratio(base_bpm, target_bpm))
+}
+
+fn playback_speed_ratio(base_bpm: f64, target_bpm: f64) -> f32 {
+    if !base_bpm.is_finite() || base_bpm <= 0.0 || !target_bpm.is_finite() || target_bpm <= 0.0 {
+        return 1.0;
+    }
+
+    (target_bpm / base_bpm).clamp(0.25, 4.0) as f32
+}
+
 #[tauri::command]
 pub async fn load_deck(
     app: AppHandle,
@@ -163,6 +220,8 @@ pub async fn load_deck(
     {
         let audio_engine = workspace.audio_engine();
         audio_engine.load_deck(deck, file_path)?;
+        let speed = playback_speed_for_track(file_path)?;
+        audio_engine.set_speed_deck(deck, speed)?;
     }
 
     let mut mixer = workspace.mixer_mut().await;
@@ -202,6 +261,8 @@ pub async fn play_deck(
         if !audio_engine.is_loaded(deck)? {
             audio_engine.load_deck(deck, Path::new(&track_path))?;
         }
+        let speed = playback_speed_for_track(Path::new(&track_path))?;
+        audio_engine.set_speed_deck(deck, speed)?;
         audio_engine.play_deck(deck)?;
     }
 

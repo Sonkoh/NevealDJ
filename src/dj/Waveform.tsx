@@ -14,16 +14,45 @@ export interface WaveformData {
     duration: number;
 }
 
-let waveformQueue: Promise<void> = Promise.resolve();
+const waveformCache = new Map<string, WaveformData | null>();
+const waveformPending = new Map<string, Promise<WaveformData | null>>();
 let waveformQueueToken = 0;
 
 export function bumpWaveformQueueToken() {
     waveformQueueToken += 1;
 }
 
-function enqueueWaveform(task: (token: number) => Promise<void>) {
-    const token = waveformQueueToken;
-    waveformQueue = waveformQueue.then(() => task(token)).catch(() => {});
+function waveformCacheKey(trackPath: string, maxPoints?: number) {
+    return `${trackPath}::${maxPoints ?? 0}`;
+}
+
+async function getWaveformData(trackPath: string, maxPoints?: number) {
+    const key = waveformCacheKey(trackPath, maxPoints);
+    if (waveformCache.has(key)) {
+        return waveformCache.get(key) ?? null;
+    }
+
+    const pending = waveformPending.get(key);
+    if (pending) {
+        return pending;
+    }
+
+    const request = invoke<WaveformData | null>("get_waveform", {
+        path: trackPath,
+        maxPoints,
+    })
+        .then((res) => {
+            waveformCache.set(key, res);
+            waveformPending.delete(key);
+            return res;
+        })
+        .catch((err) => {
+            waveformPending.delete(key);
+            throw err;
+        });
+
+    waveformPending.set(key, request);
+    return request;
 }
 
 export const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = "compact" }: WaveformProps) {
@@ -57,17 +86,11 @@ export const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = 
             return;
         }
         let cancelled = false;
+        const token = waveformQueueToken;
         setLoading(true);
-        enqueueWaveform(async (token) => {
-            if (cancelled || token !== waveformQueueToken) {
-                if (!cancelled) setLoading(false);
-                return;
-            }
+        (async () => {
             try {
-                const res = await invoke<WaveformData | null>("get_waveform", {
-                    path: trackPath,
-                    maxPoints,
-                });
+                const res = await getWaveformData(trackPath, maxPoints);
                 if (!cancelled && token === waveformQueueToken) {
                     setWaveform(res);
                 }
@@ -81,7 +104,7 @@ export const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = 
                     setLoading(false);
                 }
             }
-        });
+        })();
         return () => {
             cancelled = true;
         };
