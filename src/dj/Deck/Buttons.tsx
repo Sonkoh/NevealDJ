@@ -18,10 +18,30 @@ function DeckButtonsPlayPause() {
         })();
     }
 
+    var BUTTON_STYLES = data.track ?
+        (
+            !data.playing ?
+                "border-green-400/70 active:border-green cursor-pointer active:bg-[#020409]!"
+                :
+                "border-red-400/70 active:border-red-400 cursor-pointer active:bg-[#020409]!"
+        )
+        :
+        "border-gray-600";
+
+    var SPAN_STYLES = data.track ?
+        (
+            !data.playing ? "text-green-400" : "text-red-400"
+        )
+        :
+        "text-gray-600"
+
+
     return (
         <main className="px-px pb-px">
-            <button className={`w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${!data.playing ? "border-green-400/70 active:border-green" : "border-red-400/70 active:border-red-400"}`} onClick={onClick}>
-                <span className={`material-symbols-outlined text-[2em]! ${!data.playing ? "text-green-400" : "text-red-400"}`} style={{ fontVariationSettings: "'FILL' 1" }}>{data.playing ? "pause" : "play_arrow"}</span>
+            <button
+                disabled={!data.track}
+                className={`w-full module text-[.6em] flex items-center justify-center h-6 border-t-2 ${BUTTON_STYLES}`} onClick={onClick}>
+                <span className={`material-symbols-outlined text-[2em]! ${SPAN_STYLES}`} style={{ fontVariationSettings: "'FILL' 1" }}>{data.playing ? "pause" : "play_arrow"}</span>
             </button>
         </main>
     );

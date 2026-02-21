@@ -5,12 +5,7 @@ import { BrowserProvider } from "./Browser/Context";
 import { Deck } from "./Deck/Deck";
 import { Mixer } from "./Mixer/Mixer";
 import { Browser } from "./Browser/Browser";
-
-function StackedWaveform({ deck }: { deck: number }) {
-    return (
-        <></>
-    );
-}
+import { StackedWaveform } from "./StackedWaveform";
 
 export function DJMode() {
     var decks: number[] = Array.from({ length: config((config) => config.mixer.visibleDeckCount) }, (_, i) => i + 1);
@@ -23,7 +18,10 @@ export function DJMode() {
     return (
         <BrowserProvider>
             <main className="h-full flex flex-col">
-                {decks.map((deck) => (
+                {[...evenDecks].reverse().map((deck) => (
+                    <StackedWaveform key={`stacked-${deck}`} deck={deck} />
+                ))}
+                {oddDecks.map((deck) => (
                     <StackedWaveform key={`stacked-${deck}`} deck={deck} />
                 ))}
                 <main className="grid grid-cols-[1fr_auto_1fr]">

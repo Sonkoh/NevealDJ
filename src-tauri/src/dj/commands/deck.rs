@@ -1,11 +1,12 @@
 use crate::dj::deck::Deck;
+use crate::dj::analysis::{analyze_track_async, get_beatgrid as get_cached_beatgrid, get_waveform_chunk as get_cached_waveform_chunk, BeatGrid, TrackAnalysisMeta};
 use crate::dj::tempo::get_track_tempo as analyze_track_tempo;
 use crate::dj::track::Track;
 use crate::dj::waveform::{build_waveform_with_limit, Waveform};
 use crate::dj::workspace::WorkspaceHandler;
 use serde::Serialize;
 use std::path::Path;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub async fn get_deck(
@@ -29,6 +30,26 @@ pub async fn get_waveform(
 pub async fn get_track_tempo(path: String) -> Result<Option<f64>, String> {
     let tempo = analyze_track_tempo(Path::new(&path))?;
     Ok(Some(tempo))
+}
+
+#[tauri::command]
+pub async fn analyze_track(app: AppHandle, path: String) -> Result<TrackAnalysisMeta, String> {
+    analyze_track_async(app, path)
+}
+
+#[tauri::command]
+pub async fn get_waveform_chunk(
+    hash: String,
+    level: u32,
+    start_block: i64,
+    block_count: u32,
+) -> Result<Vec<u8>, String> {
+    get_cached_waveform_chunk(&hash, level, start_block, block_count)
+}
+
+#[tauri::command]
+pub async fn get_beatgrid(hash: String) -> Result<BeatGrid, String> {
+    get_cached_beatgrid(&hash)
 }
 
 #[derive(Serialize)]
@@ -116,6 +137,7 @@ fn is_audio_file(path: &Path) -> bool {
 
 #[tauri::command]
 pub async fn load_deck(
+    app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,
     deck: u8,
     path: String,
@@ -151,11 +173,14 @@ pub async fn load_deck(
     deck_state.set_track(Track::from_path(file_path));
     deck_state.set_playing(false);
     deck_state.set_playback(0.0);
-    Ok(Some(deck_state.clone()))
+    let snapshot = deck_state.clone();
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
 }
 
 #[tauri::command]
 pub async fn play_deck(
+    app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,
     deck: u8,
 ) -> Result<Option<Deck>, String> {
@@ -191,11 +216,14 @@ pub async fn play_deck(
     };
     deck_state.set_playing(true);
     deck_state.set_playback(playback);
-    Ok(Some(deck_state.clone()))
+    let snapshot = deck_state.clone();
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
 }
 
 #[tauri::command]
 pub async fn pause_deck(
+    app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,
     deck: u8,
 ) -> Result<Option<Deck>, String> {
@@ -215,5 +243,7 @@ pub async fn pause_deck(
     };
     deck_state.set_playing(false);
     deck_state.set_playback(playback);
-    Ok(Some(deck_state.clone()))
+    let snapshot = deck_state.clone();
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
 }
