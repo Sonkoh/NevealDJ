@@ -91,12 +91,24 @@ pub async fn set_deck_vinyl(
     deck: u8,
     vinyl: bool,
 ) -> Result<Option<Deck>, String> {
+    let playback_now = {
+        let audio_engine = workspace.audio_engine();
+        if audio_engine.is_loaded(deck)? {
+            Some(audio_engine.playback_deck(deck)?)
+        } else {
+            None
+        }
+    };
+
     let (snapshot, modes) = {
         let mut mixer = workspace.mixer_mut().await;
         let Some(deck_state) = mixer.get_deck_mut(deck) else {
             return Ok(None);
         };
 
+        if let Some(now) = playback_now {
+            deck_state.set_playback(now);
+        }
         deck_state.set_vinyl(vinyl);
         let snapshot = deck_state.clone();
         let modes = DeckModes {
@@ -118,12 +130,24 @@ pub async fn set_deck_slip(
     deck: u8,
     slip: bool,
 ) -> Result<Option<Deck>, String> {
+    let playback_now = {
+        let audio_engine = workspace.audio_engine();
+        if audio_engine.is_loaded(deck)? {
+            Some(audio_engine.playback_deck(deck)?)
+        } else {
+            None
+        }
+    };
+
     let (snapshot, modes) = {
         let mut mixer = workspace.mixer_mut().await;
         let Some(deck_state) = mixer.get_deck_mut(deck) else {
             return Ok(None);
         };
 
+        if let Some(now) = playback_now {
+            deck_state.set_playback(now);
+        }
         deck_state.set_slip(slip);
         let snapshot = deck_state.clone();
         let modes = DeckModes {

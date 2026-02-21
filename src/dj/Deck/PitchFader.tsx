@@ -63,7 +63,7 @@ export function DeckPitchFader() {
         return () => {
             cancelled = true;
         };
-    }, [trackPath, data.playback_rate]);
+    }, [trackPath]);
 
     useEffect(() => {
         const reference = Math.max(1, defaultTempoValue ?? referenceTempoValueRef.current);

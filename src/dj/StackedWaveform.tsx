@@ -50,6 +50,10 @@ const EMPTY_DECK: DeckData = {
 function isSameDeckSnapshot(a: DeckData, b: DeckData) {
     return (
         a.id === b.id &&
+        a.playing === b.playing &&
+        a.playback_rate === b.playback_rate &&
+        a.vinyl === b.vinyl &&
+        a.slip === b.slip &&
         (a.track?.path ?? null) === (b.track?.path ?? null) &&
         (a.track?.duration ?? 0) === (b.track?.duration ?? 0) &&
         (a.track?.bpm ?? 0) === (b.track?.bpm ?? 0)
@@ -139,8 +143,65 @@ export function StackedWaveform({ deck }: { deck: number }) {
     const queuedSeekRef = useRef<number | null>(null);
     const trackPath = data.track?.path ?? null;
     const trackDuration = data.track?.duration ?? 0;
-    const trackBpm = data.track?.bpm ?? 0;
-    const playbackRate = Math.max(0, data.playback_rate ?? 1);
+
+    const applyDeckSnapshotToTransport = useCallback((snapshot: DeckData) => {
+        const now = performance.now();
+        const prev = transportRef.current;
+        const nextPlayback = snapshot.playback ?? 0;
+        const nextPlaybackRate = snapshot.playback_rate ?? prev.playbackRate ?? 1;
+        const nextPlaying = Boolean(snapshot.playing);
+        const nextTrackPath = snapshot.track?.path ?? null;
+        const prevTrackPath = trackPathRef.current;
+        const trackChanged = prevTrackPath !== nextTrackPath;
+        trackPathRef.current = nextTrackPath;
+
+        if (trackChanged || prev.playing !== nextPlaying) {
+            transportRef.current = {
+                playback: nextPlayback,
+                playbackRate: nextPlaybackRate,
+                playing: nextPlaying,
+                duration: snapshot.track?.duration ?? 0,
+                syncTs: now,
+            };
+        } else if (!nextPlaying) {
+            transportRef.current = {
+                playback: nextPlayback,
+                playbackRate: nextPlaybackRate,
+                playing: false,
+                duration: snapshot.track?.duration ?? 0,
+                syncTs: now,
+            };
+        } else {
+            const predictedNow = prev.playback + (now - prev.syncTs) / 1000 * prev.playbackRate;
+            const drift = Math.abs(nextPlayback - predictedNow);
+            const staleBackJump = nextPlayback + 0.2 < predictedNow;
+            const playbackRateChanged = Math.abs(nextPlaybackRate - prev.playbackRate) > 1e-6;
+
+            // Ignore stale state-only events (e.g. vinyl/slip toggle) while playing.
+            // Re-anchor if tempo/rate changed, or when backend position is clearly authoritative.
+            if (playbackRateChanged) {
+                transportRef.current = {
+                    playback: predictedNow,
+                    playbackRate: nextPlaybackRate,
+                    playing: true,
+                    duration: snapshot.track?.duration ?? 0,
+                    syncTs: now,
+                };
+            } else if (!staleBackJump && drift > 0.35) {
+                transportRef.current = {
+                    playback: nextPlayback,
+                    playbackRate: nextPlaybackRate,
+                    playing: true,
+                    duration: snapshot.track?.duration ?? 0,
+                    syncTs: now,
+                };
+            }
+        }
+
+        if (!nextPlaying) {
+            visualPlaybackRef.current = nextPlayback;
+        }
+    }, []);
 
     const flushScratchSeek = useCallback(async (nextPlayback: number) => {
         const target = Math.max(0, nextPlayback);
@@ -220,55 +281,11 @@ export function StackedWaveform({ deck }: { deck: number }) {
                 const next = await invoke<DeckData | null>("get_deck", { id: deck });
                 if (!next || cancelled) return;
                 setData((prev) => (isSameDeckSnapshot(prev, next) ? prev : next));
-                const now = performance.now();
-                const prev = transportRef.current;
-                const nextPlayback = next.playback ?? 0;
-                const nextPlaybackRate = next.playback_rate ?? prev.playbackRate ?? 1;
-                const nextPlaying = Boolean(next.playing);
-                const nextTrackPath = next.track?.path ?? null;
-                const prevTrackPath = trackPathRef.current;
-                const trackChanged = prevTrackPath !== nextTrackPath;
-                trackPathRef.current = nextTrackPath;
 
                 if (scratchRef.current.active) {
                     return;
                 }
-
-                // `get_deck` can report stale playback while playing.
-                // Keep local clock unless snapshot is coherent or state changed.
-                if (trackChanged || prev.playing !== nextPlaying) {
-                    transportRef.current = {
-                        playback: nextPlayback,
-                        playbackRate: nextPlaybackRate,
-                        playing: nextPlaying,
-                        duration: next.track?.duration ?? 0,
-                        syncTs: now,
-                    };
-                } else if (!nextPlaying) {
-                    transportRef.current = {
-                        playback: nextPlayback,
-                        playbackRate: nextPlaybackRate,
-                        playing: false,
-                        duration: next.track?.duration ?? 0,
-                        syncTs: now,
-                    };
-                } else {
-                    const predictedNow = prev.playback + (now - prev.syncTs) / 1000 * prev.playbackRate;
-                    const drift = Math.abs(nextPlayback - predictedNow);
-                    const staleBackJump = nextPlayback + 0.2 < predictedNow;
-                    if (!staleBackJump && drift > 0.35) {
-                        transportRef.current = {
-                            playback: nextPlayback,
-                            playbackRate: nextPlaybackRate,
-                            playing: true,
-                            duration: next.track?.duration ?? 0,
-                            syncTs: now,
-                        };
-                    }
-                }
-                if (!next.playing) {
-                    visualPlaybackRef.current = next.playback ?? 0;
-                }
+                applyDeckSnapshotToTransport(next);
             } catch (e) {
                 if (!cancelled) {
                     const message = e instanceof Error ? e.message : String(e);
@@ -286,17 +303,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             if (!payload || payload.id !== deck) return;
             setData((prev) => (isSameDeckSnapshot(prev, payload) ? prev : payload));
             if (scratchRef.current.active) return;
-            const now = performance.now();
-            transportRef.current = {
-                playback: payload.playback ?? 0,
-                playbackRate: payload.playback_rate ?? transportRef.current.playbackRate ?? 1,
-                playing: Boolean(payload.playing),
-                duration: payload.track?.duration ?? 0,
-                syncTs: now,
-            };
-            if (!payload.playing) {
-                visualPlaybackRef.current = payload.playback ?? 0;
-            }
+            applyDeckSnapshotToTransport(payload);
         }).then((stop) => {
             unlisten = stop;
         });
@@ -307,7 +314,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             if (unlisten) unlisten();
             scratchRef.current.active = false;
         };
-    }, [deck, notify]);
+    }, [applyDeckSnapshotToTransport, deck, notify]);
 
     useEffect(() => {
         let raf = 0;
@@ -408,9 +415,8 @@ export function StackedWaveform({ deck }: { deck: number }) {
         const duration = trackDuration > 0 ? trackDuration : analysis.duration;
         if (duration <= 0) return;
 
-        const secondsPerPixel = playbackRate > 0
-            ? playbackRate / PIXELS_PER_SECOND
-            : 1 / PIXELS_PER_SECOND;
+        // Keep chunk resolution stable; changing tempo should not force waveform refetch.
+        const secondsPerPixel = 1 / PIXELS_PER_SECOND;
         const level = pickLevel(analysis, secondsPerPixel);
         const blockSeconds = analysis.level_block_sizes[level] / analysis.sample_rate;
         if (!Number.isFinite(blockSeconds) || blockSeconds <= 0) return;
@@ -423,8 +429,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
 
         let cancelled = false;
         (async () => {
-            const bpm = beatgrid?.bpm && beatgrid.bpm > 0 ? beatgrid.bpm : trackBpm;
-            const segmentSeconds = bpm && bpm > 0 ? (60 / bpm) * 16 : FALLBACK_SEGMENT_SECONDS; // 4 compases
+            const segmentSeconds = FALLBACK_SEGMENT_SECONDS;
             const segmentBlocks = Math.max(8, Math.ceil(segmentSeconds / blockSeconds));
             let accumulated = new Uint8Array(0);
 
@@ -460,7 +465,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
         return () => {
             cancelled = true;
         };
-    }, [analysis, beatgrid?.bpm, trackPath, trackBpm, trackDuration, size.width, playbackRate, notify]);
+    }, [analysis, trackPath, trackDuration, size.width, notify]);
 
     useEffect(() => {
         if (!canvasRef.current || size.width <= 0 || size.height <= 0) return;
@@ -571,7 +576,6 @@ export function StackedWaveform({ deck }: { deck: number }) {
     const handleScratchPointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
         if (!trackPath) return;
-        if (!data.vinyl) return;
 
         const duration = trackDuration > 0
             ? trackDuration
@@ -620,7 +624,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
                 }
             })();
         }
-    }, [analysis?.duration, data.vinyl, deck, notify, trackDuration, trackPath]);
+    }, [analysis?.duration, deck, notify, trackDuration, trackPath]);
 
     const handleScratchPointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
         const scratch = scratchRef.current;
@@ -655,7 +659,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
         <div className="module-1 h-12 w-full relative overflow-hidden" ref={containerRef}>
             <div className="absolute bg-black/80 size-4 text-xs flex items-center justify-center z-10 text-white/60 pointer-events-none">{deck}</div>
             <div
-                className={`touch-none ${trackPath && data.vinyl ? (scratching ? "cursor-grabbing" : "cursor-grab") : ""}`}
+                className={`touch-none ${trackPath ? (scratching ? "cursor-grabbing" : "cursor-grab") : ""}`}
                 style={{ maskImage: "linear-gradient(to right, transparent 0px, black 100px, black calc(100% - 100px), transparent 100%)" }}
                 onPointerDown={handleScratchPointerDown}
                 onPointerMove={handleScratchPointerMove}

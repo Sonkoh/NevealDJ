@@ -96,7 +96,7 @@ function Data({ onDragStateChange }: { onDragStateChange: (dragging: boolean) =>
         return () => {
             cancelled = true;
         };
-    }, [trackPath, data.playback_rate]);
+    }, [trackPath]);
 
     useEffect(() => {
         if (originalTempo == null) return;
