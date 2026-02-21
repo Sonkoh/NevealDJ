@@ -91,14 +91,14 @@ export function DeckWaveform() {
             {trackPath ? (
                 <>
                     <div
-                        className="absolute inset-y-0 left-0 bg-black/28 pointer-events-none"
+                        className="absolute inset-y-0 left-0 bg-black/50 pointer-events-none"
                         style={{ width: `${progressPct}%` }}
                     />
                     <div
                         className="absolute inset-y-0 pointer-events-none"
                         style={{ left: `${progressPct}%` }}
                     >
-                        <div className="relative -left-px h-full w-px bg-white/95 shadow-[0_0_6px_rgba(125,211,252,0.9)]" />
+                        <div className="relative -left-px h-full w-px bg-white/95 shadow-[10px_0_10px_rgba(125,211,252,0.9)]" />
                     </div>
                 </>
             ) : null}
