@@ -4,9 +4,10 @@ import { useNotify } from "@/notifications/NotificationsContext";
 import { useEffect, useRef, useState } from "react";
 import type { DeckData } from "./Deck/Context";
 
-const WINDOW_SECONDS = 16;
+const PIXELS_PER_SECOND = 100;
 const POLL_INTERVAL_MS = 250;
 const BYTES_PER_BLOCK = 7;
+const FALLBACK_SEGMENT_SECONDS = 16;
 
 type BeatGrid = {
     bpm: number;
@@ -114,6 +115,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
     const trackPath = data.track?.path ?? null;
     const trackDuration = data.track?.duration ?? 0;
     const trackBpm = data.track?.bpm ?? 0;
+    const playbackRate = Math.max(0, data.playback_rate ?? 1);
 
     useEffect(() => {
         let cancelled = false;
@@ -304,7 +306,9 @@ export function StackedWaveform({ deck }: { deck: number }) {
         const duration = trackDuration > 0 ? trackDuration : analysis.duration;
         if (duration <= 0) return;
 
-        const secondsPerPixel = WINDOW_SECONDS / Math.max(1, size.width);
+        const secondsPerPixel = playbackRate > 0
+            ? playbackRate / PIXELS_PER_SECOND
+            : 1 / PIXELS_PER_SECOND;
         const level = pickLevel(analysis, secondsPerPixel);
         const blockSeconds = analysis.level_block_sizes[level] / analysis.sample_rate;
         if (!Number.isFinite(blockSeconds) || blockSeconds <= 0) return;
@@ -318,7 +322,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
         let cancelled = false;
         (async () => {
             const bpm = beatgrid?.bpm && beatgrid.bpm > 0 ? beatgrid.bpm : trackBpm;
-            const segmentSeconds = bpm && bpm > 0 ? (60 / bpm) * 16 : WINDOW_SECONDS; // 4 compases
+            const segmentSeconds = bpm && bpm > 0 ? (60 / bpm) * 16 : FALLBACK_SEGMENT_SECONDS; // 4 compases
             const segmentBlocks = Math.max(8, Math.ceil(segmentSeconds / blockSeconds));
             let accumulated = new Uint8Array(0);
 
@@ -354,7 +358,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
         return () => {
             cancelled = true;
         };
-    }, [analysis, beatgrid?.bpm, trackPath, trackBpm, trackDuration, size.width, notify]);
+    }, [analysis, beatgrid?.bpm, trackPath, trackBpm, trackDuration, size.width, playbackRate, notify]);
 
     useEffect(() => {
         if (!canvasRef.current || size.width <= 0 || size.height <= 0) return;
@@ -380,14 +384,18 @@ export function StackedWaveform({ deck }: { deck: number }) {
             if (trackPath && analysis && chunk) {
                 const duration = trackDuration > 0 ? trackDuration : analysis.duration;
                 if (duration > 0) {
+                    const renderRate = Math.max(0, transportRef.current.playbackRate);
+                    const effectiveRate = renderRate > 0 ? renderRate : 1e-6;
                     const middleY = size.height / 2;
                     // Keep waveform slightly shorter so beat/bar lines stand taller.
                     const halfHeight = Math.max(1, (size.height / 2 - 1) * 0.78);
-                    const startTime = visualPlaybackRef.current - WINDOW_SECONDS / 2;
+                    const centerTime = visualPlaybackRef.current;
+                    const centerX = size.width / 2;
                     const blockSeconds = analysis.level_block_sizes[chunk.level] / analysis.sample_rate;
 
                     for (let x = 0; x < size.width; x += 1) {
-                        const time = startTime + (x / size.width) * WINDOW_SECONDS;
+                        const secondsFromCenter = (x - centerX) / PIXELS_PER_SECOND;
+                        const time = centerTime + secondsFromCenter * effectiveRate;
                         const blockPos = time / blockSeconds - chunk.startBlock;
                         if (blockPos < 0 || blockPos > chunk.count - 1) continue;
 
@@ -423,7 +431,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
 
                     if (beatgrid) {
                         for (const beat of beatgrid.beats) {
-                            const x = ((beat - startTime) / WINDOW_SECONDS) * size.width;
+                            const x = centerX + ((beat - centerTime) / effectiveRate) * PIXELS_PER_SECOND;
                             if (x < 0 || x > size.width) continue;
                             ctx.strokeStyle = "rgba(255,255,255,0.12)";
                             ctx.beginPath();
@@ -432,7 +440,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
                             ctx.stroke();
                         }
                         for (const beat of beatgrid.downbeats) {
-                            const x = ((beat - startTime) / WINDOW_SECONDS) * size.width;
+                            const x = centerX + ((beat - centerTime) / effectiveRate) * PIXELS_PER_SECOND;
                             if (x < 0 || x > size.width) continue;
                             ctx.strokeStyle = "rgba(255,70,70,0.55)";
                             ctx.beginPath();
