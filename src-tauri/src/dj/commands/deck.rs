@@ -14,13 +14,16 @@ use tauri::{AppHandle, Emitter, State};
 
 const CUE_TAP_THRESHOLD_MS: u64 = 180;
 const CUE_REDEFINE_DELTA_SECONDS: f64 = 0.005;
+const LOOP_MIN_BEATS: f64 = 1.0 / 64.0;
+const LOOP_MAX_BEATS: f64 = 64.0;
 
 #[tauri::command]
 pub async fn get_deck(
     workspace: State<'_, WorkspaceHandler>,
     id: u8,
 ) -> Result<Option<Deck>, String> {
-    Ok(workspace.mixer().await.get_deck(id).cloned())
+    let mixer = workspace.mixer().await;
+    Ok(mixer.get_deck(id).cloned())
 }
 
 #[tauri::command]
@@ -227,6 +230,9 @@ pub async fn cue_deck_press(
         was_playing,
         cue_playback,
         deck_playback,
+        loop_in,
+        loop_out,
+        loop_active,
     ) = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
@@ -244,6 +250,9 @@ pub async fn cue_deck_press(
             deck_state.playing(),
             deck_state.cue_playback(),
             deck_state.playback().max(0.0),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            deck_state.loop_active(),
         )
     };
 
@@ -253,6 +262,7 @@ pub async fn cue_deck_press(
     if should_reload {
         audio_engine.load_deck(deck, Path::new(&track_path))?;
         audio_engine.set_speed_deck(deck, speed)?;
+        audio_engine.set_loop_deck(deck, loop_in, loop_out, loop_active)?;
     }
 
     let playback_now = audio_engine.playback_deck(deck).unwrap_or(deck_playback);
@@ -379,6 +389,389 @@ pub async fn cue_deck_release(
     deck_state.set_cue_playback(Some(next_cue));
     deck_state.clear_cue_hold_state();
 
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn toggle_deck_loop_out(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+) -> Result<Option<Deck>, String> {
+    let (
+        track_path,
+        track_duration,
+        cue_playback,
+        loop_in_saved,
+        loop_out_saved,
+        loop_active,
+        loop_size_beats,
+        fallback_playback,
+    ) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+
+        (
+            track.path().to_string(),
+            track.duration().max(0.0),
+            deck_state.cue_playback(),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            deck_state.loop_active(),
+            deck_state.loop_size_beats(),
+            deck_state.playback().max(0.0),
+        )
+    };
+
+    let audio_engine = workspace.audio_engine();
+    let playback_now = if audio_engine.is_loaded(deck)? {
+        audio_engine.playback_deck(deck).unwrap_or(fallback_playback)
+    } else {
+        fallback_playback
+    };
+
+    let grid = try_get_track_beatgrid(&app, &track_path);
+    let beat_duration = estimate_beat_duration_seconds(grid.as_ref()).unwrap_or(0.5);
+    let mut next_in = loop_in_saved;
+    let mut next_out = loop_out_saved;
+    let mut next_size_beats = normalized_loop_beats(loop_size_beats);
+    let fractional_size = next_size_beats < 1.0;
+    let next_active;
+
+    if loop_active {
+        next_active = false;
+    } else {
+        let mut loop_in = cue_playback.unwrap_or(playback_now).max(0.0);
+        let mut loop_out = playback_now.max(0.0);
+
+        if let Some(grid) = grid.as_ref() {
+            loop_in = snap_playback_to_nearest_beat(loop_in, &grid.beats);
+            if !fractional_size {
+                loop_out = snap_playback_to_nearest_beat(loop_out, &grid.beats);
+            }
+            if loop_out <= loop_in + 1e-6 {
+                let default_span = beat_duration * normalized_loop_beats(loop_size_beats);
+                if fractional_size {
+                    loop_out = loop_in + default_span.max(1e-4);
+                } else {
+                    loop_out = next_beat_after(loop_in, &grid.beats)
+                        .unwrap_or(loop_in + default_span.max(1e-4));
+                }
+            }
+        } else if loop_out <= loop_in + 1e-6 {
+            loop_out = loop_in + (beat_duration * normalized_loop_beats(loop_size_beats)).max(1e-4);
+        }
+
+        if track_duration > 0.0 {
+            loop_in = loop_in.min(track_duration);
+            loop_out = loop_out.min(track_duration);
+        }
+
+        if loop_out <= loop_in + 1e-6 {
+            return Err("No se pudo cerrar loop: OUT debe ser mayor a IN".to_string());
+        }
+
+        let span = (loop_out - loop_in).max(0.0);
+        if beat_duration > 1e-6 {
+            next_size_beats = normalized_loop_beats(span / beat_duration);
+        }
+        next_in = Some(loop_in);
+        next_out = Some(loop_out);
+        next_active = true;
+    }
+
+    if audio_engine.is_loaded(deck)? {
+        audio_engine.set_loop_deck(deck, next_in, next_out, next_active)?;
+    }
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+    deck_state.set_playback(playback_now);
+    deck_state.set_loop_in_playback(next_in);
+    deck_state.set_loop_out_playback(next_out);
+    deck_state.set_loop_active(next_active);
+    deck_state.set_loop_size_beats(next_size_beats);
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn reloop_deck(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+) -> Result<Option<Deck>, String> {
+    let (track_path, deck_target_rate, was_playing, loop_in, loop_out, track_duration) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+
+        (
+            track.path().to_string(),
+            deck_state.playback_rate(),
+            deck_state.playing(),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            track.duration().max(0.0),
+        )
+    };
+
+    let (mut loop_in, mut loop_out) = match (loop_in, loop_out) {
+        (Some(loop_in), Some(loop_out)) if loop_out > loop_in + 1e-6 => (loop_in, loop_out),
+        _ => return Err("No hay loop guardado para hacer reloop".to_string()),
+    };
+
+    if track_duration > 0.0 {
+        loop_in = loop_in.min(track_duration);
+        loop_out = loop_out.min(track_duration);
+    }
+    if loop_out <= loop_in + 1e-6 {
+        return Err("Loop guardado invalido".to_string());
+    }
+
+    let speed = sanitize_playback_rate(deck_target_rate);
+    let audio_engine = workspace.audio_engine();
+    if !audio_engine.is_loaded(deck)? || audio_engine.is_finished(deck)? {
+        audio_engine.load_deck(deck, Path::new(&track_path))?;
+        audio_engine.set_speed_deck(deck, speed)?;
+    }
+
+    audio_engine.set_loop_deck(deck, Some(loop_in), Some(loop_out), true)?;
+    audio_engine.seek_deck(deck, loop_in)?;
+    if was_playing {
+        audio_engine.play_deck(deck)?;
+    } else {
+        audio_engine.pause_deck(deck)?;
+    }
+    let playback_now = audio_engine.playback_deck(deck).unwrap_or(loop_in);
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+    deck_state.set_playback(playback_now);
+    deck_state.set_loop_in_playback(Some(loop_in));
+    deck_state.set_loop_out_playback(Some(loop_out));
+    deck_state.set_loop_active(true);
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn toggle_deck_auto_loop(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+) -> Result<Option<Deck>, String> {
+    let (
+        track_path,
+        track_duration,
+        loop_active,
+        loop_size_beats,
+        loop_in_saved,
+        loop_out_saved,
+        fallback_playback,
+    ) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+        (
+            track.path().to_string(),
+            track.duration().max(0.0),
+            deck_state.loop_active(),
+            deck_state.loop_size_beats(),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            deck_state.playback().max(0.0),
+        )
+    };
+
+    let audio_engine = workspace.audio_engine();
+    let playback_now = if audio_engine.is_loaded(deck)? {
+        audio_engine.playback_deck(deck).unwrap_or(fallback_playback)
+    } else {
+        fallback_playback
+    };
+
+    let mut next_in = loop_in_saved;
+    let mut next_out = loop_out_saved;
+    let next_active;
+
+    if loop_active {
+        next_active = false;
+    } else {
+        let beats_count = normalized_loop_beats(loop_size_beats);
+        let fractional_size = beats_count < 1.0;
+        let grid = try_get_track_beatgrid(&app, &track_path);
+        let beat_duration = estimate_beat_duration_seconds(grid.as_ref()).unwrap_or(0.5);
+        let mut loop_in = if let Some(grid) = grid.as_ref() {
+            snap_playback_to_floor_beat(playback_now, &grid.beats)
+        } else {
+            playback_now.max(0.0)
+        };
+        let mut loop_out = loop_in + beat_duration * beats_count;
+        if let Some(grid) = grid.as_ref() {
+            if !fractional_size {
+                loop_out = snap_playback_to_nearest_beat(loop_out, &grid.beats);
+                if loop_out <= loop_in + 1e-6 {
+                    loop_out = next_beat_after(loop_in, &grid.beats)
+                        .unwrap_or(loop_in + beat_duration.max(1e-4));
+                }
+            }
+        }
+
+        if track_duration > 0.0 {
+            loop_in = loop_in.min(track_duration);
+            loop_out = loop_out.min(track_duration);
+        }
+        if loop_out <= loop_in + 1e-6 {
+            return Err("No se pudo crear auto loop en la posicion actual".to_string());
+        }
+        next_in = Some(loop_in);
+        next_out = Some(loop_out);
+        next_active = true;
+    }
+
+    if audio_engine.is_loaded(deck)? {
+        audio_engine.set_loop_deck(deck, next_in, next_out, next_active)?;
+    }
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+    deck_state.set_playback(playback_now);
+    deck_state.set_loop_in_playback(next_in);
+    deck_state.set_loop_out_playback(next_out);
+    deck_state.set_loop_active(next_active);
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn scale_deck_loop_size(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    direction: i8,
+) -> Result<Option<Deck>, String> {
+    let (
+        track_path,
+        track_duration,
+        old_size_beats,
+        loop_active,
+        loop_in_saved,
+        loop_out_saved,
+        fallback_playback,
+    ) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+        (
+            track.path().to_string(),
+            track.duration().max(0.0),
+            deck_state.loop_size_beats(),
+            deck_state.loop_active(),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            deck_state.playback().max(0.0),
+        )
+    };
+
+    let factor = if direction < 0 { 0.5 } else { 2.0 };
+    let new_size_beats = normalized_loop_beats(old_size_beats * factor);
+    let mut next_in = loop_in_saved;
+    let mut next_out = loop_out_saved;
+
+    let audio_engine = workspace.audio_engine();
+    let playback_now = if audio_engine.is_loaded(deck)? {
+        audio_engine.playback_deck(deck).unwrap_or(fallback_playback)
+    } else {
+        fallback_playback
+    };
+
+    if loop_active {
+        let loop_in = next_in.unwrap_or(playback_now.max(0.0));
+        let existing_span = if let Some(loop_out) = next_out {
+            (loop_out - loop_in).max(0.0)
+        } else {
+            0.0
+        };
+        let grid = try_get_track_beatgrid(&app, &track_path);
+        let beat_duration = estimate_beat_duration_seconds(grid.as_ref())
+            .or_else(|| {
+                let old_size = normalized_loop_beats(old_size_beats);
+                if old_size > 0.0 && existing_span > 0.0 {
+                    Some(existing_span / old_size)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(0.5);
+
+        let mut loop_out = loop_in + beat_duration * new_size_beats;
+        let fractional_size = new_size_beats < 1.0;
+        if let Some(grid) = grid.as_ref() {
+            if !fractional_size {
+                loop_out = snap_playback_to_nearest_beat(loop_out, &grid.beats);
+                if loop_out <= loop_in + 1e-6 {
+                    loop_out = next_beat_after(loop_in, &grid.beats)
+                        .unwrap_or(loop_in + beat_duration.max(1e-4));
+                }
+            }
+        }
+        if track_duration > 0.0 {
+            loop_out = loop_out.min(track_duration);
+        }
+        if loop_out <= loop_in + 1e-6 {
+            loop_out = (loop_in + (beat_duration * new_size_beats).max(1e-4))
+                .min(track_duration.max(loop_in + 1e-4));
+        }
+
+        next_in = Some(loop_in);
+        next_out = Some(loop_out);
+    }
+
+    if audio_engine.is_loaded(deck)? {
+        audio_engine.set_loop_deck(deck, next_in, next_out, loop_active)?;
+    }
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+    deck_state.set_playback(playback_now);
+    deck_state.set_loop_size_beats(new_size_beats);
+    deck_state.set_loop_in_playback(next_in);
+    deck_state.set_loop_out_playback(next_out);
     let snapshot = deck_state.clone();
     drop(mixer);
     let _ = app.emit("deck_state_changed", &snapshot);
@@ -530,17 +923,42 @@ pub async fn get_browser_track(path: String) -> Result<Vec<Track>, String> {
 }
 
 fn snap_playback_to_track_beat(app: &AppHandle, path: &str, playback: f64) -> Option<f64> {
-    let meta = analyze_track_async(app.clone(), path.to_string()).ok()?;
-    if meta.status != "ready" {
-        return None;
-    }
-
-    let grid = get_cached_beatgrid(&meta.hash).ok()?;
+    let grid = try_get_track_beatgrid(app, path)?;
     if grid.beats.is_empty() {
         return None;
     }
 
     Some(snap_playback_to_nearest_beat(playback, &grid.beats))
+}
+
+fn try_get_track_beatgrid(app: &AppHandle, path: &str) -> Option<BeatGrid> {
+    let meta = analyze_track_async(app.clone(), path.to_string()).ok()?;
+    if meta.status != "ready" {
+        return None;
+    }
+    get_cached_beatgrid(&meta.hash).ok()
+}
+
+fn estimate_beat_duration_seconds(grid: Option<&BeatGrid>) -> Option<f64> {
+    let grid = grid?;
+    if grid.beats.len() >= 2 {
+        let mut sum = 0.0_f64;
+        let mut count = 0usize;
+        for window in grid.beats.windows(2).take(16) {
+            let diff = (window[1] - window[0]) as f64;
+            if diff > 1e-6 {
+                sum += diff;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            return Some(sum / count as f64);
+        }
+    }
+    if grid.bpm.is_finite() && grid.bpm > 0.0 {
+        return Some(60.0 / grid.bpm as f64);
+    }
+    None
 }
 
 fn snap_playback_to_nearest_beat(playback: f64, beats: &[f32]) -> f64 {
@@ -569,6 +987,56 @@ fn snap_playback_to_nearest_beat(playback: f64, beats: &[f32]) -> f64 {
     };
 
     snapped as f64
+}
+
+fn snap_playback_to_floor_beat(playback: f64, beats: &[f32]) -> f64 {
+    if beats.is_empty() {
+        return playback.max(0.0);
+    }
+
+    let target = playback.max(0.0) as f32;
+    let mut low = 0usize;
+    let mut high = beats.len() - 1;
+    while low < high {
+        let mid = (low + high + 1) / 2;
+        if beats[mid] <= target {
+            low = mid;
+        } else {
+            high = mid.saturating_sub(1);
+        }
+    }
+    let beat = beats[low];
+    if beat <= target {
+        beat as f64
+    } else {
+        beats[0] as f64
+    }
+}
+
+fn next_beat_after(playback: f64, beats: &[f32]) -> Option<f64> {
+    if beats.is_empty() {
+        return None;
+    }
+
+    let target = playback as f32;
+    let mut low = 0usize;
+    let mut high = beats.len();
+    while low < high {
+        let mid = (low + high) / 2;
+        if beats[mid] <= target {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    beats.get(low).copied().map(|value| value as f64)
+}
+
+fn normalized_loop_beats(beats: f64) -> f64 {
+    if !beats.is_finite() {
+        return 4.0;
+    }
+    beats.clamp(LOOP_MIN_BEATS, LOOP_MAX_BEATS)
 }
 
 fn is_audio_file(path: &Path) -> bool {
@@ -647,6 +1115,7 @@ pub async fn load_deck(
         let audio_engine = workspace.audio_engine();
         audio_engine.load_deck(deck, file_path)?;
         audio_engine.set_speed_deck(deck, speed)?;
+        audio_engine.set_loop_deck(deck, None, None, false)?;
     }
 
     let mut mixer = workspace.mixer_mut().await;
@@ -659,6 +1128,9 @@ pub async fn load_deck(
     deck_state.set_playback(0.0);
     deck_state.set_playback_rate(speed as f64);
     deck_state.set_cue_playback(None);
+    deck_state.set_loop_in_playback(None);
+    deck_state.set_loop_out_playback(None);
+    deck_state.set_loop_active(false);
     deck_state.clear_cue_hold_state();
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
@@ -696,7 +1168,7 @@ pub async fn play_deck(
     workspace: State<'_, WorkspaceHandler>,
     deck: u8,
 ) -> Result<Option<Deck>, String> {
-    let (track_path, deck_target_rate) = {
+    let (track_path, deck_target_rate, loop_in, loop_out, loop_active) = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
             return Ok(None);
@@ -706,7 +1178,13 @@ pub async fn play_deck(
             return Err(format!("El deck {} no tiene ningun track cargado", deck));
         };
 
-        (track.path().to_string(), deck_state.playback_rate())
+        (
+            track.path().to_string(),
+            deck_state.playback_rate(),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            deck_state.loop_active(),
+        )
     };
 
     let speed = sanitize_playback_rate(deck_target_rate);
@@ -717,6 +1195,7 @@ pub async fn play_deck(
             audio_engine.load_deck(deck, Path::new(&track_path))?;
         }
         audio_engine.set_speed_deck(deck, speed)?;
+        audio_engine.set_loop_deck(deck, loop_in, loop_out, loop_active)?;
         audio_engine.play_deck(deck)?;
     }
 
@@ -752,7 +1231,7 @@ pub async fn seek_deck(
         ));
     }
 
-    let (track_path, track_duration, deck_target_rate, deck_was_playing) = {
+    let (track_path, track_duration, deck_target_rate, deck_was_playing, loop_in, loop_out, loop_active) = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
             return Ok(None);
@@ -767,6 +1246,9 @@ pub async fn seek_deck(
             track.duration().max(0.0),
             deck_state.playback_rate(),
             deck_state.playing(),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            deck_state.loop_active(),
         )
     };
 
@@ -783,6 +1265,7 @@ pub async fn seek_deck(
         if should_reload {
             audio_engine.load_deck(deck, Path::new(&track_path))?;
             audio_engine.set_speed_deck(deck, speed)?;
+            audio_engine.set_loop_deck(deck, loop_in, loop_out, loop_active)?;
         }
         audio_engine.seek_deck(deck, clamped_playback)?;
         if deck_was_playing {

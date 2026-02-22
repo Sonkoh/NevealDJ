@@ -1,5 +1,6 @@
 mod dj;
 use dj::workspace::WorkspaceHandler;
+use tauri::Manager;
 
 pub fn run() {
     let workspace = WorkspaceHandler::new();
@@ -13,7 +14,12 @@ pub fn run() {
     builder = builder
         .manage(workspace)
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let workspace = app.state::<WorkspaceHandler>().inner().clone();
+            workspace.start_deck_state_broadcast(app.handle().clone());
+            Ok(())
+        });
 
     builder
         .invoke_handler(tauri::generate_handler![
@@ -27,6 +33,10 @@ pub fn run() {
             dj::commands::deck::set_deck_cue,
             dj::commands::deck::cue_deck_press,
             dj::commands::deck::cue_deck_release,
+            dj::commands::deck::toggle_deck_loop_out,
+            dj::commands::deck::reloop_deck,
+            dj::commands::deck::toggle_deck_auto_loop,
+            dj::commands::deck::scale_deck_loop_size,
             dj::commands::deck::set_track_tempo,
             dj::commands::deck::analyze_track,
             dj::commands::deck::get_waveform_chunk,

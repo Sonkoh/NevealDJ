@@ -15,6 +15,10 @@ pub struct Deck {
     cue_hold_origin_playback: Option<f64>,
     #[serde(skip_serializing)]
     cue_hold_return_playback: Option<f64>,
+    loop_in_playback: Option<f64>,
+    loop_out_playback: Option<f64>,
+    loop_active: bool,
+    loop_size_beats: f64,
     track: Option<Track>,
 }
 
@@ -31,6 +35,10 @@ impl Deck {
             cue_previewing: false,
             cue_hold_origin_playback: None,
             cue_hold_return_playback: None,
+            loop_in_playback: None,
+            loop_out_playback: None,
+            loop_active: false,
+            loop_size_beats: 4.0,
             track: None,
         }
     }
@@ -79,6 +87,22 @@ impl Deck {
         self.cue_hold_return_playback
     }
 
+    pub fn loop_in_playback(&self) -> Option<f64> {
+        self.loop_in_playback
+    }
+
+    pub fn loop_out_playback(&self) -> Option<f64> {
+        self.loop_out_playback
+    }
+
+    pub fn loop_active(&self) -> bool {
+        self.loop_active
+    }
+
+    pub fn loop_size_beats(&self) -> f64 {
+        self.loop_size_beats
+    }
+
     pub fn set_track (&mut self, track: Track) {
         self.track = Some(track);
     }
@@ -89,6 +113,9 @@ impl Deck {
         self.cue_previewing = false;
         self.cue_hold_origin_playback = None;
         self.cue_hold_return_playback = None;
+        self.loop_in_playback = None;
+        self.loop_out_playback = None;
+        self.loop_active = false;
     }
 
     pub fn set_playing(&mut self, playing: bool) {
@@ -135,5 +162,25 @@ impl Deck {
         self.cue_previewing = false;
         self.cue_hold_origin_playback = None;
         self.cue_hold_return_playback = None;
+    }
+
+    pub fn set_loop_in_playback(&mut self, playback: Option<f64>) {
+        self.loop_in_playback = playback.map(|value| value.max(0.0));
+    }
+
+    pub fn set_loop_out_playback(&mut self, playback: Option<f64>) {
+        self.loop_out_playback = playback.map(|value| value.max(0.0));
+    }
+
+    pub fn set_loop_active(&mut self, active: bool) {
+        self.loop_active = active;
+    }
+
+    pub fn set_loop_size_beats(&mut self, beats: f64) {
+        self.loop_size_beats = if beats.is_finite() {
+            beats.max(1.0 / 64.0).min(64.0)
+        } else {
+            4.0
+        };
     }
 }

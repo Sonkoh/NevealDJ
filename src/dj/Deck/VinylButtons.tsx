@@ -42,7 +42,7 @@ function VinylButton() {
     );
 }
 
-function SlipButton() {
+export function DeckSlipButton() {
     const notify = useNotify();
     const { data, setData } = useDeckContext();
 
@@ -87,8 +87,8 @@ export function DeckVinylButtons() {
         <div className="flex flex-col gap-1 w-20 h-full">
             <DeckLoadButton />
             <DeckEjectTrack />
-            <SlipButton />
             <VinylButton />
         </div>
     );
 }
+

@@ -15,6 +15,10 @@ export interface DeckData {
     slip: boolean,
     cue_playback: number | null,
     cue_previewing: boolean,
+    loop_in_playback: number | null,
+    loop_out_playback: number | null,
+    loop_active: boolean,
+    loop_size_beats: number,
     track: Track | null
 }
 

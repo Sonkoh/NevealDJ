@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useNotify } from "@/notifications/NotificationsContext";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { DeckData, useDeckContext } from "./Context";
 
 type TrackAnalysisMeta = {
@@ -32,46 +32,37 @@ function snapPlaybackToNearestBeat(playback: number, beats: number[]) {
     return Math.abs(next - playback) < Math.abs(playback - prev) ? next : prev;
 }
 
+function formatLoopBeats(beats: number) {
+    const safe = Number.isFinite(beats) && beats > 0 ? beats : 4;
+    if (safe >= 1) {
+        if (Math.abs(Math.round(safe) - safe) < 1e-6) {
+            return String(Math.round(safe));
+        }
+        return safe.toFixed(2).replace(/\.?0+$/, "");
+    }
+    const denom = Math.round(1 / safe);
+    return `1/${Math.max(1, denom)}`;
+}
+
 export function DeckLoopPanel() {
     const notify = useNotify();
     const { data, setData } = useDeckContext();
     const [settingCueIn, setSettingCueIn] = useState(false);
-    const basePlaybackRef = useRef(data.playback ?? 0);
-    const baseRateRef = useRef(data.playback_rate ?? 1);
-    const baseTsRef = useRef(performance.now());
-
-    useEffect(() => {
-        basePlaybackRef.current = data.playback ?? 0;
-        baseRateRef.current = data.playback_rate ?? 1;
-        baseTsRef.current = performance.now();
-    }, [data.playback, data.playback_rate, data.playing, data.track?.path]);
-
-    const getEstimatedPlaybackNow = useCallback(() => {
-        const base = Math.max(0, basePlaybackRef.current);
-        if (!data.playing) {
-            return base;
-        }
-
-        const elapsed = (performance.now() - baseTsRef.current) / 1000;
-        const rate = Math.max(0, baseRateRef.current);
-        const duration = Math.max(0, data.track?.duration ?? 0);
-        const predicted = base + elapsed * rate;
-
-        if (duration > 0) {
-            return Math.min(Math.max(predicted, 0), duration);
-        }
-        return Math.max(predicted, 0);
-    }, [data.playing, data.track?.duration]);
+    const [busy, setBusy] = useState(false);
 
     const setCueIn = useCallback(() => {
-        if (settingCueIn) return;
+        if (settingCueIn || busy) return;
         const trackPath = data.track?.path;
         if (!trackPath) return;
 
         setSettingCueIn(true);
         (async () => {
             try {
-                let targetCue = getEstimatedPlaybackNow();
+                let targetCue = Math.max(0, data.playback ?? 0);
+                const duration = Math.max(0, data.track?.duration ?? 0);
+                if (duration > 0) {
+                    targetCue = Math.min(targetCue, duration);
+                }
 
                 try {
                     const meta = await invoke<TrackAnalysisMeta>("analyze_track", { path: trackPath });
@@ -97,30 +88,94 @@ export function DeckLoopPanel() {
                 setSettingCueIn(false);
             }
         })();
-    }, [data.id, data.track?.path, getEstimatedPlaybackNow, notify, setData, settingCueIn]);
+    }, [busy, data.id, data.playback, data.track?.duration, data.track?.path, notify, setData, settingCueIn]);
 
-    const inEnabled = Boolean(data.track) && !settingCueIn;
+    const invokeLoopCommand = useCallback((command: string, payload?: Record<string, unknown>) => {
+        if (busy) return;
+        if (!data.track) return;
+
+        setBusy(true);
+        (async () => {
+            try {
+                const res = await invoke<DeckData | null>(command, {
+                    deck: data.id,
+                    ...(payload ?? {}),
+                });
+                if (res) {
+                    setData(res);
+                }
+            } catch (e) {
+                const message = e instanceof Error ? e.message : String(e);
+                notify({ message, kind: "error" });
+            } finally {
+                setBusy(false);
+            }
+        })();
+    }, [busy, data.id, data.track, notify, setData]);
+
+    const hasSavedLoop = data.loop_in_playback != null && data.loop_out_playback != null && data.loop_out_playback > data.loop_in_playback;
+    const loopSizeLabel = formatLoopBeats(data.loop_size_beats ?? 4);
+
+    const inEnabled = Boolean(data.track) && !settingCueIn && !busy;
+    const outEnabled = Boolean(data.track) && !busy;
+    const reloopEnabled = Boolean(data.track) && hasSavedLoop && !data.loop_active && !busy;
+    const sizeEnabled = Boolean(data.track) && !busy;
+    const arrowsEnabled = Boolean(data.track) && !busy;
     const inClass = inEnabled
         ? "module text-[.6em] py-0.5 cursor-pointer active:bg-[#020409]! text-amber-500"
-        : "module text-[.6em] py-0.5 text-white/35 cursor-not-allowed";
+        : "module text-[.6em] py-0.5 text-white/35 cursor-pointer";
+    const outClass = outEnabled
+        ? `module text-[.6em] py-0.5 cursor-pointer active:bg-[#020409]! ${data.loop_active ? "text-amber-500" : "text-white"}`
+        : "module text-[.6em] py-0.5 text-white/35 cursor-pointer";
+    const reloopClass = reloopEnabled
+        ? "module py-0.5 text-[.6em] text-center cursor-pointer active:bg-[#020409]! text-amber-500"
+        : "module py-0.5 text-[.6em] text-center text-white/35 cursor-pointer";
+    const sizeClass = sizeEnabled
+        ? `module flex flex-1 cursor-pointer active:bg-[#020409]! ${data.loop_active ? "text-amber-500" : "text-white"}`
+        : "module flex flex-1 text-white/35 cursor-pointer";
+    const arrowClass = arrowsEnabled
+        ? "module cursor-pointer active:bg-[#020409]! flex h-7"
+        : "module flex h-7 text-white/35 cursor-pointer";
 
     return (
         <main className="flex flex-col p-px w-20 h-full">
             <main className="grid grid-cols-2">
                 <button className={inClass} onClick={setCueIn} disabled={!inEnabled}>IN</button>
-                <button className="module text-[.6em] py-0.5 cursor-pointer active:bg-[#020409]!">OUT</button>
+                <button
+                    className={outClass}
+                    onClick={() => invokeLoopCommand("toggle_deck_loop_out")}
+                    disabled={!outEnabled}
+                >
+                    OUT
+                </button>
             </main>
-            <div className="module py-0.5 text-[.6em] text-center cursor-pointer active:bg-[#020409]!">
+            <button
+                className={reloopClass}
+                onClick={() => invokeLoopCommand("reloop_deck")}
+                disabled={!reloopEnabled}
+            >
                 RELOOP
-            </div>
-            <div className="module flex flex-1 cursor-pointer active:bg-[#020409]!">
-                <b className="text-[.8em] m-auto">4</b>
-            </div>
+            </button>
+            <button
+                className={sizeClass}
+                onClick={() => invokeLoopCommand("toggle_deck_auto_loop")}
+                disabled={!sizeEnabled}
+            >
+                <b className="text-[.8em] m-auto">{loopSizeLabel}</b>
+            </button>
             <main className="grid grid-cols-2">
-                <button className="module cursor-pointer active:bg-[#020409]! flex h-7">
+                <button
+                    className={arrowClass}
+                    onClick={() => invokeLoopCommand("scale_deck_loop_size", { direction: -1 })}
+                    disabled={!arrowsEnabled}
+                >
                     <span className="material-symbols-outlined text-[1em]! m-auto">keyboard_arrow_left</span>
                 </button>
-                <button className="module cursor-pointer active:bg-[#020409]! flex h-7">
+                <button
+                    className={arrowClass}
+                    onClick={() => invokeLoopCommand("scale_deck_loop_size", { direction: 1 })}
+                    disabled={!arrowsEnabled}
+                >
                     <span className="material-symbols-outlined text-[1em]! m-auto">keyboard_arrow_right</span>
                 </button>
             </main>

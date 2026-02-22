@@ -1,7 +1,7 @@
 import { useNotify } from "@/notifications/NotificationsContext";
 import { invoke } from "@tauri-apps/api/core";
 import { DeckData, useDeckContext } from "./Context";
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useRef, type MouseEvent } from "react";
 
 import { Waveform } from "../Waveform";
 
@@ -11,36 +11,32 @@ export function DeckWaveform() {
     const trackPath = data.track?.path ?? null;
     const duration = Math.max(0, data.track?.duration ?? 0);
 
-    const [clientPlayback, setClientPlayback] = useState(data.playback ?? 0);
-    const basePlaybackRef = useRef(data.playback ?? 0);
-    const basePlaybackRateRef = useRef(data.playback_rate ?? 1);
-    const baseTsRef = useRef(performance.now());
     const seekInFlightRef = useRef(false);
     const queuedSeekRef = useRef<number | null>(null);
 
-    useEffect(() => {
-        basePlaybackRef.current = data.playback ?? 0;
-        basePlaybackRateRef.current = data.playback_rate ?? 1;
-        baseTsRef.current = performance.now();
-        if (!data.playing) {
-            setClientPlayback(data.playback ?? 0);
-        }
-    }, [data.playback, data.playback_rate, data.playing, data.track?.path]);
-
-    useEffect(() => {
-        if (!data.playing) return;
-        const timer = window.setInterval(() => {
-            const elapsed = (performance.now() - baseTsRef.current) / 1000;
-            const next = basePlaybackRef.current + elapsed * basePlaybackRateRef.current;
-            setClientPlayback(Math.min(Math.max(0, next), duration));
-        }, 33);
-
-        return () => window.clearInterval(timer);
-    }, [data.playing, duration]);
-
-    const progress =
-        duration > 0 ? Math.min(Math.max(clientPlayback / duration, 0), 1) : 0;
+    const playback = Math.max(0, data.playback ?? 0);
+    const progress = duration > 0 ? Math.min(Math.max(playback / duration, 0), 1) : 0;
     const progressPct = progress * 100;
+    const cuePlayback = data.cue_playback;
+    const loopIn = data.loop_in_playback;
+    const loopOut = data.loop_out_playback;
+    const loopActive = data.loop_active;
+
+    const cuePct = duration > 0 && cuePlayback != null
+        ? Math.min(Math.max((cuePlayback / duration) * 100, 0), 100)
+        : null;
+    const hasLoop = (
+        duration > 0 &&
+        loopIn != null &&
+        loopOut != null &&
+        Number.isFinite(loopIn) &&
+        Number.isFinite(loopOut) &&
+        loopOut > loopIn
+    );
+    const loopInPct = hasLoop ? Math.min(Math.max((loopIn! / duration) * 100, 0), 100) : null;
+    const loopOutPct = hasLoop ? Math.min(Math.max((loopOut! / duration) * 100, 0), 100) : null;
+    const loopLeftPct = hasLoop ? Math.min(loopInPct!, loopOutPct!) : null;
+    const loopWidthPct = hasLoop ? Math.max(Math.abs(loopOutPct! - loopInPct!), 0) : null;
 
     const flushSeek = useCallback(async (target: number) => {
         if (seekInFlightRef.current) {
@@ -57,13 +53,6 @@ export function DeckWaveform() {
             if (!res) return;
 
             setData((prev) => res ?? prev);
-            const committed = res.playback ?? target;
-            basePlaybackRef.current = committed;
-            basePlaybackRateRef.current = res.playback_rate ?? basePlaybackRateRef.current;
-            baseTsRef.current = performance.now();
-            if (!res.playing) {
-                setClientPlayback(committed);
-            }
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             notify({ message, kind: "error" });
@@ -86,9 +75,6 @@ export function DeckWaveform() {
         const ratio = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
         const target = ratio * duration;
 
-        setClientPlayback(target);
-        basePlaybackRef.current = target;
-        baseTsRef.current = performance.now();
         void flushSeek(target);
     }, [duration, flushSeek, trackPath]);
 
@@ -106,6 +92,39 @@ export function DeckWaveform() {
             <Waveform trackPath={trackPath} detail="detailed" />
             {trackPath ? (
                 <>
+                    {hasLoop && loopLeftPct != null && loopWidthPct != null ? (
+                        <>
+                            <div
+                                className={`absolute inset-y-0 pointer-events-none ${loopActive ? "bg-amber-500/45" : "bg-amber-300/30"}`}
+                                style={{
+                                    left: `${loopLeftPct}%`,
+                                    width: `${loopWidthPct}%`,
+                                }}
+                            />
+                            <div
+                                className="absolute inset-y-0 w-px bg-amber-300/95 pointer-events-none -translate-x-1/2"
+                                style={{ left: `${loopInPct}%` }}
+                            />
+                            <div
+                                className="absolute inset-y-0 w-px bg-amber-300/95 pointer-events-none -translate-x-1/2"
+                                style={{ left: `${loopOutPct}%` }}
+                            />
+                        </>
+                    ) : null}
+                    {cuePct != null ? (
+                        <>
+                            <div
+                                className="absolute inset-y-0 w-px bg-amber-400/85 pointer-events-none -translate-x-1/2"
+                                style={{ left: `${cuePct}%` }}
+                            />
+                            <div
+                                className="absolute top-0 pointer-events-none -translate-x-1/2"
+                                style={{ left: `${cuePct}%` }}
+                            >
+                                <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[5px] border-t-amber-400" />
+                            </div>
+                        </>
+                    ) : null}
                     <div
                         className="absolute inset-y-0 left-0 bg-black/50 pointer-events-none"
                         style={{ width: `${progressPct}%` }}

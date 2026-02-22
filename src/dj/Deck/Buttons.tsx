@@ -2,6 +2,7 @@ import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef } from "react";
+import { DeckSlipButton } from "./VinylButtons";
 
 function DeckButtonsPlayPause() {
     const notify = useNotify();
@@ -170,6 +171,7 @@ export function DeckButtons() {
         <div className="flex flex-col gap-1 w-20 h-full">
             <DeckButtonsPlayPause />
             <DeckButtonsCue />
+            <DeckSlipButton />
             <DeckButtonsSync />
         </div>
     );

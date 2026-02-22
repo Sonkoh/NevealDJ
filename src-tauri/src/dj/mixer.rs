@@ -68,6 +68,13 @@ impl Mixer {
         self.get_channel_mut(channel).map(|ch| &mut ch.source)
     }
 
+    pub fn deck_ids(&self) -> Vec<u8> {
+        self.channels
+            .iter()
+            .map(|ch| ch.source.id())
+            .collect()
+    }
+
     pub fn deck_ids_for_track_path(&self, path: &str) -> Vec<u8> {
         self.channels
             .iter()
