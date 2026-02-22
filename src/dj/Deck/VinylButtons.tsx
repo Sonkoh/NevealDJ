@@ -1,6 +1,9 @@
-import { invoke } from "@tauri-apps/api/core";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
+import { invoke } from "@tauri-apps/api/core";
+import { DeckLoadButton } from "./LoadButton";
+import { DeckEjectTrack } from "./EjectTrack";
+
 
 function VinylButton() {
     const notify = useNotify();
@@ -27,7 +30,7 @@ function VinylButton() {
     const inactiveStyles = "border-blue-400/70 text-blue-300 active:border-white/70";
 
     return (
-        <main className="px-px pb-px w-15">
+        <main className="px-px pb-px">
             <button
                 className={`w-full module text-[.6em] font-semibold cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${data.vinyl ? activeStyles : inactiveStyles
                     }`}
@@ -67,7 +70,7 @@ function SlipButton() {
     const inactiveStyles = "border-white/20 text-white/30 active:border-white/70";
 
     return (
-        <main className="px-px pb-px w-15">
+        <main className="px-px pb-px">
             <button
                 className={`w-full module text-[.6em] font-semibold cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${data.slip ? activeStyles : inactiveStyles
                     }`}
@@ -79,13 +82,13 @@ function SlipButton() {
     );
 }
 
-export function DeckVinylMode() {
+export function DeckVinylButtons() {
     return (
-        <div className="flex flex-col">
-            <div className="flex gap-1 transition-colors duration-200">
-                <VinylButton />
-                <SlipButton />
-            </div>
+        <div className="flex flex-col gap-1 w-20 h-full">
+            <DeckLoadButton />
+            <DeckEjectTrack />
+            <SlipButton />
+            <VinylButton />
         </div>
     );
 }

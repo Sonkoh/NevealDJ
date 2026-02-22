@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 
 import { DeckContext, DeckData } from "./Context";
 
+import { DeckVinylButtons } from "./VinylButtons";
 import { DeckPitchFader } from "./PitchFader";
-import { DeckVinylMode } from "./VinylMode";
+import { DeckBootConfig } from "./BootConfig";
 import { DeckLoopPanel } from "./LoopPanel";
 import { DeckJogWheel } from "./JogWheel";
 import { DeckWaveform } from "./Waveform";
@@ -71,7 +72,8 @@ export function Deck({ deck }: { deck: number }) {
                         <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
                             <DeckButtons />
                             <DeckLoopPanel />
-                            <DeckVinylMode />
+                            <DeckBootConfig />
+                            <DeckVinylButtons />
                         </main>
                         <div className="module p-2">
                             <DeckJogWheel />

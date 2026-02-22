@@ -69,24 +69,12 @@ function DeckButtonsSync() {
     );
 }
 
-function DeckButtonsSlip() {
-    return (
-        <main className="px-px pb-px">
-            <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                SLIP
-            </button>
-        </main>
-    );
-}
-
 export function DeckButtons() {
     return (
         <div className="flex flex-col gap-1 w-20 h-full">
-            <DeckLoadButton />
             <DeckButtonsPlayPause />
             <DeckButtonsCue />
             <DeckButtonsSync />
-            {/* <DeckButtonsSlip /> */}
         </div>
     );
 }

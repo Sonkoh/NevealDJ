@@ -1,37 +1,7 @@
 import { useI18n } from "@/i18n"
-import { DeckData, formatTime, useDeckContext } from "./Context";
+import { formatTime, useDeckContext } from "./Context";
 import { useEffect, useRef, useState } from "react";
 import { getTrackTempo } from "../shared";
-import { invoke } from "@tauri-apps/api/core";
-import { useNotify } from "@/notifications/NotificationsContext";
-
-function DeckEjectTrack() {
-    const notify = useNotify();
-    const { data, setData } = useDeckContext();
-
-    const handleEject = () => {
-        (async () => {
-            try {
-                const res = await invoke<DeckData | null>("eject_deck", { deck: data.id });
-                if (res) {
-                    setData(res);
-                }
-            } catch (e) {
-                const message = e instanceof Error ? e.message : String(e);
-                notify({ message, kind: "error" });
-            }
-        })();
-    };
-
-    return (
-        <button onClick={handleEject} className={`bg-[#020409] size-[52px] flex items-center justify-center cursor-pointer enabled:active:bg-[#0e1116] text-white/70 disabled:text-white/30`} disabled={!Boolean(data.track)}>
-            <span className="material-symbols-outlined" style={{ fontVariationSettings: "'FILL' 1" }}>
-                eject
-            </span>
-        </button>
-    );
-
-}
 
 export function DeckTopBar() {
     const { t } = useI18n();
@@ -137,7 +107,6 @@ export function DeckTopBar() {
                     </p>
                 </div>
             </div>
-            <DeckEjectTrack />
         </main>
     );
 }

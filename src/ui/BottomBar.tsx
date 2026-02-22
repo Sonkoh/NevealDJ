@@ -22,10 +22,9 @@ function BottomBar() {
                 <button
                     type="button"
                     onClick={dismiss}
-                    className="text-white/60 hover:text-white"
-                    aria-label="Dismiss notification"
+                    className="text-white/60 hover:text-white cursor-pointer"
                 >
-                    <span className="material-symbols-outlined text-[16px]">close</span>
+                    <span className="material-symbols-outlined text-[16px]!">close</span>
                 </button>
             ) : null}
         </div>

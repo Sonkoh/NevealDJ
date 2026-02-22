@@ -107,6 +107,14 @@ function clampPlayback(playback: number, duration: number) {
     return Math.max(safe, 0);
 }
 
+function getBarStarts(grid: BeatGrid) {
+    if (grid.downbeats.length > 0) {
+        return grid.downbeats;
+    }
+    // Fallback: every 4 beats marks compas start.
+    return grid.beats.filter((_, index) => index % 4 === 0);
+}
+
 export function StackedWaveform({ deck }: { deck: number }) {
     const notify = useNotify();
     const [data, setData] = useState<DeckData>({ ...EMPTY_DECK, id: deck });
@@ -141,10 +149,31 @@ export function StackedWaveform({ deck }: { deck: number }) {
     });
     const seekInFlightRef = useRef(false);
     const queuedSeekRef = useRef<number | null>(null);
+    const dataSnapshotRef = useRef<DeckData>({ ...EMPTY_DECK, id: deck });
     const trackPath = data.track?.path ?? null;
     const trackDuration = data.track?.duration ?? 0;
 
-    const applyDeckSnapshotToTransport = useCallback((snapshot: DeckData) => {
+    useEffect(() => {
+        dataSnapshotRef.current = data;
+    }, [data]);
+
+    const isModeOnlyChange = useCallback((previous: DeckData, next: DeckData) => {
+        return (
+            previous.id === next.id &&
+            previous.playing === next.playing &&
+            Math.abs((previous.playback_rate ?? 0) - (next.playback_rate ?? 0)) <= 1e-6 &&
+            (previous.track?.path ?? null) === (next.track?.path ?? null) &&
+            (previous.track?.duration ?? 0) === (next.track?.duration ?? 0) &&
+            (previous.track?.bpm ?? 0) === (next.track?.bpm ?? 0) &&
+            (previous.vinyl !== next.vinyl || previous.slip !== next.slip)
+        );
+    }, []);
+
+    const applyDeckSnapshotToTransport = useCallback((
+        snapshot: DeckData,
+        options?: { authoritative?: boolean }
+    ) => {
+        const authoritative = Boolean(options?.authoritative);
         const now = performance.now();
         const prev = transportRef.current;
         const nextPlayback = snapshot.playback ?? 0;
@@ -168,6 +197,15 @@ export function StackedWaveform({ deck }: { deck: number }) {
                 playback: nextPlayback,
                 playbackRate: nextPlaybackRate,
                 playing: false,
+                duration: snapshot.track?.duration ?? 0,
+                syncTs: now,
+            };
+        } else if (authoritative) {
+            // Backend event snapshots (seek/play/pause/rate) are authoritative.
+            transportRef.current = {
+                playback: nextPlayback,
+                playbackRate: nextPlaybackRate,
+                playing: true,
                 duration: snapshot.track?.duration ?? 0,
                 syncTs: now,
             };
@@ -280,9 +318,15 @@ export function StackedWaveform({ deck }: { deck: number }) {
             try {
                 const next = await invoke<DeckData | null>("get_deck", { id: deck });
                 if (!next || cancelled) return;
+                const previous = dataSnapshotRef.current;
+                const modeOnlyChange = isModeOnlyChange(previous, next);
                 setData((prev) => (isSameDeckSnapshot(prev, next) ? prev : next));
+                dataSnapshotRef.current = next;
 
                 if (scratchRef.current.active) {
+                    return;
+                }
+                if (modeOnlyChange) {
                     return;
                 }
                 applyDeckSnapshotToTransport(next);
@@ -301,9 +345,13 @@ export function StackedWaveform({ deck }: { deck: number }) {
             if (cancelled) return;
             const payload = event.payload;
             if (!payload || payload.id !== deck) return;
+            const previous = dataSnapshotRef.current;
+            const modeOnlyChange = isModeOnlyChange(previous, payload);
             setData((prev) => (isSameDeckSnapshot(prev, payload) ? prev : payload));
+            dataSnapshotRef.current = payload;
             if (scratchRef.current.active) return;
-            applyDeckSnapshotToTransport(payload);
+            if (modeOnlyChange) return;
+            applyDeckSnapshotToTransport(payload, { authoritative: true });
         }).then((stop) => {
             unlisten = stop;
         });
@@ -314,7 +362,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             if (unlisten) unlisten();
             scratchRef.current.active = false;
         };
-    }, [applyDeckSnapshotToTransport, deck, notify]);
+    }, [applyDeckSnapshotToTransport, deck, isModeOnlyChange, notify]);
 
     useEffect(() => {
         let raf = 0;
@@ -537,7 +585,15 @@ export function StackedWaveform({ deck }: { deck: number }) {
                     }
 
                     if (beatgrid) {
+                        const barStarts = getBarStarts(beatgrid);
+                        const barStartKeySet = new Set(
+                            barStarts.map((beat) => Math.round(beat * 1000))
+                        );
+
                         for (const beat of beatgrid.beats) {
+                            if (barStartKeySet.has(Math.round(beat * 1000))) {
+                                continue;
+                            }
                             const x = centerX + ((beat - centerTime) / effectiveRate) * PIXELS_PER_SECOND;
                             if (x < 0 || x > size.width) continue;
                             ctx.strokeStyle = "rgba(255,255,255,0.12)";
@@ -546,7 +602,8 @@ export function StackedWaveform({ deck }: { deck: number }) {
                             ctx.lineTo(Math.floor(x) + 0.5, size.height);
                             ctx.stroke();
                         }
-                        for (const beat of beatgrid.downbeats) {
+
+                        for (const beat of barStarts) {
                             const x = centerX + ((beat - centerTime) / effectiveRate) * PIXELS_PER_SECOND;
                             if (x < 0 || x > size.width) continue;
                             ctx.strokeStyle = "rgba(255,70,70,0.55)";
