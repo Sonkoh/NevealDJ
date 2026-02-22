@@ -23,6 +23,7 @@ export function Deck({ deck }: { deck: number }) {
         playing: false,
         vinyl: false,
         slip: false,
+        cue_playback: null,
         track: null
     } as DeckData;
 

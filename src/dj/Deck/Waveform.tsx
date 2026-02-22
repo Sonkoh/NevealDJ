@@ -15,6 +15,8 @@ export function DeckWaveform() {
     const basePlaybackRef = useRef(data.playback ?? 0);
     const basePlaybackRateRef = useRef(data.playback_rate ?? 1);
     const baseTsRef = useRef(performance.now());
+    const seekInFlightRef = useRef(false);
+    const queuedSeekRef = useRef<number | null>(null);
 
     useEffect(() => {
         basePlaybackRef.current = data.playback ?? 0;
@@ -40,6 +42,41 @@ export function DeckWaveform() {
         duration > 0 ? Math.min(Math.max(clientPlayback / duration, 0), 1) : 0;
     const progressPct = progress * 100;
 
+    const flushSeek = useCallback(async (target: number) => {
+        if (seekInFlightRef.current) {
+            queuedSeekRef.current = target;
+            return;
+        }
+
+        seekInFlightRef.current = true;
+        try {
+            const res = await invoke<DeckData | null>("seek_deck", {
+                deck: data.id,
+                playback: target,
+            });
+            if (!res) return;
+
+            setData((prev) => res ?? prev);
+            const committed = res.playback ?? target;
+            basePlaybackRef.current = committed;
+            basePlaybackRateRef.current = res.playback_rate ?? basePlaybackRateRef.current;
+            baseTsRef.current = performance.now();
+            if (!res.playing) {
+                setClientPlayback(committed);
+            }
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            notify({ message, kind: "error" });
+        } finally {
+            seekInFlightRef.current = false;
+            const queued = queuedSeekRef.current;
+            queuedSeekRef.current = null;
+            if (queued != null && Math.abs(queued - target) > 1e-6) {
+                void flushSeek(queued);
+            }
+        }
+    }, [data.id, notify, setData]);
+
     const handleSeekClick = useCallback((e: MouseEvent<HTMLDivElement>) => {
         if (!trackPath || duration <= 0) return;
 
@@ -52,29 +89,8 @@ export function DeckWaveform() {
         setClientPlayback(target);
         basePlaybackRef.current = target;
         baseTsRef.current = performance.now();
-
-        (async () => {
-            try {
-                const res = await invoke<DeckData | null>("seek_deck", {
-                    deck: data.id,
-                    playback: target,
-                });
-                if (!res) return;
-
-                setData((prev) => res ?? prev);
-                const committed = res.playback ?? target;
-                basePlaybackRef.current = committed;
-                basePlaybackRateRef.current = res.playback_rate ?? basePlaybackRateRef.current;
-                baseTsRef.current = performance.now();
-                if (!res.playing) {
-                    setClientPlayback(committed);
-                }
-            } catch (err) {
-                const message = err instanceof Error ? err.message : String(err);
-                notify({ message, kind: "error" });
-            }
-        })();
-    }, [data.id, duration, notify, setData, trackPath]);
+        void flushSeek(target);
+    }, [duration, flushSeek, trackPath]);
 
     const handleSeekMove = useCallback((e: MouseEvent<HTMLDivElement>) => {
         if ((e.buttons & 1) !== 1) return;

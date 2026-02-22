@@ -24,6 +24,7 @@ pub fn run() {
             dj::commands::deck::set_deck_playback_rate,
             dj::commands::deck::set_deck_vinyl,
             dj::commands::deck::set_deck_slip,
+            dj::commands::deck::set_deck_cue,
             dj::commands::deck::set_track_tempo,
             dj::commands::deck::analyze_track,
             dj::commands::deck::get_waveform_chunk,

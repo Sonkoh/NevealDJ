@@ -163,6 +163,55 @@ pub async fn set_deck_slip(
 }
 
 #[tauri::command]
+pub async fn set_deck_cue(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    playback: f64,
+) -> Result<Option<Deck>, String> {
+    if !playback.is_finite() || playback < 0.0 {
+        return Err(format!(
+            "Cue invalido para deck {}: {}",
+            deck, playback
+        ));
+    }
+
+    let playback_now = {
+        let audio_engine = workspace.audio_engine();
+        if audio_engine.is_loaded(deck)? {
+            Some(audio_engine.playback_deck(deck)?)
+        } else {
+            None
+        }
+    };
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    let Some(track) = deck_state.track() else {
+        return Err(format!("El deck {} no tiene ningun track cargado", deck));
+    };
+
+    let duration = track.duration().max(0.0);
+    let clamped = if duration > 0.0 {
+        playback.min(duration)
+    } else {
+        playback.max(0.0)
+    };
+
+    if let Some(now) = playback_now {
+        deck_state.set_playback(now);
+    }
+    deck_state.set_cue_playback(Some(clamped));
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
 pub async fn set_track_tempo(
     app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,
@@ -393,6 +442,7 @@ pub async fn load_deck(
     deck_state.set_playing(false);
     deck_state.set_playback(0.0);
     deck_state.set_playback_rate(speed as f64);
+    deck_state.set_cue_playback(None);
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))

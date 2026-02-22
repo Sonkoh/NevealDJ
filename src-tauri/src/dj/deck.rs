@@ -9,6 +9,7 @@ pub struct Deck {
     playing: bool,
     vinyl: bool,
     slip: bool,
+    cue_playback: Option<f64>,
     track: Option<Track>,
 }
 
@@ -21,6 +22,7 @@ impl Deck {
             playback_rate: 1.0,
             vinyl: false,
             slip: false,
+            cue_playback: None,
             track: None,
         }
     }
@@ -53,12 +55,17 @@ impl Deck {
         self.track.as_ref()
     }
 
+    pub fn cue_playback(&self) -> Option<f64> {
+        self.cue_playback
+    }
+
     pub fn set_track (&mut self, track: Track) {
         self.track = Some(track);
     }
 
     pub fn clear_track(&mut self) {
         self.track = None;
+        self.cue_playback = None;
     }
 
     pub fn set_playing(&mut self, playing: bool) {
@@ -83,5 +90,9 @@ impl Deck {
 
     pub fn set_slip(&mut self, slip: bool) {
         self.slip = slip;
+    }
+
+    pub fn set_cue_playback(&mut self, cue_playback: Option<f64>) {
+        self.cue_playback = cue_playback.map(|value| value.max(0.0));
     }
 }

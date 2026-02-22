@@ -13,6 +13,7 @@ export interface DeckData {
     playing: boolean,
     vinyl: boolean,
     slip: boolean,
+    cue_playback: number | null,
     track: Track | null
 }
 

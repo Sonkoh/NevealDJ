@@ -10,6 +10,7 @@ const BYTES_PER_BLOCK = 7;
 const FALLBACK_SEGMENT_SECONDS = 16;
 const SCRATCH_SEND_INTERVAL_MS = 16;
 const SCRATCH_SEND_MIN_DELTA_SECONDS = 0.02;
+const MAX_POLL_REANCHOR_DRIFT_SECONDS = 3;
 
 type BeatGrid = {
     bpm: number;
@@ -44,6 +45,7 @@ const EMPTY_DECK: DeckData = {
     playing: false,
     vinyl: false,
     slip: false,
+    cue_playback: null,
     track: null,
 };
 
@@ -54,6 +56,7 @@ function isSameDeckSnapshot(a: DeckData, b: DeckData) {
         a.playback_rate === b.playback_rate &&
         a.vinyl === b.vinyl &&
         a.slip === b.slip &&
+        (a.cue_playback ?? null) === (b.cue_playback ?? null) &&
         (a.track?.path ?? null) === (b.track?.path ?? null) &&
         (a.track?.duration ?? 0) === (b.track?.duration ?? 0) &&
         (a.track?.bpm ?? 0) === (b.track?.bpm ?? 0)
@@ -115,6 +118,19 @@ function getBarStarts(grid: BeatGrid) {
     return grid.beats.filter((_, index) => index % 4 === 0);
 }
 
+function resolveCuePlayback(cuePlayback: number | null | undefined, beatgrid: BeatGrid | null) {
+    if (cuePlayback != null && Number.isFinite(cuePlayback) && cuePlayback >= 0) {
+        return cuePlayback;
+    }
+
+    const firstBeat = beatgrid?.beats?.[0];
+    if (firstBeat != null && Number.isFinite(firstBeat)) {
+        return Math.max(0, firstBeat);
+    }
+
+    return 0;
+}
+
 export function StackedWaveform({ deck }: { deck: number }) {
     const notify = useNotify();
     const [data, setData] = useState<DeckData>({ ...EMPTY_DECK, id: deck });
@@ -150,8 +166,10 @@ export function StackedWaveform({ deck }: { deck: number }) {
     const seekInFlightRef = useRef(false);
     const queuedSeekRef = useRef<number | null>(null);
     const dataSnapshotRef = useRef<DeckData>({ ...EMPTY_DECK, id: deck });
+    const lastAuthoritativeSyncTsRef = useRef(0);
     const trackPath = data.track?.path ?? null;
     const trackDuration = data.track?.duration ?? 0;
+    const cuePlayback = data.cue_playback ?? null;
 
     useEffect(() => {
         dataSnapshotRef.current = data;
@@ -165,7 +183,11 @@ export function StackedWaveform({ deck }: { deck: number }) {
             (previous.track?.path ?? null) === (next.track?.path ?? null) &&
             (previous.track?.duration ?? 0) === (next.track?.duration ?? 0) &&
             (previous.track?.bpm ?? 0) === (next.track?.bpm ?? 0) &&
-            (previous.vinyl !== next.vinyl || previous.slip !== next.slip)
+            (
+                previous.vinyl !== next.vinyl ||
+                previous.slip !== next.slip ||
+                (previous.cue_playback ?? null) !== (next.cue_playback ?? null)
+            )
         );
     }, []);
 
@@ -175,6 +197,9 @@ export function StackedWaveform({ deck }: { deck: number }) {
     ) => {
         const authoritative = Boolean(options?.authoritative);
         const now = performance.now();
+        if (authoritative) {
+            lastAuthoritativeSyncTsRef.current = now;
+        }
         const prev = transportRef.current;
         const nextPlayback = snapshot.playback ?? 0;
         const nextPlaybackRate = snapshot.playback_rate ?? prev.playbackRate ?? 1;
@@ -214,6 +239,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
             const drift = Math.abs(nextPlayback - predictedNow);
             const staleBackJump = nextPlayback + 0.2 < predictedNow;
             const playbackRateChanged = Math.abs(nextPlaybackRate - prev.playbackRate) > 1e-6;
+            const outlierDrift = drift > MAX_POLL_REANCHOR_DRIFT_SECONDS;
 
             // Ignore stale state-only events (e.g. vinyl/slip toggle) while playing.
             // Re-anchor if tempo/rate changed, or when backend position is clearly authoritative.
@@ -225,7 +251,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
                     duration: snapshot.track?.duration ?? 0,
                     syncTs: now,
                 };
-            } else if (!staleBackJump && drift > 0.35) {
+            } else if (!staleBackJump && !outlierDrift && drift > 0.35) {
                 transportRef.current = {
                     playback: nextPlayback,
                     playbackRate: nextPlaybackRate,
@@ -315,9 +341,13 @@ export function StackedWaveform({ deck }: { deck: number }) {
     useEffect(() => {
         let cancelled = false;
         const fetchDeck = async () => {
+            const requestStartedAt = performance.now();
             try {
                 const next = await invoke<DeckData | null>("get_deck", { id: deck });
                 if (!next || cancelled) return;
+                if (requestStartedAt < lastAuthoritativeSyncTsRef.current) {
+                    return;
+                }
                 const previous = dataSnapshotRef.current;
                 const modeOnlyChange = isModeOnlyChange(previous, next);
                 setData((prev) => (isSameDeckSnapshot(prev, next) ? prev : next));
@@ -613,6 +643,18 @@ export function StackedWaveform({ deck }: { deck: number }) {
                             ctx.stroke();
                         }
                     }
+
+                    const cueTime = resolveCuePlayback(cuePlayback, beatgrid);
+                    const cueX = centerX + ((cueTime - centerTime) / effectiveRate) * PIXELS_PER_SECOND;
+                    if (cueX >= -8 && cueX <= size.width + 8) {
+                        ctx.fillStyle = "rgba(255,152,0,0.95)";
+                        ctx.beginPath();
+                        ctx.moveTo(cueX, 0.5);
+                        ctx.lineTo(cueX - 5.5, 7.5);
+                        ctx.lineTo(cueX + 5.5, 7.5);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
                 }
             }
 
@@ -628,7 +670,7 @@ export function StackedWaveform({ deck }: { deck: number }) {
 
         raf = window.requestAnimationFrame(draw);
         return () => window.cancelAnimationFrame(raf);
-    }, [analysis, beatgrid, chunk, trackPath, trackDuration, size.height, size.width]);
+    }, [analysis, beatgrid, chunk, cuePlayback, trackPath, trackDuration, size.height, size.width]);
 
     const handleScratchPointerDown = useCallback((e: PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
