@@ -1,4 +1,4 @@
-import NavSelect from "@/components/NavSelect";
+import {NavSelect} from "@/components/NavSelect";
 import { useConfig, config } from "@/config/ConfigContext";
 import { isDeckCount } from "@/config/config";
 import { invoke } from "@tauri-apps/api/core";
@@ -178,7 +178,7 @@ function TopBarButtons({ isMac }: { isMac: boolean }) {
     );
 }
 
-function TopBar({ mode, setMode }: { mode: any, setMode: any }) {
+function TopBar({ mode, setMode, onOpenConfig }: { mode: any, setMode: any, onOpenConfig: () => void }) {
     const { t } = useI18n();
     const isWindows = useMemo(() => /Windows/i.test(navigator.userAgent), []);
     const isMac = useMemo(() => /Mac/i.test(navigator.userAgent), []);
@@ -205,6 +205,8 @@ function TopBar({ mode, setMode }: { mode: any, setMode: any }) {
                 <TopBarCountDeckSelector />
                 <button
                     data-tauri-drag-region="false"
+                    type="button"
+                    onClick={onOpenConfig}
                     className="no-drag border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.8em] cursor-pointer relative top-px"
                     style={{ WebkitAppRegion: "no-drag" }}
                 >

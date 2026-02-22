@@ -24,7 +24,7 @@ type NavSelectProps = {
     placeholder?: string;
 };
 
-function NavSelect({
+export function NavSelect({
     items,
     value,
     onValueChange,
@@ -66,5 +66,3 @@ function NavSelect({
         </Select>
     );
 }
-
-export default NavSelect;
