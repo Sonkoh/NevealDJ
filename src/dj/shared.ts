@@ -127,3 +127,9 @@ export async function setDeckPlaybackRate(deck: number, playbackRate: number) {
     if (!Number.isFinite(playbackRate) || playbackRate < 0) return null;
     return invoke("set_deck_playback_rate", { deck, playbackRate });
 }
+
+export async function setDeckPitchBend(deck: number, bendRatio: number) {
+    if (!Number.isFinite(deck) || deck <= 0) return null;
+    if (!Number.isFinite(bendRatio) || bendRatio < 0) return null;
+    return invoke("set_deck_pitch_bend", { deck, bendRatio });
+}

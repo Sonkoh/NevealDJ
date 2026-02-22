@@ -92,6 +92,10 @@ export function DeckWaveform() {
             <Waveform trackPath={trackPath} detail="detailed" />
             {trackPath ? (
                 <>
+                    <div
+                        className="absolute inset-y-0 left-0 bg-black/50 pointer-events-none"
+                        style={{ width: `${progressPct}%` }}
+                    />
                     {hasLoop && loopLeftPct != null && loopWidthPct != null ? (
                         <>
                             <div
@@ -125,10 +129,6 @@ export function DeckWaveform() {
                             </div>
                         </>
                     ) : null}
-                    <div
-                        className="absolute inset-y-0 left-0 bg-black/50 pointer-events-none"
-                        style={{ width: `${progressPct}%` }}
-                    />
                     <div
                         className="absolute inset-y-0 pointer-events-none"
                         style={{ left: `${progressPct}%` }}

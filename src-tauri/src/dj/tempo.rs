@@ -68,7 +68,13 @@ fn analyze_tempo(path: &Path) -> Result<f64, String> {
             &FormatOptions::default(),
             &MetadataOptions::default(),
         )
-        .map_err(|err| format!("No se pudo leer el archivo de audio '{}': {}", path.display(), err))?;
+        .map_err(|err| {
+            format!(
+                "No se pudo leer el archivo de audio '{}': {}",
+                path.display(),
+                err
+            )
+        })?;
     let mut format = probed.format;
 
     let track = format
@@ -79,7 +85,13 @@ fn analyze_tempo(path: &Path) -> Result<f64, String> {
 
     let mut decoder = get_codecs()
         .make(&codec_params, &DecoderOptions::default())
-        .map_err(|err| format!("No se pudo crear el decoder de '{}': {}", path.display(), err))?;
+        .map_err(|err| {
+            format!(
+                "No se pudo crear el decoder de '{}': {}",
+                path.display(),
+                err
+            )
+        })?;
 
     let mut sample_rate = track.codec_params.sample_rate;
     let mut mono_samples = Vec::new();
@@ -656,12 +668,7 @@ fn meter_alignment_score(onset: &[f32], period: f64) -> f64 {
     best
 }
 
-fn resolve_half_double_ambiguity(
-    onset: &[f32],
-    min_lag: usize,
-    max_lag: usize,
-    lag: f64,
-) -> f64 {
+fn resolve_half_double_ambiguity(onset: &[f32], min_lag: usize, max_lag: usize, lag: f64) -> f64 {
     #[derive(Clone, Copy)]
     struct Candidate {
         lag: f64,
@@ -707,7 +714,10 @@ fn resolve_half_double_ambiguity(
     // Aggressive anti-slow-meter rule:
     // if detected BPM is low, prefer faster metric levels (x2 or x1.5) when competitive.
     if base_bpm < 95.0 {
-        let base = analyzed.iter().find(|c| (c.lag - lag).abs() < 0.01).copied();
+        let base = analyzed
+            .iter()
+            .find(|c| (c.lag - lag).abs() < 0.01)
+            .copied();
         let x2 = analyzed
             .iter()
             .find(|c| (c.lag - half_lag).abs() < 0.01)

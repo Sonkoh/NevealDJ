@@ -103,7 +103,7 @@ impl Deck {
         self.loop_size_beats
     }
 
-    pub fn set_track (&mut self, track: Track) {
+    pub fn set_track(&mut self, track: Track) {
         self.track = Some(track);
     }
 

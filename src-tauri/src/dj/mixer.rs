@@ -40,18 +40,13 @@ pub struct Mixer {
 impl Mixer {
     pub fn new(channels: Vec<u8>) -> Self {
         Self {
-            channels: channels
-                .into_iter()
-                .map(MixerChannel::new)
-                .collect(),
+            channels: channels.into_iter().map(MixerChannel::new).collect(),
             cross_fader: 128,
         }
     }
 
     pub fn get_channel(&self, channel: u8) -> Option<&MixerChannel> {
-        return self.channels
-            .iter()
-            .find(|ch| channel == ch.source.id())
+        return self.channels.iter().find(|ch| channel == ch.source.id());
     }
 
     pub fn get_channel_mut(&mut self, channel: u8) -> Option<&mut MixerChannel> {
@@ -69,10 +64,7 @@ impl Mixer {
     }
 
     pub fn deck_ids(&self) -> Vec<u8> {
-        self.channels
-            .iter()
-            .map(|ch| ch.source.id())
-            .collect()
+        self.channels.iter().map(|ch| ch.source.id()).collect()
     }
 
     pub fn deck_ids_for_track_path(&self, path: &str) -> Vec<u8> {

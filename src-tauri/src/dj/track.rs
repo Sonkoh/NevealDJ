@@ -78,7 +78,12 @@ fn read_duration_seconds(path: &Path) -> Option<f64> {
     }
 
     let probed = get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .ok()?;
     let format = probed.format;
     let track = format.default_track()?;

@@ -4,8 +4,8 @@ use std::time::Duration;
 use super::audio_engine::AudioEngine;
 use super::deck_modes::load_deck_modes;
 use super::mixer::Mixer;
-use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use tauri::{AppHandle, Emitter};
+use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 const DECK_STATE_BROADCAST_INTERVAL_MS: u64 = 16;
 const PLAYBACK_EMIT_EPSILON_SECONDS: f64 = 0.004;
@@ -50,61 +50,59 @@ impl WorkspaceHandler {
     pub fn start_deck_state_broadcast(&self, app: AppHandle) {
         let workspace = self.clone();
 
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(Duration::from_millis(DECK_STATE_BROADCAST_INTERVAL_MS));
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(DECK_STATE_BROADCAST_INTERVAL_MS));
 
-                let deck_ids = tauri::async_runtime::block_on(async {
-                    let mixer = workspace.mixer().await;
-                    mixer.deck_ids()
+            let deck_ids = tauri::async_runtime::block_on(async {
+                let mixer = workspace.mixer().await;
+                mixer.deck_ids()
+            });
+
+            let mut updates = Vec::new();
+
+            for deck_id in deck_ids {
+                let playback_now = {
+                    let audio_engine = workspace.audio_engine();
+                    if !audio_engine.is_loaded(deck_id).unwrap_or(false) {
+                        None
+                    } else {
+                        audio_engine.playback_deck(deck_id).ok()
+                    }
+                };
+
+                let Some(playback_now) = playback_now else {
+                    continue;
+                };
+
+                let next_snapshot = tauri::async_runtime::block_on(async {
+                    let mut mixer = workspace.mixer_mut().await;
+                    let Some(deck_state) = mixer.get_deck_mut(deck_id) else {
+                        return None;
+                    };
+
+                    if deck_state.track().is_none() {
+                        return None;
+                    }
+
+                    let prev_playback = deck_state.playback();
+                    let changed =
+                        (playback_now - prev_playback).abs() >= PLAYBACK_EMIT_EPSILON_SECONDS;
+
+                    if changed {
+                        deck_state.set_playback(playback_now);
+                        Some(deck_state.clone())
+                    } else {
+                        None
+                    }
                 });
 
-                let mut updates = Vec::new();
-
-                for deck_id in deck_ids {
-                    let playback_now = {
-                        let audio_engine = workspace.audio_engine();
-                        if !audio_engine.is_loaded(deck_id).unwrap_or(false) {
-                            None
-                        } else {
-                            audio_engine.playback_deck(deck_id).ok()
-                        }
-                    };
-
-                    let Some(playback_now) = playback_now else {
-                        continue;
-                    };
-
-                    let next_snapshot = tauri::async_runtime::block_on(async {
-                        let mut mixer = workspace.mixer_mut().await;
-                        let Some(deck_state) = mixer.get_deck_mut(deck_id) else {
-                            return None;
-                        };
-
-                        if deck_state.track().is_none() {
-                            return None;
-                        }
-
-                        let prev_playback = deck_state.playback();
-                        let changed =
-                            (playback_now - prev_playback).abs() >= PLAYBACK_EMIT_EPSILON_SECONDS;
-
-                        if changed {
-                            deck_state.set_playback(playback_now);
-                            Some(deck_state.clone())
-                        } else {
-                            None
-                        }
-                    });
-
-                    if let Some(snapshot) = next_snapshot {
-                        updates.push(snapshot);
-                    }
+                if let Some(snapshot) = next_snapshot {
+                    updates.push(snapshot);
                 }
+            }
 
-                for snapshot in updates {
-                    let _ = app.emit("deck_state_changed", &snapshot);
-                }
+            for snapshot in updates {
+                let _ = app.emit("deck_state_changed", &snapshot);
             }
         });
     }

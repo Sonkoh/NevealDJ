@@ -275,7 +275,8 @@ fn worker_loop(rx: Receiver<AudioCommand>) {
                     active,
                     reply,
                 } => {
-                    let result = set_loop_deck(&mut players, deck, loop_in_secs, loop_out_secs, active);
+                    let result =
+                        set_loop_deck(&mut players, deck, loop_in_secs, loop_out_secs, active);
                     let _ = reply.send(result);
                 }
                 AudioCommand::Playback { deck, reply } => {
@@ -286,7 +287,10 @@ fn worker_loop(rx: Receiver<AudioCommand>) {
                     let _ = reply.send(players.contains_key(&deck));
                 }
                 AudioCommand::IsFinished { deck, reply } => {
-                    let finished = players.get(&deck).map(|player| player.sink.empty()).unwrap_or(false);
+                    let finished = players
+                        .get(&deck)
+                        .map(|player| player.sink.empty())
+                        .unwrap_or(false);
                     let _ = reply.send(finished);
                 }
                 AudioCommand::Shutdown => {
@@ -324,8 +328,12 @@ fn load_sink_for_deck(
     let reader = BufReader::new(file);
     let source = Decoder::new(reader)
         .map_err(|err| format!("No se pudo decodificar '{}': {}", path.display(), err))?;
-    let sink = Sink::try_new(stream_handle)
-        .map_err(|err| format!("No se pudo crear el reproductor para deck {}: {}", deck, err))?;
+    let sink = Sink::try_new(stream_handle).map_err(|err| {
+        format!(
+            "No se pudo crear el reproductor para deck {}: {}",
+            deck, err
+        )
+    })?;
     sink.pause();
     sink.append(source);
 
@@ -397,7 +405,11 @@ fn unload_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<(), St
     Ok(())
 }
 
-fn set_speed_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, speed: f32) -> Result<(), String> {
+fn set_speed_deck(
+    players: &mut HashMap<u8, DeckPlayer>,
+    deck: u8,
+    speed: f32,
+) -> Result<(), String> {
     if !speed.is_finite() || speed < 0.0 {
         return Err(format!("Speed invalido para deck {}: {}", deck, speed));
     }
@@ -428,7 +440,11 @@ fn set_speed_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, speed: f32) -
     Ok(())
 }
 
-fn seek_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, position_secs: f64) -> Result<(), String> {
+fn seek_deck(
+    players: &mut HashMap<u8, DeckPlayer>,
+    deck: u8,
+    position_secs: f64,
+) -> Result<(), String> {
     if !position_secs.is_finite() || position_secs < 0.0 {
         return Err(format!(
             "Posicion invalida para deck {}: {}",
@@ -470,7 +486,11 @@ fn cue_press_deck(
     }
 }
 
-fn cue_release_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, cue_secs: f64) -> Result<(), String> {
+fn cue_release_deck(
+    players: &mut HashMap<u8, DeckPlayer>,
+    deck: u8,
+    cue_secs: f64,
+) -> Result<(), String> {
     pause_deck(players, deck)?;
     seek_deck(players, deck, cue_secs)
 }

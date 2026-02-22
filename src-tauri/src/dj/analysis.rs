@@ -1,6 +1,6 @@
 use crate::dj::cache_path::cache_root_dir;
 use crate::dj::tempo::get_track_tempo;
-use biquad::{Biquad, Coefficients, DirectForm1, Hertz, Q_BUTTERWORTH_F32, Type};
+use biquad::{Biquad, Coefficients, DirectForm1, Hertz, Type, Q_BUTTERWORTH_F32};
 use memmap2::MmapOptions;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -93,7 +93,9 @@ impl WaveBlock {
     fn to_bytes(self) -> [u8; BYTES_PER_BLOCK] {
         let min = self.min.to_le_bytes();
         let max = self.max.to_le_bytes();
-        [min[0], min[1], max[0], max[1], self.low, self.mid, self.high]
+        [
+            min[0], min[1], max[0], max[1], self.low, self.mid, self.high,
+        ]
     }
 }
 
@@ -166,10 +168,20 @@ pub fn get_waveform_chunk(
     block_count: u32,
 ) -> Result<Vec<u8>, String> {
     let wave_path = cache_wave_path(hash)?;
-    let file = File::open(&wave_path)
-        .map_err(|err| format!("No se pudo abrir cache waveform '{}': {}", wave_path.display(), err))?;
-    let mmap = unsafe { MmapOptions::new().map(&file) }
-        .map_err(|err| format!("No se pudo mapear cache waveform '{}': {}", wave_path.display(), err))?;
+    let file = File::open(&wave_path).map_err(|err| {
+        format!(
+            "No se pudo abrir cache waveform '{}': {}",
+            wave_path.display(),
+            err
+        )
+    })?;
+    let mmap = unsafe { MmapOptions::new().map(&file) }.map_err(|err| {
+        format!(
+            "No se pudo mapear cache waveform '{}': {}",
+            wave_path.display(),
+            err
+        )
+    })?;
 
     let meta = parse_wave_header(&mmap)?;
     let level_index = level as usize;
@@ -198,8 +210,13 @@ pub fn get_waveform_chunk(
 
 pub fn get_beatgrid(hash: &str) -> Result<BeatGrid, String> {
     let path = cache_grid_path(hash)?;
-    let bytes = std::fs::read(&path)
-        .map_err(|err| format!("No se pudo leer cache beatgrid '{}': {}", path.display(), err))?;
+    let bytes = std::fs::read(&path).map_err(|err| {
+        format!(
+            "No se pudo leer cache beatgrid '{}': {}",
+            path.display(),
+            err
+        )
+    })?;
     bincode::deserialize(&bytes).map_err(|err| format!("No se pudo parsear beatgrid: {}", err))
 }
 
@@ -222,7 +239,12 @@ fn decode_mono(path: &Path) -> Result<(u32, f32, Vec<f32>), String> {
     }
 
     let probed = get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|err| format!("No se pudo leer el archivo '{}': {}", path.display(), err))?;
     let mut format = probed.format;
 
@@ -256,7 +278,13 @@ fn decode_mono(path: &Path) -> Result<(u32, f32, Vec<f32>), String> {
                     {
                         break;
                     }
-                    Err(err) => return Err(format!("No se pudo decodificar '{}': {}", path.display(), err)),
+                    Err(err) => {
+                        return Err(format!(
+                            "No se pudo decodificar '{}': {}",
+                            path.display(),
+                            err
+                        ))
+                    }
                 };
 
                 let spec = *decoded.spec();
@@ -279,7 +307,9 @@ fn decode_mono(path: &Path) -> Result<(u32, f32, Vec<f32>), String> {
                     }
                 }
             }
-            Err(SymphoniaError::IoError(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(SymphoniaError::IoError(err))
+                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
                 break;
             }
             Err(err) => return Err(format!("No se pudo leer '{}': {}", path.display(), err)),
@@ -294,7 +324,10 @@ fn decode_mono(path: &Path) -> Result<(u32, f32, Vec<f32>), String> {
     Ok((sample_rate, duration, mono))
 }
 
-fn build_multilevel_blocks(samples: &[f32], sample_rate: u32) -> Result<Vec<Vec<WaveBlock>>, String> {
+fn build_multilevel_blocks(
+    samples: &[f32],
+    sample_rate: u32,
+) -> Result<Vec<Vec<WaveBlock>>, String> {
     if samples.is_empty() {
         return Ok(vec![vec![WaveBlock {
             min: 0,
@@ -307,19 +340,16 @@ fn build_multilevel_blocks(samples: &[f32], sample_rate: u32) -> Result<Vec<Vec<
 
     let sample_rate_hz = Hertz::from_hz(sample_rate as f32)
         .map_err(|err| format!("Sample rate invalido para filtro: {:?}", err))?;
-    let low_cut = Hertz::from_hz(220.0).map_err(|err| format!("Frecuencia low invalida: {:?}", err))?;
+    let low_cut =
+        Hertz::from_hz(220.0).map_err(|err| format!("Frecuencia low invalida: {:?}", err))?;
     let mid_center =
         Hertz::from_hz(1400.0).map_err(|err| format!("Frecuencia mid invalida: {:?}", err))?;
     let high_cut =
         Hertz::from_hz(3800.0).map_err(|err| format!("Frecuencia high invalida: {:?}", err))?;
 
-    let low_coeff = Coefficients::<f32>::from_params(
-        Type::LowPass,
-        sample_rate_hz,
-        low_cut,
-        Q_BUTTERWORTH_F32,
-    )
-    .map_err(|err| format!("No se pudo crear filtro low: {:?}", err))?;
+    let low_coeff =
+        Coefficients::<f32>::from_params(Type::LowPass, sample_rate_hz, low_cut, Q_BUTTERWORTH_F32)
+            .map_err(|err| format!("No se pudo crear filtro low: {:?}", err))?;
     let mid_coeff = Coefficients::<f32>::from_params(
         Type::BandPass,
         sample_rate_hz,
@@ -463,7 +493,8 @@ fn write_wave_cache(
 
     for level in levels {
         for block in level {
-            file.write_all(&block.to_bytes()).map_err(|err| err.to_string())?;
+            file.write_all(&block.to_bytes())
+                .map_err(|err| err.to_string())?;
         }
     }
 
@@ -485,10 +516,11 @@ fn write_beatgrid_cache(
     if bpm > 0.0 && duration > 0.0 {
         let step = 60.0 / bpm;
         if step > 0.0 {
-            let alignment = estimate_beat_alignment(mono, sample_rate, bpm).unwrap_or(BeatAlignmentEstimate {
-                phase_seconds: 0.0,
-                first_peak_seconds: None,
-            });
+            let alignment =
+                estimate_beat_alignment(mono, sample_rate, bpm).unwrap_or(BeatAlignmentEstimate {
+                    phase_seconds: 0.0,
+                    first_peak_seconds: None,
+                });
 
             let mut t = alignment.phase_seconds.clamp(0.0, step.max(0.0));
             if let Some(first_peak) = alignment.first_peak_seconds {
@@ -519,18 +551,28 @@ fn write_beatgrid_cache(
         confidence,
     };
 
-    let bytes = bincode::serialize(&grid).map_err(|err| format!("No se pudo serializar beatgrid: {}", err))?;
+    let bytes = bincode::serialize(&grid)
+        .map_err(|err| format!("No se pudo serializar beatgrid: {}", err))?;
     let grid_path = cache_grid_path(hash)?;
     if let Some(parent) = grid_path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("No se pudo crear cache '{}': {}", parent.display(), err))?;
     }
-    std::fs::write(&grid_path, bytes)
-        .map_err(|err| format!("No se pudo guardar beatgrid '{}': {}", grid_path.display(), err))?;
+    std::fs::write(&grid_path, bytes).map_err(|err| {
+        format!(
+            "No se pudo guardar beatgrid '{}': {}",
+            grid_path.display(),
+            err
+        )
+    })?;
     Ok(())
 }
 
-fn estimate_beat_alignment(mono: &[f32], sample_rate: u32, bpm: f32) -> Option<BeatAlignmentEstimate> {
+fn estimate_beat_alignment(
+    mono: &[f32],
+    sample_rate: u32,
+    bpm: f32,
+) -> Option<BeatAlignmentEstimate> {
     if mono.is_empty() || sample_rate == 0 || bpm <= 0.0 {
         return None;
     }
@@ -697,9 +739,14 @@ fn parse_wave_header(bytes: &[u8]) -> Result<WaveCacheMeta, String> {
         if pos + 16 > bytes.len() {
             return Err("Header waveform truncado".to_string());
         }
-        let block_size = u32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]);
-        let block_count =
-            u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]);
+        let block_size =
+            u32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]);
+        let block_count = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]);
         let offset = u64::from_le_bytes([
             bytes[pos + 8],
             bytes[pos + 9],
@@ -768,8 +815,8 @@ fn cache_grid_path(hash: &str) -> Result<PathBuf, String> {
 }
 
 fn track_hash(path: &Path) -> Result<String, String> {
-    let metadata =
-        std::fs::metadata(path).map_err(|err| format!("No se pudo leer metadata '{}': {}", path.display(), err))?;
+    let metadata = std::fs::metadata(path)
+        .map_err(|err| format!("No se pudo leer metadata '{}': {}", path.display(), err))?;
     let size = metadata.len();
     let mtime = metadata
         .modified()

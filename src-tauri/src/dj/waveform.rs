@@ -78,8 +78,19 @@ fn build_waveform_uncached(path: &Path) -> Result<Waveform, String> {
     }
 
     let probed = get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
-        .map_err(|err| format!("No se pudo leer el archivo de audio '{}': {}", path.display(), err))?;
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|err| {
+            format!(
+                "No se pudo leer el archivo de audio '{}': {}",
+                path.display(),
+                err
+            )
+        })?;
     let mut format = probed.format;
 
     let track = format
@@ -90,7 +101,13 @@ fn build_waveform_uncached(path: &Path) -> Result<Waveform, String> {
 
     let mut decoder = get_codecs()
         .make(&codec_params, &DecoderOptions::default())
-        .map_err(|err| format!("No se pudo crear el decoder de '{}': {}", path.display(), err))?;
+        .map_err(|err| {
+            format!(
+                "No se pudo crear el decoder de '{}': {}",
+                path.display(),
+                err
+            )
+        })?;
 
     let mut peaks = Vec::new();
     let mut rms = Vec::new();
@@ -201,7 +218,11 @@ fn build_waveform_uncached(path: &Path) -> Result<Waveform, String> {
         0.0
     };
 
-    Ok(Waveform { peaks, rms, duration })
+    Ok(Waveform {
+        peaks,
+        rms,
+        duration,
+    })
 }
 
 fn load_cached_waveform(path: &Path, max_points: usize) -> Option<Waveform> {

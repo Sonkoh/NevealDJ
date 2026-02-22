@@ -37,7 +37,10 @@ pub fn analyze_tempo_with_essentia(
     {
         let mut params_pin = params.pin_mut();
         params_pin
-            .add("method", ffi::create_data_container_from_string("multifeature"))
+            .add(
+                "method",
+                ffi::create_data_container_from_string("multifeature"),
+            )
             .map_err(|err| format!("Essentia configure method fallo: {}", err))?;
         params_pin
             .add(

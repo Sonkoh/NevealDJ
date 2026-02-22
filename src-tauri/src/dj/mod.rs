@@ -1,9 +1,9 @@
+pub mod analysis;
 pub mod audio_engine;
 pub mod cache_path;
-pub mod analysis;
+pub mod commands;
 pub mod deck;
 pub mod deck_modes;
-pub mod commands;
 pub mod mixer;
 pub mod tempo;
 pub mod track;

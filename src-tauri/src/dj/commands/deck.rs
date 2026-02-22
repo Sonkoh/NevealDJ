@@ -1,9 +1,10 @@
+use crate::dj::analysis::{
+    analyze_track_async, get_beatgrid as get_cached_beatgrid,
+    get_waveform_chunk as get_cached_waveform_chunk, BeatGrid, TrackAnalysisMeta,
+};
 use crate::dj::deck::Deck;
 use crate::dj::deck_modes::{store_deck_modes, DeckModes};
-use crate::dj::analysis::{analyze_track_async, get_beatgrid as get_cached_beatgrid, get_waveform_chunk as get_cached_waveform_chunk, BeatGrid, TrackAnalysisMeta};
-use crate::dj::tempo::{
-    get_track_source_tempo as analyze_track_source_tempo,
-};
+use crate::dj::tempo::get_track_source_tempo as analyze_track_source_tempo;
 use crate::dj::track::Track;
 use crate::dj::waveform::{build_waveform_with_limit, Waveform};
 use crate::dj::workspace::WorkspaceHandler;
@@ -41,15 +42,19 @@ pub async fn get_waveform(
 
 #[tauri::command]
 pub async fn get_track_tempo(path: String) -> Result<Option<f64>, String> {
-    let tempo = catch_unwind(AssertUnwindSafe(|| analyze_track_source_tempo(Path::new(&path))))
-        .map_err(|_| format!("Panic analizando BPM '{}'", path))??;
+    let tempo = catch_unwind(AssertUnwindSafe(|| {
+        analyze_track_source_tempo(Path::new(&path))
+    }))
+    .map_err(|_| format!("Panic analizando BPM '{}'", path))??;
     Ok(Some(tempo))
 }
 
 #[tauri::command]
 pub async fn get_track_source_tempo(path: String) -> Result<Option<f64>, String> {
-    let tempo = catch_unwind(AssertUnwindSafe(|| analyze_track_source_tempo(Path::new(&path))))
-        .map_err(|_| format!("Panic analizando BPM original '{}'", path))??;
+    let tempo = catch_unwind(AssertUnwindSafe(|| {
+        analyze_track_source_tempo(Path::new(&path))
+    }))
+    .map_err(|_| format!("Panic analizando BPM original '{}'", path))??;
     Ok(Some(tempo))
 }
 
@@ -61,7 +66,10 @@ pub async fn set_deck_playback_rate(
     playback_rate: f64,
 ) -> Result<Option<Deck>, String> {
     if !playback_rate.is_finite() || playback_rate < 0.0 {
-        return Err(format!("Playback rate invalido para deck {}: {}", deck, playback_rate));
+        return Err(format!(
+            "Playback rate invalido para deck {}: {}",
+            deck, playback_rate
+        ));
     }
 
     let speed = sanitize_playback_rate(playback_rate);
@@ -84,6 +92,53 @@ pub async fn set_deck_playback_rate(
         deck_state.set_playback(now);
     }
     deck_state.set_playback_rate(speed as f64);
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn set_deck_pitch_bend(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    bend_ratio: f64,
+) -> Result<Option<Deck>, String> {
+    if !bend_ratio.is_finite() || bend_ratio < 0.0 {
+        return Err(format!(
+            "Pitch bend invalido para deck {}: {}",
+            deck, bend_ratio
+        ));
+    }
+
+    let deck_target_rate = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+        deck_state.playback_rate()
+    };
+
+    let speed = sanitize_playback_rate(deck_target_rate * bend_ratio.clamp(0.0, 2.0));
+    let playback_now = {
+        let audio_engine = workspace.audio_engine();
+        if audio_engine.is_loaded(deck)? {
+            audio_engine.set_speed_deck(deck, speed)?;
+            Some(audio_engine.playback_deck(deck)?)
+        } else {
+            None
+        }
+    };
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    if let Some(now) = playback_now {
+        deck_state.set_playback(now);
+    }
     let snapshot = deck_state.clone();
     drop(mixer);
     let _ = app.emit("deck_state_changed", &snapshot);
@@ -176,10 +231,7 @@ pub async fn set_deck_cue(
     playback: f64,
 ) -> Result<Option<Deck>, String> {
     if !playback.is_finite() || playback < 0.0 {
-        return Err(format!(
-            "Cue invalido para deck {}: {}",
-            deck, playback
-        ));
+        return Err(format!("Cue invalido para deck {}: {}", deck, playback));
     }
 
     let playback_now = {
@@ -272,7 +324,9 @@ pub async fn cue_deck_press(
         playback_now.max(0.0)
     };
     let cue_point = if track_duration > 0.0 {
-        cue_playback.unwrap_or(current_playback).clamp(0.0, track_duration)
+        cue_playback
+            .unwrap_or(current_playback)
+            .clamp(0.0, track_duration)
     } else {
         cue_playback.unwrap_or(current_playback).max(0.0)
     };
@@ -361,10 +415,11 @@ pub async fn cue_deck_release(
         return_point = return_point.min(track_duration);
     }
 
-    let should_redefine_cue =
-        held_ms <= CUE_TAP_THRESHOLD_MS && (origin - return_point).abs() > CUE_REDEFINE_DELTA_SECONDS;
+    let should_redefine_cue = held_ms <= CUE_TAP_THRESHOLD_MS
+        && (origin - return_point).abs() > CUE_REDEFINE_DELTA_SECONDS;
     let next_cue = if should_redefine_cue {
-        let snapped_origin = snap_playback_to_track_beat(&app, &track_path, origin).unwrap_or(origin);
+        let snapped_origin =
+            snap_playback_to_track_beat(&app, &track_path, origin).unwrap_or(origin);
         if track_duration > 0.0 {
             snapped_origin.min(track_duration)
         } else {
@@ -373,7 +428,11 @@ pub async fn cue_deck_release(
     } else {
         return_point
     };
-    let final_return = if should_redefine_cue { next_cue } else { return_point };
+    let final_return = if should_redefine_cue {
+        next_cue
+    } else {
+        return_point
+    };
 
     let audio_engine = workspace.audio_engine();
     audio_engine.cue_release_deck(deck, final_return)?;
@@ -433,7 +492,9 @@ pub async fn toggle_deck_loop_out(
 
     let audio_engine = workspace.audio_engine();
     let playback_now = if audio_engine.is_loaded(deck)? {
-        audio_engine.playback_deck(deck).unwrap_or(fallback_playback)
+        audio_engine
+            .playback_deck(deck)
+            .unwrap_or(fallback_playback)
     } else {
         fallback_playback
     };
@@ -610,7 +671,9 @@ pub async fn toggle_deck_auto_loop(
 
     let audio_engine = workspace.audio_engine();
     let playback_now = if audio_engine.is_loaded(deck)? {
-        audio_engine.playback_deck(deck).unwrap_or(fallback_playback)
+        audio_engine
+            .playback_deck(deck)
+            .unwrap_or(fallback_playback)
     } else {
         fallback_playback
     };
@@ -713,7 +776,9 @@ pub async fn scale_deck_loop_size(
 
     let audio_engine = workspace.audio_engine();
     let playback_now = if audio_engine.is_loaded(deck)? {
-        audio_engine.playback_deck(deck).unwrap_or(fallback_playback)
+        audio_engine
+            .playback_deck(deck)
+            .unwrap_or(fallback_playback)
     } else {
         fallback_playback
     };
@@ -1107,7 +1172,11 @@ pub async fn load_deck(
             return Ok(None);
         };
         let rate = deck_state.playback_rate();
-        if rate.is_finite() { rate.max(0.0) } else { 1.0 }
+        if rate.is_finite() {
+            rate.max(0.0)
+        } else {
+            1.0
+        }
     };
 
     let speed = sanitize_playback_rate(deck_target_rate);
@@ -1231,7 +1300,15 @@ pub async fn seek_deck(
         ));
     }
 
-    let (track_path, track_duration, deck_target_rate, deck_was_playing, loop_in, loop_out, loop_active) = {
+    let (
+        track_path,
+        track_duration,
+        deck_target_rate,
+        deck_was_playing,
+        loop_in,
+        loop_out,
+        loop_active,
+    ) = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
             return Ok(None);

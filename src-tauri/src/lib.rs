@@ -10,7 +10,7 @@ pub fn run() {
     {
         builder = builder.plugin(tauri_plugin_decorum::init());
     }
-    
+
     builder = builder
         .manage(workspace)
         .plugin(tauri_plugin_fs::init())
@@ -28,6 +28,7 @@ pub fn run() {
             dj::commands::deck::get_track_tempo,
             dj::commands::deck::get_track_source_tempo,
             dj::commands::deck::set_deck_playback_rate,
+            dj::commands::deck::set_deck_pitch_bend,
             dj::commands::deck::set_deck_vinyl,
             dj::commands::deck::set_deck_slip,
             dj::commands::deck::set_deck_cue,
