@@ -14,6 +14,7 @@ export interface DeckData {
     vinyl: boolean,
     slip: boolean,
     cue_playback: number | null,
+    cue_previewing: boolean,
     track: Track | null
 }
 

@@ -46,6 +46,7 @@ const EMPTY_DECK: DeckData = {
     vinyl: false,
     slip: false,
     cue_playback: null,
+    cue_previewing: false,
     track: null,
 };
 
@@ -57,6 +58,7 @@ function isSameDeckSnapshot(a: DeckData, b: DeckData) {
         a.vinyl === b.vinyl &&
         a.slip === b.slip &&
         (a.cue_playback ?? null) === (b.cue_playback ?? null) &&
+        a.cue_previewing === b.cue_previewing &&
         (a.track?.path ?? null) === (b.track?.path ?? null) &&
         (a.track?.duration ?? 0) === (b.track?.duration ?? 0) &&
         (a.track?.bpm ?? 0) === (b.track?.bpm ?? 0)
@@ -186,7 +188,8 @@ export function StackedWaveform({ deck }: { deck: number }) {
             (
                 previous.vinyl !== next.vinyl ||
                 previous.slip !== next.slip ||
-                (previous.cue_playback ?? null) !== (next.cue_playback ?? null)
+                (previous.cue_playback ?? null) !== (next.cue_playback ?? null) ||
+                previous.cue_previewing !== next.cue_previewing
             )
         );
     }, []);

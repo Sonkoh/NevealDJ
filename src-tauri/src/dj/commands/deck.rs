@@ -12,6 +12,9 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, State};
 
+const CUE_TAP_THRESHOLD_MS: u64 = 180;
+const CUE_REDEFINE_DELTA_SECONDS: f64 = 0.005;
+
 #[tauri::command]
 pub async fn get_deck(
     workspace: State<'_, WorkspaceHandler>,
@@ -212,6 +215,177 @@ pub async fn set_deck_cue(
 }
 
 #[tauri::command]
+pub async fn cue_deck_press(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+) -> Result<Option<Deck>, String> {
+    let (
+        track_path,
+        track_duration,
+        deck_target_rate,
+        was_playing,
+        cue_playback,
+        deck_playback,
+    ) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+
+        (
+            track.path().to_string(),
+            track.duration().max(0.0),
+            deck_state.playback_rate(),
+            deck_state.playing(),
+            deck_state.cue_playback(),
+            deck_state.playback().max(0.0),
+        )
+    };
+
+    let speed = sanitize_playback_rate(deck_target_rate);
+    let audio_engine = workspace.audio_engine();
+    let should_reload = !audio_engine.is_loaded(deck)? || audio_engine.is_finished(deck)?;
+    if should_reload {
+        audio_engine.load_deck(deck, Path::new(&track_path))?;
+        audio_engine.set_speed_deck(deck, speed)?;
+    }
+
+    let playback_now = audio_engine.playback_deck(deck).unwrap_or(deck_playback);
+    let current_playback = if track_duration > 0.0 {
+        playback_now.clamp(0.0, track_duration)
+    } else {
+        playback_now.max(0.0)
+    };
+    let cue_point = if track_duration > 0.0 {
+        cue_playback.unwrap_or(current_playback).clamp(0.0, track_duration)
+    } else {
+        cue_playback.unwrap_or(current_playback).max(0.0)
+    };
+
+    if was_playing {
+        audio_engine.cue_press_deck(deck, cue_point, false)?;
+    } else {
+        audio_engine.cue_press_deck(deck, cue_point, true)?;
+    }
+
+    let playback_after = audio_engine.playback_deck(deck).unwrap_or(cue_point);
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    deck_state.set_playing(false);
+    deck_state.set_playback_rate(speed as f64);
+    deck_state.set_cue_playback(Some(cue_point));
+
+    if was_playing {
+        deck_state.clear_cue_hold_state();
+        deck_state.set_playback(playback_after);
+    } else {
+        deck_state.set_cue_previewing(true);
+        deck_state.set_cue_hold_origin_playback(Some(current_playback));
+        deck_state.set_cue_hold_return_playback(Some(cue_point));
+        // While holding preview, keep deck playback pinned to origin position.
+        deck_state.set_playback(current_playback);
+    }
+
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn cue_deck_release(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    held_ms: u64,
+) -> Result<Option<Deck>, String> {
+    let (
+        previewing,
+        track_path,
+        track_duration,
+        cue_playback,
+        hold_origin_playback,
+        hold_return_playback,
+        fallback_playback,
+    ) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+
+        (
+            deck_state.cue_previewing(),
+            track.path().to_string(),
+            track.duration().max(0.0),
+            deck_state.cue_playback(),
+            deck_state.cue_hold_origin_playback(),
+            deck_state.cue_hold_return_playback(),
+            deck_state.playback().max(0.0),
+        )
+    };
+
+    if !previewing {
+        let mixer = workspace.mixer().await;
+        return Ok(mixer.get_deck(deck).cloned());
+    }
+
+    let origin = hold_origin_playback.unwrap_or(fallback_playback).max(0.0);
+    let mut return_point = hold_return_playback
+        .or(cue_playback)
+        .unwrap_or(origin)
+        .max(0.0);
+    if track_duration > 0.0 {
+        return_point = return_point.min(track_duration);
+    }
+
+    let should_redefine_cue =
+        held_ms <= CUE_TAP_THRESHOLD_MS && (origin - return_point).abs() > CUE_REDEFINE_DELTA_SECONDS;
+    let next_cue = if should_redefine_cue {
+        let snapped_origin = snap_playback_to_track_beat(&app, &track_path, origin).unwrap_or(origin);
+        if track_duration > 0.0 {
+            snapped_origin.min(track_duration)
+        } else {
+            snapped_origin.max(0.0)
+        }
+    } else {
+        return_point
+    };
+    let final_return = if should_redefine_cue { next_cue } else { return_point };
+
+    let audio_engine = workspace.audio_engine();
+    audio_engine.cue_release_deck(deck, final_return)?;
+    let playback_now = audio_engine.playback_deck(deck).unwrap_or(final_return);
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+
+    deck_state.set_playing(false);
+    deck_state.set_playback(playback_now);
+    deck_state.set_cue_playback(Some(next_cue));
+    deck_state.clear_cue_hold_state();
+
+    let snapshot = deck_state.clone();
+    drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
 pub async fn set_track_tempo(
     app: AppHandle,
     workspace: State<'_, WorkspaceHandler>,
@@ -355,6 +529,48 @@ pub async fn get_browser_track(path: String) -> Result<Vec<Track>, String> {
     get_browser_tracks(path).await
 }
 
+fn snap_playback_to_track_beat(app: &AppHandle, path: &str, playback: f64) -> Option<f64> {
+    let meta = analyze_track_async(app.clone(), path.to_string()).ok()?;
+    if meta.status != "ready" {
+        return None;
+    }
+
+    let grid = get_cached_beatgrid(&meta.hash).ok()?;
+    if grid.beats.is_empty() {
+        return None;
+    }
+
+    Some(snap_playback_to_nearest_beat(playback, &grid.beats))
+}
+
+fn snap_playback_to_nearest_beat(playback: f64, beats: &[f32]) -> f64 {
+    if beats.is_empty() {
+        return playback.max(0.0);
+    }
+
+    let target = playback.max(0.0) as f32;
+    let mut low = 0usize;
+    let mut high = beats.len() - 1;
+    while low < high {
+        let mid = (low + high) / 2;
+        if beats[mid] < target {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+
+    let next = beats[low];
+    let prev = if low > 0 { beats[low - 1] } else { next };
+    let snapped = if (next - target).abs() < (target - prev).abs() {
+        next
+    } else {
+        prev
+    };
+
+    snapped as f64
+}
+
 fn is_audio_file(path: &Path) -> bool {
     const AUDIO_EXTENSIONS: &[&str] = &[
         "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "aiff", "aif", "wma", "alac",
@@ -443,6 +659,7 @@ pub async fn load_deck(
     deck_state.set_playback(0.0);
     deck_state.set_playback_rate(speed as f64);
     deck_state.set_cue_playback(None);
+    deck_state.clear_cue_hold_state();
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))
@@ -515,6 +732,7 @@ pub async fn play_deck(
     deck_state.set_playing(true);
     deck_state.set_playback(playback);
     deck_state.set_playback_rate(speed as f64);
+    deck_state.clear_cue_hold_state();
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))
@@ -584,6 +802,7 @@ pub async fn seek_deck(
 
     deck_state.set_playback(playback_now);
     deck_state.set_playback_rate(speed as f64);
+    deck_state.clear_cue_hold_state();
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))
@@ -611,6 +830,7 @@ pub async fn pause_deck(
     };
     deck_state.set_playing(false);
     deck_state.set_playback(playback);
+    deck_state.clear_cue_hold_state();
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))

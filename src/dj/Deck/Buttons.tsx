@@ -1,8 +1,7 @@
 import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
 import { invoke } from "@tauri-apps/api/core";
-
-import { DeckLoadButton } from "./LoadButton";
+import { useCallback, useEffect, useRef } from "react";
 
 function DeckButtonsPlayPause() {
     const notify = useNotify();
@@ -50,9 +49,106 @@ function DeckButtonsPlayPause() {
 }
 
 function DeckButtonsCue() {
+    const notify = useNotify();
+    const { data, setData } = useDeckContext();
+    const pressStartedAtRef = useRef(0);
+    const pressedRef = useRef(false);
+    const releasingRef = useRef(false);
+
+    const cuePress = useCallback(() => {
+        if (!data.track) return;
+        if (pressedRef.current) return;
+        pressedRef.current = true;
+        pressStartedAtRef.current = performance.now();
+
+        (async () => {
+            try {
+                const res = await invoke<DeckData | null>("cue_deck_press", { deck: data.id });
+                if (res) {
+                    setData(res);
+                }
+            } catch (e) {
+                pressedRef.current = false;
+                const message = e instanceof Error ? e.message : String(e);
+                notify({ message, kind: "error" });
+            }
+        })();
+    }, [data.id, data.track, notify, setData]);
+
+    const cueRelease = useCallback(() => {
+        if (!pressedRef.current || releasingRef.current) return;
+        pressedRef.current = false;
+        releasingRef.current = true;
+        const heldMs = Math.max(0, Math.round(performance.now() - pressStartedAtRef.current));
+
+        (async () => {
+            try {
+                const res = await invoke<DeckData | null>("cue_deck_release", {
+                    deck: data.id,
+                    heldMs,
+                });
+                if (res) {
+                    setData(res);
+                }
+            } catch (e) {
+                const message = e instanceof Error ? e.message : String(e);
+                notify({ message, kind: "error" });
+            } finally {
+                releasingRef.current = false;
+            }
+        })();
+    }, [data.id, notify, setData]);
+
+    useEffect(() => {
+        const onWindowMouseUp = () => {
+            cueRelease();
+        };
+        const onWindowBlur = () => {
+            cueRelease();
+        };
+        window.addEventListener("mouseup", onWindowMouseUp);
+        window.addEventListener("blur", onWindowBlur);
+        return () => {
+            window.removeEventListener("mouseup", onWindowMouseUp);
+            window.removeEventListener("blur", onWindowBlur);
+        };
+    }, [cueRelease]);
+
+    const enabled = Boolean(data.track);
+    const buttonStyles = enabled
+        ? (data.cue_previewing
+            ? "border-amber-500/80 text-amber-500 active:border-amber-500 cursor-pointer active:bg-[#020409]!"
+            : "border-white/70 active:border-white cursor-pointer active:bg-[#020409]!")
+        : "border-white/20 text-white/30";
+
     return (
         <main className="px-px pb-px">
-            <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+            <button
+                disabled={!enabled}
+                className={`w-full module text-[.6em] flex items-center justify-center h-6 border-t-2 ${buttonStyles}`}
+                onMouseDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    cuePress();
+                }}
+                onMouseUp={() => {
+                    cueRelease();
+                }}
+                onKeyDown={(e) => {
+                    if (e.repeat) return;
+                    if (e.key !== " " && e.key !== "Enter") return;
+                    e.preventDefault();
+                    cuePress();
+                }}
+                onKeyUp={(e) => {
+                    if (e.key !== " " && e.key !== "Enter") return;
+                    e.preventDefault();
+                    cueRelease();
+                }}
+                onBlur={() => {
+                    cueRelease();
+                }}
+            >
                 CUE
             </button>
         </main>

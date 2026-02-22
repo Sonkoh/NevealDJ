@@ -21,6 +21,7 @@ use tauri::{AppHandle, Emitter};
 
 const WAVE_MAGIC: &[u8; 4] = b"NVWF";
 const WAVE_VERSION: u16 = 1;
+const BEATGRID_VERSION: u8 = 3;
 const BYTES_PER_BLOCK: usize = 7;
 const BASE_BLOCK_SIZE: u32 = 256;
 const MAX_LEVELS: usize = 12;
@@ -29,10 +30,25 @@ static ANALYSIS_IN_PROGRESS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct BeatGrid {
+    #[serde(default)]
+    pub version: u8,
     pub bpm: f32,
     pub beats: Vec<f32>,
     pub downbeats: Vec<f32>,
     pub confidence: f32,
+}
+
+#[derive(Clone, Copy)]
+struct BeatAlignmentEstimate {
+    phase_seconds: f32,
+    first_peak_seconds: Option<f32>,
+}
+
+#[derive(Clone, Copy)]
+struct PeakCandidate {
+    index: usize,
+    score: f32,
+    bin: usize,
 }
 
 #[derive(Serialize)]
@@ -463,22 +479,40 @@ fn write_beatgrid_cache(
 ) -> Result<(), String> {
     let bpm = get_track_tempo(path)? as f32;
     let mut beats = Vec::new();
-    let downbeats = Vec::new();
+    let mut downbeats = Vec::new();
     let confidence = if bpm > 0.0 { 0.65 } else { 0.0 };
 
     if bpm > 0.0 && duration > 0.0 {
         let step = 60.0 / bpm;
         if step > 0.0 {
-            let phase = estimate_beat_phase_seconds(mono, sample_rate, bpm).unwrap_or(0.0);
-            let mut t = phase.clamp(0.0, step.max(0.0));
+            let alignment = estimate_beat_alignment(mono, sample_rate, bpm).unwrap_or(BeatAlignmentEstimate {
+                phase_seconds: 0.0,
+                first_peak_seconds: None,
+            });
+
+            let mut t = alignment.phase_seconds.clamp(0.0, step.max(0.0));
+            if let Some(first_peak) = alignment.first_peak_seconds {
+                // Start from the first beat candidate that is near the first strong aligned peak.
+                let gate = (first_peak - step * 0.08).max(0.0);
+                let shift = ((gate - t) / step).ceil().max(0.0);
+                t += shift * step;
+            }
+
             while t <= duration {
                 beats.push(t);
                 t += step;
             }
+
+            downbeats = beats
+                .iter()
+                .enumerate()
+                .filter_map(|(index, beat)| if index % 4 == 0 { Some(*beat) } else { None })
+                .collect();
         }
     }
 
     let grid = BeatGrid {
+        version: BEATGRID_VERSION,
         bpm,
         beats,
         downbeats,
@@ -496,7 +530,7 @@ fn write_beatgrid_cache(
     Ok(())
 }
 
-fn estimate_beat_phase_seconds(mono: &[f32], sample_rate: u32, bpm: f32) -> Option<f32> {
+fn estimate_beat_alignment(mono: &[f32], sample_rate: u32, bpm: f32) -> Option<BeatAlignmentEstimate> {
     if mono.is_empty() || sample_rate == 0 || bpm <= 0.0 {
         return None;
     }
@@ -510,7 +544,10 @@ fn estimate_beat_phase_seconds(mono: &[f32], sample_rate: u32, bpm: f32) -> Opti
         envelope.push(sum / chunk.len() as f32);
     }
     if envelope.len() < 16 {
-        return Some(0.0);
+        return Some(BeatAlignmentEstimate {
+            phase_seconds: 0.0,
+            first_peak_seconds: None,
+        });
     }
 
     let mut novelty = Vec::with_capacity(envelope.len().saturating_sub(1));
@@ -518,7 +555,10 @@ fn estimate_beat_phase_seconds(mono: &[f32], sample_rate: u32, bpm: f32) -> Opti
         novelty.push((envelope[i] - envelope[i - 1]).max(0.0));
     }
     if novelty.is_empty() {
-        return Some(0.0);
+        return Some(BeatAlignmentEstimate {
+            phase_seconds: 0.0,
+            first_peak_seconds: None,
+        });
     }
 
     let mean = novelty.iter().sum::<f32>() / novelty.len() as f32;
@@ -538,6 +578,7 @@ fn estimate_beat_phase_seconds(mono: &[f32], sample_rate: u32, bpm: f32) -> Opti
     let beat_frames = (60.0 / bpm * ENVELOPE_HZ).max(1.0);
     let phase_bins = beat_frames.round().clamp(16.0, 256.0) as usize;
     let mut phase_hist = vec![0.0_f32; phase_bins];
+    let mut peak_candidates: Vec<PeakCandidate> = Vec::new();
 
     // Peak picking with refractory period to avoid overcounting subdivisions.
     let threshold = 0.8_f32;
@@ -556,14 +597,21 @@ fn estimate_beat_phase_seconds(mono: &[f32], sample_rate: u32, bpm: f32) -> Opti
             continue;
         }
         last_peak = i;
-
         let phase = (i as f32 % beat_frames) / beat_frames;
         let bin = ((phase * phase_bins as f32).round() as usize) % phase_bins;
+        peak_candidates.push(PeakCandidate {
+            index: i,
+            score: current,
+            bin,
+        });
         phase_hist[bin] += current;
     }
 
     if phase_hist.iter().all(|v| *v <= 0.0) {
-        return Some(0.0);
+        return Some(BeatAlignmentEstimate {
+            phase_seconds: 0.0,
+            first_peak_seconds: None,
+        });
     }
 
     // Circular smoothing to stabilize phase.
@@ -584,7 +632,46 @@ fn estimate_beat_phase_seconds(mono: &[f32], sample_rate: u32, bpm: f32) -> Opti
         }
     }
 
-    Some((best_bin as f32 / phase_bins as f32) * (60.0 / bpm))
+    let phase_seconds = (best_bin as f32 / phase_bins as f32) * (60.0 / bpm);
+
+    let first_peak_seconds = if peak_candidates.is_empty() {
+        None
+    } else {
+        let bin_tolerance = ((phase_bins as f32 * 0.06).round() as usize).max(1);
+        let phase_distance = |a: usize, b: usize| -> usize {
+            let direct = a.abs_diff(b);
+            direct.min(phase_bins.saturating_sub(direct))
+        };
+
+        let aligned: Vec<PeakCandidate> = peak_candidates
+            .iter()
+            .copied()
+            .filter(|candidate| phase_distance(candidate.bin, best_bin) <= bin_tolerance)
+            .collect();
+
+        let candidates = if aligned.is_empty() {
+            &peak_candidates
+        } else {
+            &aligned
+        };
+
+        let max_peak = candidates
+            .iter()
+            .fold(0.0_f32, |acc, candidate| acc.max(candidate.score));
+        let strong_threshold = (max_peak * 0.6).max(1.1);
+        let first_peak_idx = candidates
+            .iter()
+            .find(|candidate| candidate.score >= strong_threshold)
+            .map(|candidate| candidate.index)
+            .or_else(|| candidates.first().map(|candidate| candidate.index));
+
+        first_peak_idx.map(|index| index as f32 / ENVELOPE_HZ)
+    };
+
+    Some(BeatAlignmentEstimate {
+        phase_seconds,
+        first_peak_seconds,
+    })
 }
 
 fn parse_wave_header(bytes: &[u8]) -> Result<WaveCacheMeta, String> {
@@ -644,9 +731,28 @@ fn read_existing_meta(path: &Path, hash: &str) -> Option<WaveCacheMeta> {
     if !wave_path.exists() || !grid_path.exists() || !path.exists() {
         return None;
     }
+    if !is_valid_cached_grid(hash) {
+        return None;
+    }
     let mut bytes = Vec::new();
     File::open(&wave_path).ok()?.read_to_end(&mut bytes).ok()?;
     parse_wave_header(&bytes).ok()
+}
+
+fn is_valid_cached_grid(hash: &str) -> bool {
+    let path = match cache_grid_path(hash) {
+        Ok(path) => path,
+        Err(_) => return false,
+    };
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(_) => return false,
+    };
+    let grid: BeatGrid = match bincode::deserialize(&bytes) {
+        Ok(grid) => grid,
+        Err(_) => return false,
+    };
+    grid.version == BEATGRID_VERSION
 }
 
 fn cache_dir() -> Result<PathBuf, String> {

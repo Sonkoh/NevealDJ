@@ -35,6 +35,17 @@ enum AudioCommand {
         position_secs: f64,
         reply: Sender<Result<(), String>>,
     },
+    CuePress {
+        deck: u8,
+        cue_secs: f64,
+        preview: bool,
+        reply: Sender<Result<(), String>>,
+    },
+    CueRelease {
+        deck: u8,
+        cue_secs: f64,
+        reply: Sender<Result<(), String>>,
+    },
     Playback {
         deck: u8,
         reply: Sender<Result<f64, String>>,
@@ -112,6 +123,23 @@ impl AudioEngine {
         reply_rx
             .recv()
             .map_err(|_| "No se pudo recibir respuesta del audio engine".to_string())?
+    }
+
+    pub fn cue_press_deck(&self, deck: u8, cue_secs: f64, preview: bool) -> Result<(), String> {
+        self.request(|reply| AudioCommand::CuePress {
+            deck,
+            cue_secs,
+            preview,
+            reply,
+        })
+    }
+
+    pub fn cue_release_deck(&self, deck: u8, cue_secs: f64) -> Result<(), String> {
+        self.request(|reply| AudioCommand::CueRelease {
+            deck,
+            cue_secs,
+            reply,
+        })
     }
 
     pub fn is_loaded(&self, deck: u8) -> Result<bool, String> {
@@ -197,6 +225,23 @@ fn worker_loop(rx: Receiver<AudioCommand>) {
                 reply,
             } => {
                 let result = seek_deck(&mut players, deck, position_secs);
+                let _ = reply.send(result);
+            }
+            AudioCommand::CuePress {
+                deck,
+                cue_secs,
+                preview,
+                reply,
+            } => {
+                let result = cue_press_deck(&mut players, deck, cue_secs, preview);
+                let _ = reply.send(result);
+            }
+            AudioCommand::CueRelease {
+                deck,
+                cue_secs,
+                reply,
+            } => {
+                let result = cue_release_deck(&mut players, deck, cue_secs);
                 let _ = reply.send(result);
             }
             AudioCommand::Playback { deck, reply } => {
@@ -362,6 +407,25 @@ fn seek_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, position_secs: f64
         None
     };
     Ok(())
+}
+
+fn cue_press_deck(
+    players: &mut HashMap<u8, DeckPlayer>,
+    deck: u8,
+    cue_secs: f64,
+    preview: bool,
+) -> Result<(), String> {
+    seek_deck(players, deck, cue_secs)?;
+    if preview {
+        play_deck(players, deck)
+    } else {
+        pause_deck(players, deck)
+    }
+}
+
+fn cue_release_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8, cue_secs: f64) -> Result<(), String> {
+    pause_deck(players, deck)?;
+    seek_deck(players, deck, cue_secs)
 }
 
 fn playback_deck(players: &mut HashMap<u8, DeckPlayer>, deck: u8) -> Result<f64, String> {

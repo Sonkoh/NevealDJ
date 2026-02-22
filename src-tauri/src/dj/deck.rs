@@ -10,6 +10,11 @@ pub struct Deck {
     vinyl: bool,
     slip: bool,
     cue_playback: Option<f64>,
+    cue_previewing: bool,
+    #[serde(skip_serializing)]
+    cue_hold_origin_playback: Option<f64>,
+    #[serde(skip_serializing)]
+    cue_hold_return_playback: Option<f64>,
     track: Option<Track>,
 }
 
@@ -23,6 +28,9 @@ impl Deck {
             vinyl: false,
             slip: false,
             cue_playback: None,
+            cue_previewing: false,
+            cue_hold_origin_playback: None,
+            cue_hold_return_playback: None,
             track: None,
         }
     }
@@ -59,6 +67,18 @@ impl Deck {
         self.cue_playback
     }
 
+    pub fn cue_previewing(&self) -> bool {
+        self.cue_previewing
+    }
+
+    pub fn cue_hold_origin_playback(&self) -> Option<f64> {
+        self.cue_hold_origin_playback
+    }
+
+    pub fn cue_hold_return_playback(&self) -> Option<f64> {
+        self.cue_hold_return_playback
+    }
+
     pub fn set_track (&mut self, track: Track) {
         self.track = Some(track);
     }
@@ -66,6 +86,9 @@ impl Deck {
     pub fn clear_track(&mut self) {
         self.track = None;
         self.cue_playback = None;
+        self.cue_previewing = false;
+        self.cue_hold_origin_playback = None;
+        self.cue_hold_return_playback = None;
     }
 
     pub fn set_playing(&mut self, playing: bool) {
@@ -94,5 +117,23 @@ impl Deck {
 
     pub fn set_cue_playback(&mut self, cue_playback: Option<f64>) {
         self.cue_playback = cue_playback.map(|value| value.max(0.0));
+    }
+
+    pub fn set_cue_previewing(&mut self, cue_previewing: bool) {
+        self.cue_previewing = cue_previewing;
+    }
+
+    pub fn set_cue_hold_origin_playback(&mut self, playback: Option<f64>) {
+        self.cue_hold_origin_playback = playback.map(|value| value.max(0.0));
+    }
+
+    pub fn set_cue_hold_return_playback(&mut self, playback: Option<f64>) {
+        self.cue_hold_return_playback = playback.map(|value| value.max(0.0));
+    }
+
+    pub fn clear_cue_hold_state(&mut self) {
+        self.cue_previewing = false;
+        self.cue_hold_origin_playback = None;
+        self.cue_hold_return_playback = None;
     }
 }
