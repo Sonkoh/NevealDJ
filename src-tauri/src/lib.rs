@@ -32,6 +32,7 @@ pub fn run() {
             dj::commands::deck::set_deck_vinyl,
             dj::commands::deck::set_deck_slip,
             dj::commands::deck::set_deck_cue,
+            dj::commands::deck::trigger_deck_hotcue,
             dj::commands::deck::cue_deck_press,
             dj::commands::deck::cue_deck_release,
             dj::commands::deck::toggle_deck_loop_out,

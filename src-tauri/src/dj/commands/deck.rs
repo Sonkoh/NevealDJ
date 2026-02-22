@@ -2,10 +2,11 @@ use crate::dj::analysis::{
     analyze_track_async, get_beatgrid as get_cached_beatgrid,
     get_waveform_chunk as get_cached_waveform_chunk, BeatGrid, TrackAnalysisMeta,
 };
-use crate::dj::deck::Deck;
+use crate::dj::deck::{Deck, HotCue};
 use crate::dj::deck_modes::{store_deck_modes, DeckModes};
 use crate::dj::tempo::get_track_source_tempo as analyze_track_source_tempo;
 use crate::dj::track::Track;
+use crate::dj::track_hotcues::{load_track_hot_cues, store_track_hot_cues};
 use crate::dj::waveform::{build_waveform_with_limit, Waveform};
 use crate::dj::workspace::WorkspaceHandler;
 use serde::Serialize;
@@ -17,6 +18,7 @@ const CUE_TAP_THRESHOLD_MS: u64 = 180;
 const CUE_REDEFINE_DELTA_SECONDS: f64 = 0.005;
 const LOOP_MIN_BEATS: f64 = 1.0 / 64.0;
 const LOOP_MAX_BEATS: f64 = 64.0;
+const HOT_CUE_SLOTS: usize = 8;
 
 #[tauri::command]
 pub async fn get_deck(
@@ -265,6 +267,173 @@ pub async fn set_deck_cue(
     deck_state.set_cue_playback(Some(clamped));
     let snapshot = deck_state.clone();
     drop(mixer);
+    let _ = app.emit("deck_state_changed", &snapshot);
+    Ok(Some(snapshot))
+}
+
+#[tauri::command]
+pub async fn trigger_deck_hotcue(
+    app: AppHandle,
+    workspace: State<'_, WorkspaceHandler>,
+    deck: u8,
+    slot: u8,
+) -> Result<Option<Deck>, String> {
+    let slot_index = slot as usize;
+    if slot_index >= HOT_CUE_SLOTS {
+        return Err(format!("Hotcue invalido: {}", slot));
+    }
+
+    let (
+        track_path,
+        track_duration,
+        deck_target_rate,
+        deck_was_playing,
+        deck_playback,
+        loop_in_saved,
+        loop_out_saved,
+        loop_active,
+        current_hot_cues,
+        existing_hot_cue,
+    ) = {
+        let mixer = workspace.mixer().await;
+        let Some(deck_state) = mixer.get_deck(deck) else {
+            return Ok(None);
+        };
+
+        let Some(track) = deck_state.track() else {
+            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        };
+
+        (
+            track.path().to_string(),
+            track.duration().max(0.0),
+            deck_state.playback_rate(),
+            deck_state.playing(),
+            deck_state.playback().max(0.0),
+            deck_state.loop_in_playback(),
+            deck_state.loop_out_playback(),
+            deck_state.loop_active(),
+            deck_state.hot_cues().to_vec(),
+            deck_state.hot_cue(slot_index).cloned(),
+        )
+    };
+
+    let speed = sanitize_playback_rate(deck_target_rate);
+    let audio_engine = workspace.audio_engine();
+
+    if let Some(hot_cue) = existing_hot_cue {
+        let should_reload = !audio_engine.is_loaded(deck)? || audio_engine.is_finished(deck)?;
+        if should_reload {
+            audio_engine.load_deck(deck, Path::new(&track_path))?;
+            audio_engine.set_speed_deck(deck, speed)?;
+            audio_engine.set_loop_deck(deck, loop_in_saved, loop_out_saved, loop_active)?;
+        }
+
+        let mut next_loop_in = loop_in_saved;
+        let mut next_loop_out = loop_out_saved;
+        let mut next_loop_active = loop_active;
+
+        if hot_cue.is_loop() {
+            let mut loop_in = hot_cue
+                .loop_in_playback()
+                .unwrap_or(hot_cue.playback())
+                .max(0.0);
+            let mut loop_out = hot_cue.loop_out_playback().unwrap_or(loop_in).max(0.0);
+            if track_duration > 0.0 {
+                loop_in = loop_in.min(track_duration);
+                loop_out = loop_out.min(track_duration);
+            }
+            if loop_out > loop_in + 1e-6 {
+                next_loop_in = Some(loop_in);
+                next_loop_out = Some(loop_out);
+                next_loop_active = true;
+                audio_engine.set_loop_deck(deck, next_loop_in, next_loop_out, next_loop_active)?;
+            }
+        }
+
+        let target = if track_duration > 0.0 {
+            hot_cue.playback().clamp(0.0, track_duration)
+        } else {
+            hot_cue.playback().max(0.0)
+        };
+
+        audio_engine.seek_deck(deck, target)?;
+        if deck_was_playing {
+            audio_engine.play_deck(deck)?;
+        } else {
+            audio_engine.pause_deck(deck)?;
+        }
+        let playback_now = audio_engine.playback_deck(deck).unwrap_or(target);
+
+        let mut mixer = workspace.mixer_mut().await;
+        let Some(deck_state) = mixer.get_deck_mut(deck) else {
+            return Ok(None);
+        };
+
+        deck_state.set_playback(playback_now);
+        deck_state.set_playback_rate(speed as f64);
+        deck_state.set_cue_playback(Some(target));
+        deck_state.set_loop_in_playback(next_loop_in);
+        deck_state.set_loop_out_playback(next_loop_out);
+        deck_state.set_loop_active(next_loop_active);
+        let snapshot = deck_state.clone();
+        drop(mixer);
+        let _ = app.emit("deck_state_changed", &snapshot);
+        return Ok(Some(snapshot));
+    }
+
+    let playback_now = if audio_engine.is_loaded(deck)? {
+        audio_engine.playback_deck(deck).unwrap_or(deck_playback)
+    } else {
+        deck_playback
+    };
+
+    let grid = try_get_track_beatgrid(&app, &track_path);
+    let snapped_playback = if let Some(grid) = grid.as_ref() {
+        snap_playback_to_floor_beat(playback_now, &grid.beats)
+    } else {
+        playback_now.max(0.0)
+    };
+    let cue_playback = if track_duration > 0.0 {
+        snapped_playback.clamp(0.0, track_duration)
+    } else {
+        snapped_playback.max(0.0)
+    };
+
+    let (loop_in_for_hotcue, loop_out_for_hotcue) = match (loop_in_saved, loop_out_saved) {
+        (Some(loop_in), Some(loop_out)) if loop_active && loop_out > loop_in + 1e-6 => {
+            let mut in_clamped = loop_in.max(0.0);
+            let mut out_clamped = loop_out.max(0.0);
+            if track_duration > 0.0 {
+                in_clamped = in_clamped.min(track_duration);
+                out_clamped = out_clamped.min(track_duration);
+            }
+            if out_clamped > in_clamped + 1e-6 {
+                (Some(in_clamped), Some(out_clamped))
+            } else {
+                (None, None)
+            }
+        }
+        _ => (None, None),
+    };
+
+    let mut next_hot_cues = current_hot_cues;
+    next_hot_cues[slot_index] = Some(HotCue::new(
+        cue_playback,
+        loop_in_for_hotcue,
+        loop_out_for_hotcue,
+    ));
+
+    let mut mixer = workspace.mixer_mut().await;
+    let Some(deck_state) = mixer.get_deck_mut(deck) else {
+        return Ok(None);
+    };
+    deck_state.set_playback(playback_now.max(0.0));
+    deck_state.set_hot_cues(next_hot_cues.clone());
+    let snapshot = deck_state.clone();
+    drop(mixer);
+
+    store_track_hot_cues(Path::new(&track_path), &next_hot_cues)?;
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))
 }
@@ -1166,6 +1335,8 @@ pub async fn load_deck(
         return Err(format!("El archivo no es un audio valido: '{}'", path));
     }
 
+    let stored_hot_cues = load_track_hot_cues(file_path);
+
     let deck_target_rate = {
         let mixer = workspace.mixer().await;
         let Some(deck_state) = mixer.get_deck(deck) else {
@@ -1201,6 +1372,7 @@ pub async fn load_deck(
     deck_state.set_loop_out_playback(None);
     deck_state.set_loop_active(false);
     deck_state.clear_cue_hold_state();
+    deck_state.set_hot_cues(stored_hot_cues);
     let snapshot = deck_state.clone();
     let _ = app.emit("deck_state_changed", &snapshot);
     Ok(Some(snapshot))

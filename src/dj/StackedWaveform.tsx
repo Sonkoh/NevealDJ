@@ -49,8 +49,27 @@ const EMPTY_DECK: DeckData = {
     loop_out_playback: null,
     loop_active: false,
     loop_size_beats: 4,
+    hot_cues: [null, null, null, null, null, null, null, null],
     track: null,
 };
+
+function areHotCuesEqual(a: DeckData["hot_cues"], b: DeckData["hot_cues"]) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+        const left = a[i];
+        const right = b[i];
+        if (left == null && right == null) continue;
+        if (left == null || right == null) return false;
+        if (
+            Math.abs((left.playback ?? 0) - (right.playback ?? 0)) > 1e-6 ||
+            Math.abs((left.loop_in_playback ?? 0) - (right.loop_in_playback ?? 0)) > 1e-6 ||
+            Math.abs((left.loop_out_playback ?? 0) - (right.loop_out_playback ?? 0)) > 1e-6
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
 
 function isSameDeckSnapshot(a: DeckData, b: DeckData) {
     return (
@@ -65,6 +84,7 @@ function isSameDeckSnapshot(a: DeckData, b: DeckData) {
         (a.loop_out_playback ?? null) === (b.loop_out_playback ?? null) &&
         a.loop_active === b.loop_active &&
         Math.abs((a.loop_size_beats ?? 0) - (b.loop_size_beats ?? 0)) <= 1e-6 &&
+        areHotCuesEqual(a.hot_cues ?? [], b.hot_cues ?? []) &&
         (a.track?.path ?? null) === (b.track?.path ?? null) &&
         (a.track?.duration ?? 0) === (b.track?.duration ?? 0) &&
         (a.track?.bpm ?? 0) === (b.track?.bpm ?? 0)

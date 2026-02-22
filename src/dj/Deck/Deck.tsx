@@ -29,6 +29,7 @@ export function Deck({ deck }: { deck: number }) {
         loop_out_playback: null,
         loop_active: false,
         loop_size_beats: 4,
+        hot_cues: [null, null, null, null, null, null, null, null],
         track: null
     } as DeckData;
 

@@ -6,6 +6,12 @@ interface DeckContextValue {
     setData: Dispatch<SetStateAction<DeckData>>;
 }
 
+export interface DeckHotCue {
+    playback: number,
+    loop_in_playback: number | null,
+    loop_out_playback: number | null,
+}
+
 export interface DeckData {
     id: number,
     playback: number,
@@ -19,6 +25,7 @@ export interface DeckData {
     loop_out_playback: number | null,
     loop_active: boolean,
     loop_size_beats: number,
+    hot_cues: Array<DeckHotCue | null>,
     track: Track | null
 }
 

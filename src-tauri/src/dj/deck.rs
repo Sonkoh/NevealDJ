@@ -1,5 +1,75 @@
 use crate::dj::track::Track;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+const HOT_CUE_SLOTS: usize = 8;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HotCue {
+    playback: f64,
+    loop_in_playback: Option<f64>,
+    loop_out_playback: Option<f64>,
+}
+
+impl HotCue {
+    pub fn new(
+        playback: f64,
+        loop_in_playback: Option<f64>,
+        loop_out_playback: Option<f64>,
+    ) -> Self {
+        let mut hot_cue = Self {
+            playback: 0.0,
+            loop_in_playback: None,
+            loop_out_playback: None,
+        };
+        hot_cue.set_playback(playback);
+        hot_cue.set_loop(loop_in_playback, loop_out_playback);
+        hot_cue
+    }
+
+    pub fn playback(&self) -> f64 {
+        self.playback
+    }
+
+    pub fn loop_in_playback(&self) -> Option<f64> {
+        self.loop_in_playback
+    }
+
+    pub fn loop_out_playback(&self) -> Option<f64> {
+        self.loop_out_playback
+    }
+
+    pub fn set_playback(&mut self, playback: f64) {
+        self.playback = if playback.is_finite() {
+            playback.max(0.0)
+        } else {
+            0.0
+        };
+    }
+
+    pub fn set_loop(&mut self, loop_in_playback: Option<f64>, loop_out_playback: Option<f64>) {
+        self.loop_in_playback = loop_in_playback.and_then(|value| {
+            if value.is_finite() {
+                Some(value.max(0.0))
+            } else {
+                None
+            }
+        });
+        self.loop_out_playback = loop_out_playback.and_then(|value| {
+            if value.is_finite() {
+                Some(value.max(0.0))
+            } else {
+                None
+            }
+        });
+    }
+
+    pub fn is_loop(&self) -> bool {
+        matches!(
+            (self.loop_in_playback, self.loop_out_playback),
+            (Some(loop_in), Some(loop_out)) if loop_out > loop_in + 1e-6
+        )
+    }
+}
 
 #[derive(Clone, Serialize)]
 pub struct Deck {
@@ -19,6 +89,7 @@ pub struct Deck {
     loop_out_playback: Option<f64>,
     loop_active: bool,
     loop_size_beats: f64,
+    hot_cues: Vec<Option<HotCue>>,
     track: Option<Track>,
 }
 
@@ -39,6 +110,7 @@ impl Deck {
             loop_out_playback: None,
             loop_active: false,
             loop_size_beats: 4.0,
+            hot_cues: default_hot_cues(),
             track: None,
         }
     }
@@ -103,6 +175,14 @@ impl Deck {
         self.loop_size_beats
     }
 
+    pub fn hot_cues(&self) -> &[Option<HotCue>] {
+        &self.hot_cues
+    }
+
+    pub fn hot_cue(&self, slot: usize) -> Option<&HotCue> {
+        self.hot_cues.get(slot).and_then(|cue| cue.as_ref())
+    }
+
     pub fn set_track(&mut self, track: Track) {
         self.track = Some(track);
     }
@@ -116,6 +196,7 @@ impl Deck {
         self.loop_in_playback = None;
         self.loop_out_playback = None;
         self.loop_active = false;
+        self.hot_cues = default_hot_cues();
     }
 
     pub fn set_playing(&mut self, playing: bool) {
@@ -183,4 +264,32 @@ impl Deck {
             4.0
         };
     }
+
+    pub fn set_hot_cues(&mut self, hot_cues: Vec<Option<HotCue>>) {
+        self.hot_cues = normalize_hot_cues(hot_cues);
+    }
+}
+
+fn sanitize_hot_cue(mut hot_cue: HotCue) -> HotCue {
+    hot_cue.set_playback(hot_cue.playback());
+    hot_cue.set_loop(hot_cue.loop_in_playback(), hot_cue.loop_out_playback());
+    hot_cue
+}
+
+fn normalize_hot_cues(hot_cues: Vec<Option<HotCue>>) -> Vec<Option<HotCue>> {
+    let mut normalized = hot_cues
+        .into_iter()
+        .take(HOT_CUE_SLOTS)
+        .map(|cue| cue.map(sanitize_hot_cue))
+        .collect::<Vec<_>>();
+
+    if normalized.len() < HOT_CUE_SLOTS {
+        normalized.resize(HOT_CUE_SLOTS, None);
+    }
+
+    normalized
+}
+
+fn default_hot_cues() -> Vec<Option<HotCue>> {
+    vec![None; HOT_CUE_SLOTS]
 }

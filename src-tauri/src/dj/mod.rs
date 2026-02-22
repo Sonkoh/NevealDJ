@@ -7,5 +7,6 @@ pub mod deck_modes;
 pub mod mixer;
 pub mod tempo;
 pub mod track;
+pub mod track_hotcues;
 pub mod waveform;
 pub mod workspace;
