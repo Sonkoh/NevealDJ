@@ -8,6 +8,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { useI18n } from "@/i18n";
 
 type NavSelectItem = {
     value: string;
@@ -28,9 +29,12 @@ export function NavSelect({
     items,
     value,
     onValueChange,
-    label = "Decks",
-    placeholder = "Select",
+    label,
+    placeholder,
 }: NavSelectProps) {
+    const { t } = useI18n();
+    const resolvedLabel = label ?? t("topbar.decks.label");
+    const resolvedPlaceholder = placeholder ?? t("common.select");
     const selectedItem = items.find((item) => item.selected);
     const defaultValue = selectedItem?.value;
 
@@ -44,13 +48,13 @@ export function NavSelect({
             >
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_left</span>
                 <span className="text-gray-400 text-sm font-semibold">
-                    <SelectValue placeholder={placeholder} />
+                    <SelectValue placeholder={resolvedPlaceholder} />
                 </span>
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_right</span>
             </SelectTrigger>
             <SelectContent position="popper" className="module text-white border border-white/10 rounded" data-tauri-drag-region="false">
                 <SelectGroup>
-                    <SelectLabel className="font-semibold">{label}</SelectLabel>
+                    <SelectLabel className="font-semibold">{resolvedLabel}</SelectLabel>
                     {items.map((item) => (
                         <SelectItem
                             key={item.value}

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
 import Fader from "@/components/Fader";
@@ -135,3 +135,4 @@ export function DeckBootConfig() {
         </main>
     );
 }
+

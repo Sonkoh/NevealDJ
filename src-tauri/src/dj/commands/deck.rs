@@ -19,6 +19,11 @@ const CUE_REDEFINE_DELTA_SECONDS: f64 = 0.005;
 const LOOP_MIN_BEATS: f64 = 1.0 / 64.0;
 const LOOP_MAX_BEATS: f64 = 64.0;
 const HOT_CUE_SLOTS: usize = 8;
+const BACKEND_ERROR_KEY_GENERIC: &str = "errors.backend.generic";
+
+fn backend_error_key() -> String {
+    BACKEND_ERROR_KEY_GENERIC.to_string()
+}
 
 #[tauri::command]
 pub async fn get_deck(
@@ -38,7 +43,7 @@ pub async fn get_waveform(
     let waveform = catch_unwind(AssertUnwindSafe(|| {
         build_waveform_with_limit(Path::new(&path), max_points)
     }))
-    .map_err(|_| format!("Panic analizando waveform '{}'", path))??;
+    .map_err(|_| backend_error_key())??;
     Ok(Some(waveform))
 }
 
@@ -47,7 +52,7 @@ pub async fn get_track_tempo(path: String) -> Result<Option<f64>, String> {
     let tempo = catch_unwind(AssertUnwindSafe(|| {
         analyze_track_source_tempo(Path::new(&path))
     }))
-    .map_err(|_| format!("Panic analizando BPM '{}'", path))??;
+    .map_err(|_| backend_error_key())??;
     Ok(Some(tempo))
 }
 
@@ -56,7 +61,7 @@ pub async fn get_track_source_tempo(path: String) -> Result<Option<f64>, String>
     let tempo = catch_unwind(AssertUnwindSafe(|| {
         analyze_track_source_tempo(Path::new(&path))
     }))
-    .map_err(|_| format!("Panic analizando BPM original '{}'", path))??;
+    .map_err(|_| backend_error_key())??;
     Ok(Some(tempo))
 }
 
@@ -68,10 +73,7 @@ pub async fn set_deck_playback_rate(
     playback_rate: f64,
 ) -> Result<Option<Deck>, String> {
     if !playback_rate.is_finite() || playback_rate < 0.0 {
-        return Err(format!(
-            "Playback rate invalido para deck {}: {}",
-            deck, playback_rate
-        ));
+        return Err(backend_error_key());
     }
 
     let speed = sanitize_playback_rate(playback_rate);
@@ -108,10 +110,7 @@ pub async fn set_deck_pitch_bend(
     bend_ratio: f64,
 ) -> Result<Option<Deck>, String> {
     if !bend_ratio.is_finite() || bend_ratio < 0.0 {
-        return Err(format!(
-            "Pitch bend invalido para deck {}: {}",
-            deck, bend_ratio
-        ));
+        return Err(backend_error_key());
     }
 
     let deck_target_rate = {
@@ -233,7 +232,7 @@ pub async fn set_deck_cue(
     playback: f64,
 ) -> Result<Option<Deck>, String> {
     if !playback.is_finite() || playback < 0.0 {
-        return Err(format!("Cue invalido para deck {}: {}", deck, playback));
+        return Err(backend_error_key());
     }
 
     let playback_now = {
@@ -251,7 +250,7 @@ pub async fn set_deck_cue(
     };
 
     let Some(track) = deck_state.track() else {
-        return Err(format!("El deck {} no tiene ningun track cargado", deck));
+        return Err(backend_error_key());
     };
 
     let duration = track.duration().max(0.0);
@@ -280,7 +279,7 @@ pub async fn trigger_deck_hotcue(
 ) -> Result<Option<Deck>, String> {
     let slot_index = slot as usize;
     if slot_index >= HOT_CUE_SLOTS {
-        return Err(format!("Hotcue invalido: {}", slot));
+        return Err(backend_error_key());
     }
 
     let (
@@ -301,7 +300,7 @@ pub async fn trigger_deck_hotcue(
         };
 
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
 
         (
@@ -461,7 +460,7 @@ pub async fn cue_deck_press(
         };
 
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
 
         (
@@ -556,7 +555,7 @@ pub async fn cue_deck_release(
         };
 
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
 
         (
@@ -644,7 +643,7 @@ pub async fn toggle_deck_loop_out(
             return Ok(None);
         };
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
 
         (
@@ -706,7 +705,7 @@ pub async fn toggle_deck_loop_out(
         }
 
         if loop_out <= loop_in + 1e-6 {
-            return Err("No se pudo cerrar loop: OUT debe ser mayor a IN".to_string());
+            return Err(backend_error_key());
         }
 
         let span = (loop_out - loop_in).max(0.0);
@@ -749,7 +748,7 @@ pub async fn reloop_deck(
             return Ok(None);
         };
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
 
         (
@@ -764,7 +763,7 @@ pub async fn reloop_deck(
 
     let (mut loop_in, mut loop_out) = match (loop_in, loop_out) {
         (Some(loop_in), Some(loop_out)) if loop_out > loop_in + 1e-6 => (loop_in, loop_out),
-        _ => return Err("No hay loop guardado para hacer reloop".to_string()),
+        _ => return Err(backend_error_key()),
     };
 
     if track_duration > 0.0 {
@@ -772,7 +771,7 @@ pub async fn reloop_deck(
         loop_out = loop_out.min(track_duration);
     }
     if loop_out <= loop_in + 1e-6 {
-        return Err("Loop guardado invalido".to_string());
+        return Err(backend_error_key());
     }
 
     let speed = sanitize_playback_rate(deck_target_rate);
@@ -825,7 +824,7 @@ pub async fn toggle_deck_auto_loop(
             return Ok(None);
         };
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
         (
             track.path().to_string(),
@@ -879,7 +878,7 @@ pub async fn toggle_deck_auto_loop(
             loop_out = loop_out.min(track_duration);
         }
         if loop_out <= loop_in + 1e-6 {
-            return Err("No se pudo crear auto loop en la posicion actual".to_string());
+            return Err(backend_error_key());
         }
         next_in = Some(loop_in);
         next_out = Some(loop_out);
@@ -925,7 +924,7 @@ pub async fn scale_deck_loop_size(
             return Ok(None);
         };
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
         (
             track.path().to_string(),
@@ -1020,7 +1019,7 @@ pub async fn set_track_tempo(
     bpm: f64,
 ) -> Result<Option<f64>, String> {
     if !bpm.is_finite() || bpm < 0.0 {
-        return Err(format!("BPM invalido para '{}': {}", path, bpm));
+        return Err(backend_error_key());
     }
 
     let speed = playback_speed_for_target(Path::new(&path), bpm)?;
@@ -1065,7 +1064,7 @@ pub async fn set_track_tempo(
 #[tauri::command]
 pub async fn analyze_track(app: AppHandle, path: String) -> Result<TrackAnalysisMeta, String> {
     catch_unwind(AssertUnwindSafe(|| analyze_track_async(app, path.clone())))
-        .map_err(|_| format!("Panic analizando track '{}'", path))?
+        .map_err(|_| backend_error_key())?
 }
 
 #[tauri::command]
@@ -1078,13 +1077,13 @@ pub async fn get_waveform_chunk(
     catch_unwind(AssertUnwindSafe(|| {
         get_cached_waveform_chunk(&hash, level, start_block, block_count)
     }))
-    .map_err(|_| format!("Panic leyendo waveform chunk '{}' nivel {}", hash, level))?
+    .map_err(|_| backend_error_key())?
 }
 
 #[tauri::command]
 pub async fn get_beatgrid(hash: String) -> Result<BeatGrid, String> {
     catch_unwind(AssertUnwindSafe(|| get_cached_beatgrid(&hash)))
-        .map_err(|_| format!("Panic leyendo beatgrid '{}'", hash))?
+        .map_err(|_| backend_error_key())?
 }
 
 #[derive(Serialize)]
@@ -1095,20 +1094,13 @@ pub struct Folder {
 
 #[tauri::command]
 pub async fn get_browser(path: String) -> Result<Vec<Folder>, String> {
-    let entries = std::fs::read_dir(&path)
-        .map_err(|err| format!("No se pudo leer el path '{}': {}", path, err))?;
+    let entries = std::fs::read_dir(&path).map_err(|_| backend_error_key())?;
 
     let mut folders = Vec::new();
 
     for entry in entries {
-        let entry =
-            entry.map_err(|err| format!("No se pudo leer una entrada de '{}': {}", path, err))?;
-        let file_type = entry.file_type().map_err(|err| {
-            format!(
-                "No se pudo obtener el tipo de entrada en '{}': {}",
-                path, err
-            )
-        })?;
+        let entry = entry.map_err(|_| backend_error_key())?;
+        let file_type = entry.file_type().map_err(|_| backend_error_key())?;
 
         if file_type.is_dir() {
             folders.push(Folder {
@@ -1124,20 +1116,13 @@ pub async fn get_browser(path: String) -> Result<Vec<Folder>, String> {
 
 #[tauri::command]
 pub async fn get_browser_tracks(path: String) -> Result<Vec<Track>, String> {
-    let entries = std::fs::read_dir(&path)
-        .map_err(|err| format!("No se pudo leer el path '{}': {}", path, err))?;
+    let entries = std::fs::read_dir(&path).map_err(|_| backend_error_key())?;
 
     let mut tracks = Vec::new();
 
     for entry in entries {
-        let entry =
-            entry.map_err(|err| format!("No se pudo leer una entrada de '{}': {}", path, err))?;
-        let file_type = entry.file_type().map_err(|err| {
-            format!(
-                "No se pudo obtener el tipo de entrada en '{}': {}",
-                path, err
-            )
-        })?;
+        let entry = entry.map_err(|_| backend_error_key())?;
+        let file_type = entry.file_type().map_err(|_| backend_error_key())?;
 
         if file_type.is_file() {
             let file_path = entry.path();
@@ -1324,15 +1309,15 @@ pub async fn load_deck(
     let file_path = Path::new(&path);
 
     if !file_path.exists() {
-        return Err(format!("El archivo no existe: '{}'", path));
+        return Err(backend_error_key());
     }
 
     if !file_path.is_file() {
-        return Err(format!("El path no corresponde a un archivo: '{}'", path));
+        return Err(backend_error_key());
     }
 
     if !is_audio_file(file_path) {
-        return Err(format!("El archivo no es un audio valido: '{}'", path));
+        return Err(backend_error_key());
     }
 
     let stored_hot_cues = load_track_hot_cues(file_path);
@@ -1416,7 +1401,7 @@ pub async fn play_deck(
         };
 
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
 
         (
@@ -1466,10 +1451,7 @@ pub async fn seek_deck(
     playback: f64,
 ) -> Result<Option<Deck>, String> {
     if !playback.is_finite() || playback < 0.0 {
-        return Err(format!(
-            "Posicion de playback invalida para deck {}: {}",
-            deck, playback
-        ));
+        return Err(backend_error_key());
     }
 
     let (
@@ -1487,7 +1469,7 @@ pub async fn seek_deck(
         };
 
         let Some(track) = deck_state.track() else {
-            return Err(format!("El deck {} no tiene ningun track cargado", deck));
+            return Err(backend_error_key());
         };
 
         (

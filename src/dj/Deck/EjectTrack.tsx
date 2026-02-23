@@ -1,6 +1,6 @@
 import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 
 export function DeckEjectTrack() {
     const notify = useNotify();

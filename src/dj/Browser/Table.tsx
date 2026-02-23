@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Input } from "@/components/ui/input";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { type Track } from "../shared";
 import { useBrowser } from "./Context";
@@ -382,3 +382,4 @@ export default function BrowserTable({ path }: Props) {
         </div>
     );
 }
+

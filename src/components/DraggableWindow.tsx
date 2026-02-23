@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { useI18n } from "@/i18n";
 
 type Position = {
     x: number;
@@ -95,12 +96,14 @@ export default function DraggableWindow({
     className,
     headerClassName,
     contentClassName,
-    closeAriaLabel = "Close window",
+    closeAriaLabel,
     zIndex = DEFAULT_Z_INDEX,
     closeOnEscape = true,
     showCloseButton = true,
     headerActions,
 }: DraggableWindowProps) {
+    const { t } = useI18n();
+    const resolvedCloseAriaLabel = closeAriaLabel ?? t("window.close");
     const panelRef = useRef<HTMLDivElement | null>(null);
     const [position, setPosition] = useState<Position>(() =>
         getInitialPosition(width, height, margin, initialPosition),
@@ -242,7 +245,7 @@ export default function DraggableWindow({
                                     onPointerDown={(event) => event.stopPropagation()}
                                     onClick={onClose}
                                     className="border-0 size-[25px] flex items-center justify-center bg-transparent text-gray-400 hover:bg-[#E81123] hover:border-red-800"
-                                    aria-label={closeAriaLabel}
+                                    aria-label={resolvedCloseAriaLabel}
                                 >
                                     <span className="material-symbols-outlined text-[1.2em]!">close</span>
                                 </button>

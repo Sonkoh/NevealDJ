@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { listen } from "@tauri-apps/api/event";
 
 import { useEffect, useState } from "react";
@@ -91,3 +91,4 @@ export function Deck({ deck }: { deck: number }) {
         </DeckContext.Provider>
     );
 }
+

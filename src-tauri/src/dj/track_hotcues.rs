@@ -11,6 +11,7 @@ const HOT_CUE_SLOTS: usize = 8;
 const CONFIG_CACHE_DIR: &str = "config";
 const TRACK_HOT_CUES_FILE: &str = "track_hotcues.json";
 static TRACK_HOT_CUES_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+const BACKEND_ERROR_KEY_GENERIC: &str = "errors.backend.generic";
 
 #[derive(Serialize, Deserialize)]
 struct TrackHotCuesFile {
@@ -53,7 +54,7 @@ pub fn store_track_hot_cues(path: &Path, hot_cues: &[Option<HotCue>]) -> Result<
     let lock = TRACK_HOT_CUES_LOCK.get_or_init(|| Mutex::new(()));
     let _guard = lock
         .lock()
-        .map_err(|_| "No se pudo bloquear metadata de hotcues".to_string())?;
+        .map_err(|_| BACKEND_ERROR_KEY_GENERIC.to_string())?;
 
     let mut settings = read_track_hot_cues_locked()?;
     settings.tracks.insert(
@@ -71,11 +72,9 @@ fn read_track_hot_cues_locked() -> Result<TrackHotCuesFile, String> {
         Ok(content) => content,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(TrackHotCuesFile::default()),
         Err(err) => {
-            return Err(format!(
-                "No se pudo leer metadata de hotcues '{}': {}",
-                path.display(),
-                err
-            ))
+            let _ = err;
+            let _ = path;
+            return Err(BACKEND_ERROR_KEY_GENERIC.to_string());
         }
     };
 
@@ -90,14 +89,8 @@ fn read_track_hot_cues_locked() -> Result<TrackHotCuesFile, String> {
 fn write_track_hot_cues_locked(settings: &TrackHotCuesFile) -> Result<(), String> {
     let path = track_hot_cues_path()?;
     let payload = serde_json::to_string(settings)
-        .map_err(|err| format!("No se pudo serializar metadata de hotcues: {}", err))?;
-    std::fs::write(&path, payload).map_err(|err| {
-        format!(
-            "No se pudo guardar metadata de hotcues '{}': {}",
-            path.display(),
-            err
-        )
-    })
+        .map_err(|_| BACKEND_ERROR_KEY_GENERIC.to_string())?;
+    std::fs::write(&path, payload).map_err(|_| BACKEND_ERROR_KEY_GENERIC.to_string())
 }
 
 fn track_hot_cues_path() -> Result<PathBuf, String> {

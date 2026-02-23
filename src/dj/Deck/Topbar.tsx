@@ -83,14 +83,14 @@ export function DeckTopBar() {
                         <span>
                             {data.track
                                 ? loadingBpm
-                                    ? "... BPM"
+                                    ? t("deck.bpm.loading")
                                     : bpmText
                                         ? (
                                             <>
-                                                {bpmMain}.<span className="text-[.82em]">{bpmDecimals}</span> BPM
+                                                {bpmMain}.<span className="text-[.82em]">{bpmDecimals}</span> {t("deck.bpmLabel")}
                                             </>
                                         )
-                                        : "- BPM"
+                                        : t("deck.bpm.empty")
                                 : null}
                         </span>
                     </p>

@@ -1,7 +1,7 @@
 import {NavSelect} from "@/components/NavSelect";
 import { useConfig, config } from "@/config/ConfigContext";
 import { isDeckCount } from "@/config/config";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useFullscreen } from "@/hooks/useFullScreen";
 import { useI18n } from "../i18n";
@@ -22,7 +22,7 @@ function TopBarCountDeckSelector() {
 
     return (
         <NavSelect
-            label="Decks"
+            label={t("topbar.decks.label")}
             onValueChange={handle}
             value={selectedValue}
             data-tauri-drag-region="false"
@@ -222,3 +222,4 @@ function TopBar({ mode, setMode, onOpenConfig }: { mode: any, setMode: any, onOp
 }
 
 export default TopBar;
+

@@ -106,7 +106,7 @@ function MixerEqualizator({ channel }: { channel: number }) {
     return (
         <div className="grid gap-1">
             <MixerTrimKnob channel={channel} />
-            <button onClick={() => setIsolator(!isolator)} className={`module w-full py-px text-center border-0 cursor-pointer font-semibold text-[.5em] ${isolator ? "text-blue-500/90" : "text-white/50"}`} title={t("mixer.eq.isolator")}>ISO</button>
+            <button onClick={() => setIsolator(!isolator)} className={`module w-full py-px text-center border-0 cursor-pointer font-semibold text-[.5em] ${isolator ? "text-blue-500/90" : "text-white/50"}`} title={t("mixer.eq.isolator")}>{t("mixer.eq.isolator.short")}</button>
             <div className="flex gap-0.75">
                 <MixerLevelMeter channel={channel} />
                 <MixerEqualizatorKnobs channel={channel} />
@@ -129,14 +129,16 @@ function MixerLevelFader({ channel }: { channel: number }) {
 }
 
 function MixerTrimKnob({ channel }: { channel: number }) {
+    const { t } = useI18n();
     return (
-        <MixerKnob size={20} title={"TRIM"} value={0} onChange={() => { }} />
+        <MixerKnob size={20} title={t("mixer.trim")} value={0} onChange={() => { }} />
     );
 }
 
 function MixerColorEffectKnob({ channel }: { channel: number }) {
+    const { t } = useI18n();
     return (
-        <MixerKnob size={24} title={"FX"} value={0} onChange={() => { }} />
+        <MixerKnob size={24} title={t("mixer.fx")} value={0} onChange={() => { }} />
     );
 }
 
@@ -150,17 +152,19 @@ function MixerSeparator() {
 
 function MixerFXButton({ channel }: { channel: number }) {
     const [fx, setFx] = useState(false);
+    const { t } = useI18n();
 
     return (
-        <button onClick={() => setFx(!fx)} className={`rounded-xs w-full py-0.5 text-center border-0 cursor-pointer font-semibold text-[7px] ${fx ? "bg-blue-500/90" : "bg-blue-300/20"}`} title={"FX"}>FX</button>
+        <button onClick={() => setFx(!fx)} className={`rounded-xs w-full py-0.5 text-center border-0 cursor-pointer font-semibold text-[7px] ${fx ? "bg-blue-500/90" : "bg-blue-300/20"}`} title={t("mixer.fx")}>{t("mixer.fx")}</button>
     );
 }
 
 function MixerCueButton({ channel }: { channel: number }) {
     const [cue, setCue] = useState(false);
+    const { t } = useI18n();
 
     return (
-        <button onClick={() => setCue(!cue)} className={`rounded-xs w-full py-0.5 text-center border-0 cursor-pointer font-semibold text-[7px] ${cue ? "bg-amber-500/90" : "bg-amber-300/20"}`} title={"CUE"}>CUE</button>
+        <button onClick={() => setCue(!cue)} className={`rounded-xs w-full py-0.5 text-center border-0 cursor-pointer font-semibold text-[7px] ${cue ? "bg-amber-500/90" : "bg-amber-300/20"}`} title={t("mixer.cue")}>{t("mixer.cue")}</button>
     );
 }
 

@@ -1,7 +1,8 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { useCallback, useState } from "react";
 import { DeckData, useDeckContext } from "./Context";
+import { useI18n } from "@/i18n";
 
 type TrackAnalysisMeta = {
     hash: string;
@@ -47,6 +48,7 @@ function formatLoopBeats(beats: number) {
 export function DeckLoopPanel() {
     const notify = useNotify();
     const { data, setData } = useDeckContext();
+    const { t } = useI18n();
     const [settingCueIn, setSettingCueIn] = useState(false);
     const [busy, setBusy] = useState(false);
 
@@ -140,13 +142,13 @@ export function DeckLoopPanel() {
     return (
         <main className="flex flex-col p-px w-20 h-full">
             <main className="grid grid-cols-2">
-                <button className={inClass} onClick={setCueIn} disabled={!inEnabled}>IN</button>
+                <button className={inClass} onClick={setCueIn} disabled={!inEnabled}>{t("deck.loop.in")}</button>
                 <button
                     className={outClass}
                     onClick={() => invokeLoopCommand("toggle_deck_loop_out")}
                     disabled={!outEnabled}
                 >
-                    OUT
+                    {t("deck.loop.out")}
                 </button>
             </main>
             <button
@@ -154,7 +156,7 @@ export function DeckLoopPanel() {
                 onClick={() => invokeLoopCommand("reloop_deck")}
                 disabled={!reloopEnabled}
             >
-                RELOOP
+                {t("deck.loop.reloop")}
             </button>
             <button
                 className={sizeClass}
@@ -182,3 +184,4 @@ export function DeckLoopPanel() {
         </main>
     );
 }
+

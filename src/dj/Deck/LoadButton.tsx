@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
 import { useBrowser } from "../Browser/Context";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useI18n } from "@/i18n";
 
 export function DeckLoadButton() {

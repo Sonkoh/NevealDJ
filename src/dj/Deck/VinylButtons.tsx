@@ -1,13 +1,15 @@
 import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { DeckLoadButton } from "./LoadButton";
 import { DeckEjectTrack } from "./EjectTrack";
+import { useI18n } from "@/i18n";
 
 
 function VinylButton() {
     const notify = useNotify();
     const { data, setData } = useDeckContext();
+    const { t } = useI18n();
 
     const onClick = () => {
         (async () => {
@@ -36,7 +38,7 @@ function VinylButton() {
                     }`}
                 onClick={onClick}
             >
-                {data.vinyl ? "VINYL" : "DECK"}
+                {data.vinyl ? t("deck.vinyl") : t("deck.deck")}
             </button>
         </main>
     );
@@ -45,6 +47,7 @@ function VinylButton() {
 export function DeckSlipButton() {
     const notify = useNotify();
     const { data, setData } = useDeckContext();
+    const { t } = useI18n();
 
     const onClick = () => {
         (async () => {
@@ -76,7 +79,7 @@ export function DeckSlipButton() {
                     }`}
                 onClick={onClick}
             >
-                SLIP
+                {t("deck.slip")}
             </button>
         </main>
     );
@@ -91,4 +94,5 @@ export function DeckVinylButtons() {
         </div>
     );
 }
+
 

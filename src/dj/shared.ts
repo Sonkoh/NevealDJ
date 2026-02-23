@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 
 export interface Track {
     path: string,
@@ -133,3 +133,4 @@ export async function setDeckPitchBend(deck: number, bendRatio: number) {
     if (!Number.isFinite(bendRatio) || bendRatio < 0) return null;
     return invoke("set_deck_pitch_bend", { deck, bendRatio });
 }
+

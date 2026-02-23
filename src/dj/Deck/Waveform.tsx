@@ -1,5 +1,5 @@
 import { useNotify } from "@/notifications/NotificationsContext";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { DeckData, useDeckContext } from "./Context";
 import { useCallback, useRef, type MouseEvent } from "react";
 
@@ -140,3 +140,4 @@ export function DeckWaveform() {
         </div>
     );
 }
+

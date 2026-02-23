@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { listen } from "@tauri-apps/api/event";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
@@ -696,3 +696,4 @@ export function StackedWaveform({ deck }: { deck: number }) {
         </div>
     );
 }
+

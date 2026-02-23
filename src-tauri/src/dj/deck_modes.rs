@@ -9,6 +9,7 @@ const DECK_MODES_VERSION: u8 = 1;
 const CONFIG_CACHE_DIR: &str = "config";
 const DECK_MODES_FILE: &str = "deck_modes.json";
 static DECK_MODES_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+const BACKEND_ERROR_KEY_GENERIC: &str = "errors.backend.generic";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DeckModes {
@@ -61,7 +62,7 @@ pub fn store_deck_modes(deck: u8, modes: DeckModes) -> Result<(), String> {
     let lock = DECK_MODES_LOCK.get_or_init(|| Mutex::new(()));
     let _guard = lock
         .lock()
-        .map_err(|_| "No se pudo bloquear config de deck modes".to_string())?;
+        .map_err(|_| BACKEND_ERROR_KEY_GENERIC.to_string())?;
 
     let mut settings = read_deck_modes_locked()?;
     settings.decks.insert(
@@ -80,11 +81,8 @@ fn read_deck_modes_locked() -> Result<DeckModesFile, String> {
         Ok(content) => content,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(DeckModesFile::default()),
         Err(err) => {
-            return Err(format!(
-                "No se pudo leer config de deck modes '{}': {}",
-                path.display(),
-                err
-            ))
+            let _ = err;
+            return Err(BACKEND_ERROR_KEY_GENERIC.to_string());
         }
     };
 
@@ -99,14 +97,8 @@ fn read_deck_modes_locked() -> Result<DeckModesFile, String> {
 fn write_deck_modes_locked(settings: &DeckModesFile) -> Result<(), String> {
     let path = deck_modes_path()?;
     let payload = serde_json::to_string(settings)
-        .map_err(|err| format!("No se pudo serializar config de deck modes: {}", err))?;
-    std::fs::write(&path, payload).map_err(|err| {
-        format!(
-            "No se pudo guardar config de deck modes '{}': {}",
-            path.display(),
-            err
-        )
-    })
+        .map_err(|_| BACKEND_ERROR_KEY_GENERIC.to_string())?;
+    std::fs::write(&path, payload).map_err(|_| BACKEND_ERROR_KEY_GENERIC.to_string())
 }
 
 fn deck_modes_path() -> Result<PathBuf, String> {

@@ -3,7 +3,7 @@ import { useI18n } from "@/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { NavSelect } from "@/components/NavSelect";
 import { config, useConfig } from "./ConfigContext";
-import type { AppConfig } from "./config";
+import { CONFIG_SPEC, type AppConfig } from "./config";
 
 type ConfigWindowProps = {
     open: boolean;
@@ -30,9 +30,9 @@ export default function ConfigWindow({ open, onClose }: ConfigWindowProps) {
 
     const tabs = useMemo(
         () => [
-            { id: "general" as const, label: t("config.tabs.general", "General"), icon: "settings" },
-            { id: "audio" as const, label: t("config.tabs.audio", "Audio"), icon: "settings_input_component" },
-            { id: "shortcuts" as const, label: t("config.tabs.shortcuts", "Shortcuts"), icon: "keyboard" },
+            { id: "general" as const, label: t("config.tabs.general"), icon: "settings" },
+            { id: "audio" as const, label: t("config.tabs.audio"), icon: "settings_input_component" },
+            { id: "shortcuts" as const, label: t("config.tabs.shortcuts"), icon: "keyboard" },
         ],
         [t],
     );
@@ -46,7 +46,7 @@ export default function ConfigWindow({ open, onClose }: ConfigWindowProps) {
                 const label = data.language || code.toUpperCase();
                 return { value: code, content: label };
             })
-            .filter((item) => item.value.length > 0)
+            .filter((item) => item.value.length > 0 && (CONFIG_SPEC.language as readonly string[]).includes(item.value))
             .sort((a, b) => a.content.localeCompare(b.content));
         return items;
     }, []);
@@ -97,9 +97,9 @@ export default function ConfigWindow({ open, onClose }: ConfigWindowProps) {
                 {activeTab === "general" ? (
                     <div className="grid gap-1.5 text-xs">
                         <div className="flex items-center justify-between">
-                            <span className="text-gray-400">{t("config.general.language", "Language")}</span>
+                            <span className="text-gray-400">{t("config.general.language")}</span>
                             <NavSelect
-                                label={t("config.general.language", "Language")}
+                                label={t("config.general.language")}
                                 value={selectedLanguage}
                                 onValueChange={handleLanguageChange}
                                 items={localeItems}

@@ -1,5 +1,5 @@
 import { useNotify } from "@/notifications/NotificationsContext";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { memo, useEffect, useRef, useState } from "react";
 
 export type WaveformProps = {
@@ -174,3 +174,4 @@ export const Waveform = memo(function Waveform({ trackPath, maxPoints, detail = 
         </div>
     );
 });
+

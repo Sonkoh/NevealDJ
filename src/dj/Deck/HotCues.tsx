@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { useDeckContext, type DeckData, type DeckHotCue } from "./Context";
 
@@ -67,3 +67,4 @@ export function DeckHotCues() {
         </main>
     );
 }
+

@@ -6,10 +6,11 @@ import {
     type CSSProperties,
     type PointerEvent as ReactPointerEvent,
 } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { useDeckContext, type DeckData } from "./Context";
 import { getTrackSourceTempo, setDeckPlaybackRate } from "../shared";
+import { useI18n } from "@/i18n";
 
 const TEMPO_MIN = 0;
 const TEMPO_MAX = 20000;
@@ -476,6 +477,7 @@ function Data({
     onTempoValueChange: (tempoValue: number | null) => void;
 }) {
     const notify = useNotify();
+    const { t } = useI18n();
     const { data } = useDeckContext();
     const trackPath = data.track?.path ?? null;
 
@@ -673,7 +675,7 @@ function Data({
                         onClick={handleReset}
                         disabled={originalTempo == null || deltaTempo === 0}
                     >
-                        RESET
+                        {t("deck.reset")}
                     </button>
                     <p className={`${deltaClassName} text-[10px] font-semibold tabular-nums`}>{deltaLabel}</p>
                 </div>
@@ -789,3 +791,4 @@ export function DeckJogWheel() {
         </>
     );
 }
+

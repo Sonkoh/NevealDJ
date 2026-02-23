@@ -1,6 +1,7 @@
 import { useNotify } from "@/notifications/NotificationsContext";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useEffect, useState } from "react";
+import { useI18n } from "@/i18n";
 
 type DirectoryNode = {
     name: string;
@@ -17,9 +18,10 @@ type RustFolder = {
 };
 
 function BrowserNode({ path, setPath } : { path: string|null, setPath: React.Dispatch<React.SetStateAction<string | null>> }) {
+    const { t } = useI18n();
     const ROOT_PATH = "/";
     const DEFAULT_ROOT = {
-        name: "HOME",
+        name: t("browser.root.home"),
         path: ROOT_PATH,
         isExpanded: true,
         isLoading: false,
@@ -166,6 +168,14 @@ function BrowserNode({ path, setPath } : { path: string|null, setPath: React.Dis
         };
     }, [notify]);
 
+    useEffect(() => {
+        setRootNode((prev) =>
+            prev.path === ROOT_PATH
+                ? { ...prev, name: t("browser.root.home") }
+                : prev,
+        );
+    }, [t]);
+
     const render = (node: DirectoryNode, depth = 0) => (
         <div key={node.path} className="text-sm">
             <button
@@ -182,7 +192,9 @@ function BrowserNode({ path, setPath } : { path: string|null, setPath: React.Dis
             >
                 <span className="text-xs">{node.isExpanded ? "v" : ">"}</span>
                 <span className="truncate">{node.name}</span>
-                {node.isLoading && <span className="text-[10px] text-gray-400">...</span>}
+                {node.isLoading && (
+                    <span className="text-[10px] text-gray-400">{t("common.loadingShort")}</span>
+                )}
             </button>
             {node.isExpanded && node.children?.map((child) => render(child, depth + 1))}
         </div>
@@ -192,3 +204,4 @@ function BrowserNode({ path, setPath } : { path: string|null, setPath: React.Dis
 }
 
 export default BrowserNode;
+

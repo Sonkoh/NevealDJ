@@ -1,8 +1,9 @@
 import { useNotify } from "@/notifications/NotificationsContext";
 import { DeckData, useDeckContext } from "./Context";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@/tauri/invoke";
 import { useCallback, useEffect, useRef } from "react";
 import { DeckSlipButton } from "./VinylButtons";
+import { useI18n } from "@/i18n";
 
 function DeckButtonsPlayPause() {
     const notify = useNotify();
@@ -52,6 +53,7 @@ function DeckButtonsPlayPause() {
 function DeckButtonsCue() {
     const notify = useNotify();
     const { data, setData } = useDeckContext();
+    const { t } = useI18n();
     const pressStartedAtRef = useRef(0);
     const pressedRef = useRef(false);
     const releasingRef = useRef(false);
@@ -150,17 +152,18 @@ function DeckButtonsCue() {
                     cueRelease();
                 }}
             >
-                CUE
+                {t("deck.cue")}
             </button>
         </main>
     );
 }
 
 function DeckButtonsSync() {
+    const { t } = useI18n();
     return (
         <main className="px-px pb-px">
             <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
-                SYNC
+                {t("deck.sync")}
             </button>
         </main>
     );
@@ -176,3 +179,4 @@ export function DeckButtons() {
         </div>
     );
 }
+
