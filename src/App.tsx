@@ -1,7 +1,7 @@
 import { useState } from "react";
 import BottomBar from "./ui/BottomBar";
 import TopBar from "./ui/TopBar";
-import LightingMode from "./lighting/LightingMode";
+import LightingMode from "./lighting/Mode";
 import { DJMode } from "./dj/Mode";
 import ConfigWindow from "./config/ConfigWindow";
 

@@ -57,6 +57,22 @@
   background-color: #020409;
 }
 
+.panel-resize-handle {
+  flex-shrink: 0;
+}
+
+.panel-resize-handle[aria-orientation="vertical"] {
+  width: 1px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.panel-resize-handle[aria-orientation="horizontal"] {
+  height: 1px;
+  width: 100%;
+  cursor: row-resize;
+}
+
 *::-webkit-scrollbar {
   width: 4px;
 }

@@ -86,6 +86,10 @@
     "core:window:allow-unmaximize",
     "core:window:allow-unminimize",
     "decorum:allow-show-snap-overlay",
-    "opener:allow-open-path"
+    "opener:allow-open-path",
+    "fs:allow-appconfig-read",
+    "fs:allow-appconfig-write",
+    "fs:allow-read-text-file",
+    "fs:allow-write-text-file"
   ]
 }
