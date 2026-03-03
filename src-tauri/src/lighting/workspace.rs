@@ -20,12 +20,12 @@ impl Default for LightingState {
 }
 
 #[derive(Clone)]
-pub struct LightingWorkspaceHandler {
+pub struct Controller {
     state: Arc<RwLock<LightingState>>,
     version: Arc<AtomicU64>,
 }
 
-impl LightingWorkspaceHandler {
+impl Controller {
     pub fn new() -> Self {
         Self {
             state: Arc::new(RwLock::new(LightingState::default())),

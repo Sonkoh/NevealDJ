@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { Group, Panel, Separator, type Layout, useGroupRef } from "react-resizable-panels";
+import { ChannelsPanel } from "./components/ChannelsPanel";
 
 type LayoutKey = "columns" | "leftColumn" | "rightColumn" | "rightTopRow" | "rightBottomRow";
 type LayoutState = Partial<Record<LayoutKey, Layout>>;
@@ -243,7 +244,7 @@ function LightingPanels() {
               onLayoutChange={(layout) => saveLayout("rightBottomRow", layout)}
             >
               <Panel id="lighting-panel-c-1" defaultSize="50%" minSize={10} className="min-w-0 module-1">
-                c.1
+                <ChannelsPanel />
               </Panel>
 
               <Separator className="panel-resize-handle" />

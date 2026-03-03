@@ -2,12 +2,12 @@ mod dj;
 mod lighting;
 
 use dj::workspace::WorkspaceHandler;
-use lighting::workspace::LightingWorkspaceHandler;
+use lighting::workspace::Controller;
 use tauri::Manager;
 
 pub fn run() {
     let workspace = WorkspaceHandler::new();
-    let lighting_workspace = LightingWorkspaceHandler::new();
+    let lighting_controller = Controller::new();
     let mut builder = tauri::Builder::default();
 
     #[cfg(target_os = "windows")]
@@ -17,14 +17,14 @@ pub fn run() {
 
     builder = builder
         .manage(workspace)
-        .manage(lighting_workspace)
+        .manage(lighting_controller)
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let workspace = app.state::<WorkspaceHandler>().inner().clone();
             workspace.start_deck_state_broadcast(app.handle().clone());
-            let lighting_workspace = app.state::<LightingWorkspaceHandler>().inner().clone();
-            lighting_workspace.start_lighting_state_broadcast(app.handle().clone());
+            let lighting_controller = app.state::<Controller>().inner().clone();
+            lighting_controller.start_lighting_state_broadcast(app.handle().clone());
             Ok(())
         });
 

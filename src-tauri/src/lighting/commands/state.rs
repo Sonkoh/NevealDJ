@@ -1,9 +1,9 @@
-use crate::lighting::workspace::{LightingState, LightingWorkspaceHandler};
+use crate::lighting::workspace::{Controller, LightingState};
 use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub async fn get_lighting_state(
-    workspace: State<'_, LightingWorkspaceHandler>,
+    workspace: State<'_, Controller>,
 ) -> Result<LightingState, String> {
     let state = workspace.state().await;
     Ok(state.clone())
@@ -12,7 +12,7 @@ pub async fn get_lighting_state(
 #[tauri::command]
 pub async fn set_lighting_state(
     app: AppHandle,
-    workspace: State<'_, LightingWorkspaceHandler>,
+    workspace: State<'_, Controller>,
     next: LightingState,
 ) -> Result<LightingState, String> {
     {
