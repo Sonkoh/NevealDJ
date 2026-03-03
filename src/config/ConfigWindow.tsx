@@ -93,7 +93,7 @@ export default function ConfigWindow({ open, onClose }: ConfigWindowProps) {
                     );
                 })}
             </main>
-            <div className="p-1.5 module flex-1">
+            <div className="p-1.5 bg-module flex-1">
                 {activeTab === "general" ? (
                     <div className="grid gap-1.5 text-xs">
                         <div className="flex items-center justify-between">

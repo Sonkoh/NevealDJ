@@ -3,7 +3,7 @@ type ChannelProps = {
     chars?: number;
 };
 
-function ChannelValue({ value, chars = 3 }: ChannelProps) {
+export function ChannelValue({ value, chars = 3 }: ChannelProps) {
     const safeChars = Math.max(1, Math.floor(chars));
     const isMixed = value == null;
     const displayValue = isMixed
@@ -24,5 +24,3 @@ function ChannelValue({ value, chars = 3 }: ChannelProps) {
         </span>
     );
 }
-
-export default ChannelValue;

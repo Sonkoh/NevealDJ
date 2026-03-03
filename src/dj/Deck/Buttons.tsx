@@ -43,7 +43,7 @@ function DeckButtonsPlayPause() {
         <main className="px-px pb-px">
             <button
                 disabled={!data.track}
-                className={`w-full module text-[.6em] flex items-center justify-center h-6 border-t-2 ${BUTTON_STYLES}`} onClick={onClick}>
+                className={`w-full bg-module text-[.6em] flex items-center justify-center h-6 border-t-2 ${BUTTON_STYLES}`} onClick={onClick}>
                 <span className={`material-symbols-outlined text-[2em]! ${SPAN_STYLES}`} style={{ fontVariationSettings: "'FILL' 1" }}>{data.playing ? "pause" : "play_arrow"}</span>
             </button>
         </main>
@@ -128,7 +128,7 @@ function DeckButtonsCue() {
         <main className="px-px pb-px">
             <button
                 disabled={!enabled}
-                className={`w-full module text-[.6em] flex items-center justify-center h-6 border-t-2 ${buttonStyles}`}
+                className={`w-full bg-module text-[.6em] flex items-center justify-center h-6 border-t-2 ${buttonStyles}`}
                 onMouseDown={(e) => {
                     if (e.button !== 0) return;
                     e.preventDefault();
@@ -162,7 +162,7 @@ function DeckButtonsSync() {
     const { t } = useI18n();
     return (
         <main className="px-px pb-px">
-            <button className="w-full module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
+            <button className="w-full bg-module text-[.6em] cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 border-white/70 active:border-white">
                 {t("deck.sync")}
             </button>
         </main>

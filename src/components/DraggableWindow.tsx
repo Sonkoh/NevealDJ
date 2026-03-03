@@ -37,6 +37,7 @@ const DEFAULT_HEIGHT = 320;
 const DEFAULT_MARGIN = 8;
 const DEFAULT_TOP = 52;
 const DEFAULT_Z_INDEX = 50;
+let zIndexCounter = DEFAULT_Z_INDEX;
 
 function classNames(...values: Array<string | undefined | false>) {
     return values.filter(Boolean).join(" ");
@@ -97,7 +98,7 @@ export default function DraggableWindow({
     headerClassName,
     contentClassName,
     closeAriaLabel,
-    zIndex = DEFAULT_Z_INDEX,
+    zIndex,
     closeOnEscape = true,
     showCloseButton = true,
     headerActions,
@@ -105,6 +106,10 @@ export default function DraggableWindow({
     const { t } = useI18n();
     const resolvedCloseAriaLabel = closeAriaLabel ?? t("window.close");
     const panelRef = useRef<HTMLDivElement | null>(null);
+    const [stackIndex, setStackIndex] = useState<number>(() => {
+        zIndexCounter += 1;
+        return zIndexCounter;
+    });
     const [position, setPosition] = useState<Position>(() =>
         getInitialPosition(width, height, margin, initialPosition),
     );
@@ -120,6 +125,10 @@ export default function DraggableWindow({
             const panelRect = panelRef.current?.getBoundingClientRect();
             if (!panelRect) return;
             event.preventDefault();
+            if (zIndex == null) {
+                zIndexCounter += 1;
+                setStackIndex(zIndexCounter);
+            }
             event.currentTarget.setPointerCapture(event.pointerId);
             setDragState({
                 pointerId: event.pointerId,
@@ -209,12 +218,12 @@ export default function DraggableWindow({
 
 
     return (
-        <div className="pointer-events-none absolute inset-0" style={{ zIndex }}>
+        <div className="pointer-events-none absolute inset-0" style={{ zIndex: zIndex ?? stackIndex }}>
             <div
                 ref={panelRef}
                 data-tauri-drag-region="false"
                 className={classNames(
-                    "pointer-events-auto absolute module shadow-2xl rounded-md overflow-hidden flex flex-col",
+                    "pointer-events-auto absolute bg-module shadow-2xl rounded-md overflow-hidden flex flex-col",
                     className,
                 )}
                 style={{

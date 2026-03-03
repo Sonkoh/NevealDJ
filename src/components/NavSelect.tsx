@@ -52,7 +52,7 @@ export function NavSelect({
                 </span>
                 <span className="material-symbols-outlined text-gray-600">keyboard_arrow_right</span>
             </SelectTrigger>
-            <SelectContent position="popper" className="module text-white border border-white/10 rounded" data-tauri-drag-region="false">
+            <SelectContent position="popper" className="bg-module text-white border border-white/10 rounded" data-tauri-drag-region="false">
                 <SelectGroup>
                     <SelectLabel className="font-semibold">{resolvedLabel}</SelectLabel>
                     {items.map((item) => (

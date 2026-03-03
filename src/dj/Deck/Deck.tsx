@@ -76,13 +76,13 @@ export function Deck({ deck }: { deck: number }) {
                         <DeckHotCues />
                     </div>
                     <main className={`flex ${order}`}>
-                        <main className={`flex-1 p-2 module flex items-center gap-2 ${norder}`}>
+                        <main className={`flex-1 p-2 bg-module flex items-center gap-2 ${norder}`}>
                             <DeckButtons />
                             <DeckLoopPanel />
                             <DeckBootConfig />
                             <DeckVinylButtons />
                         </main>
-                        <div className="module p-2">
+                        <div className="bg-module p-2">
                             <DeckJogWheel />
                         </div>
                     </main>

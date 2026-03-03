@@ -5,7 +5,7 @@ import { ChannelController, ChannelSubscription } from "@/lighting/channels/Chan
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import ChannelValue from "./ChannelValue";
+import { ChannelValue } from "@/lighting/components/ChannelValue";
 
 enum Mode {
     DMX = "lighting.channels.mode.dmx",
@@ -59,7 +59,7 @@ function Channel({ title, suscriptions }: ChannelProps) {
     return (
         <main className="h-full min-h-0 w-[66px] flex flex-col">
             <div
-                className={`p-1 cursor-grab active:cursor-grabbing module shrink-0 ${highlight ? "bg-red-500/10" : ""}`}
+                className={`p-1 cursor-grab active:cursor-grabbing bg-module shrink-0 ${highlight ? "bg-red-500/10" : ""}`}
             // onClick={() => {
             //     if (recording) onToggle?.(channel, value);
             // }}
@@ -214,7 +214,7 @@ export function ChannelsPanel() {
                                 key={tab}
                                 type="button"
                                 onClick={() => setMode(tab)}
-                                className={`module px-3 text-[11px] font-semibold flex items-center h-full border-0 border-t-2 cursor-pointer ${active ? "text-emerald-200 border-emerald-400" : "text-gray-500 hover:text-gray-300 border-transparent"}`}
+                                className={`bg-module px-3 text-[11px] font-semibold flex items-center h-full border-0 border-t-2 cursor-pointer ${active ? "text-emerald-200 border-emerald-400" : "text-gray-500 hover:text-gray-300 border-transparent"}`}
                             >
                                 {t(tab)}
                             </button>

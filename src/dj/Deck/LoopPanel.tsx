@@ -124,20 +124,20 @@ export function DeckLoopPanel() {
     const sizeEnabled = Boolean(data.track) && !busy;
     const arrowsEnabled = Boolean(data.track) && !busy;
     const inClass = inEnabled
-        ? "module text-[.6em] py-0.5 cursor-pointer active:bg-[#020409]! text-amber-500"
-        : "module text-[.6em] py-0.5 text-white/35 cursor-pointer";
+        ? "bg-module text-[.6em] py-0.5 cursor-pointer active:bg-[#020409]! text-amber-500"
+        : "bg-module text-[.6em] py-0.5 text-white/35 cursor-pointer";
     const outClass = outEnabled
-        ? `module text-[.6em] py-0.5 cursor-pointer active:bg-[#020409]! ${data.loop_active ? "text-amber-500" : "text-white"}`
-        : "module text-[.6em] py-0.5 text-white/35 cursor-pointer";
+        ? `bg-module text-[.6em] py-0.5 cursor-pointer active:bg-[#020409]! ${data.loop_active ? "text-amber-500" : "text-white"}`
+        : "bg-module text-[.6em] py-0.5 text-white/35 cursor-pointer";
     const reloopClass = reloopEnabled
-        ? "module py-0.5 text-[.6em] text-center cursor-pointer active:bg-[#020409]! text-amber-500"
-        : "module py-0.5 text-[.6em] text-center text-white/35 cursor-pointer";
+        ? "bg-module py-0.5 text-[.6em] text-center cursor-pointer active:bg-[#020409]! text-amber-500"
+        : "bg-module py-0.5 text-[.6em] text-center text-white/35 cursor-pointer";
     const sizeClass = sizeEnabled
-        ? `module flex flex-1 cursor-pointer active:bg-[#020409]! ${data.loop_active ? "text-amber-500" : "text-white"}`
-        : "module flex flex-1 text-white/35 cursor-pointer";
+        ? `bg-module flex flex-1 cursor-pointer active:bg-[#020409]! ${data.loop_active ? "text-amber-500" : "text-white"}`
+        : "bg-module flex flex-1 text-white/35 cursor-pointer";
     const arrowClass = arrowsEnabled
-        ? "module cursor-pointer active:bg-[#020409]! flex h-7"
-        : "module flex h-7 text-white/35 cursor-pointer";
+        ? "bg-module cursor-pointer active:bg-[#020409]! flex h-7"
+        : "bg-module flex h-7 text-white/35 cursor-pointer";
 
     return (
         <main className="flex flex-col p-px w-20 h-full">

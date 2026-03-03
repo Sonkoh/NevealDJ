@@ -84,6 +84,10 @@
   }
 }
 
+* {
+  user-select: none !important;
+}
+
 .drag-region {
   -webkit-app-region: drag;
   app-region: drag;
@@ -144,6 +148,8 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-module: #0e1116;
+  --color-module-1: #020409;
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -251,4 +257,12 @@
   font-family: "DSEG7 Classic", monospace;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
+}
+
+.filled {
+  font-variation-settings: 
+    'FILL' 1,
+    'wght' 400,
+    'GRAD' 0,
+    'opsz' 24;
 }

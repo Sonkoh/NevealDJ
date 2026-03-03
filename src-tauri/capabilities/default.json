@@ -86,10 +86,39 @@
     "core:window:allow-unmaximize",
     "core:window:allow-unminimize",
     "decorum:allow-show-snap-overlay",
-    "opener:allow-open-path",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [
+        {
+          "path": "$APPCONFIG/**"
+        }
+      ]
+    },
     "fs:allow-appconfig-read",
     "fs:allow-appconfig-write",
-    "fs:allow-read-text-file",
-    "fs:allow-write-text-file"
+    {
+      "identifier": "fs:allow-read-text-file",
+      "allow": [
+        {
+          "path": "$APPCONFIG/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [
+        {
+          "path": "$APPCONFIG/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-exists",
+      "allow": [
+        {
+          "path": "$APPCONFIG/**"
+        }
+      ]
+    }
   ]
 }

@@ -34,7 +34,7 @@ function VinylButton() {
     return (
         <main className="px-px pb-px">
             <button
-                className={`w-full module text-[.6em] font-semibold cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${data.vinyl ? activeStyles : inactiveStyles
+                className={`w-full bg-module text-[.6em] font-semibold cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${data.vinyl ? activeStyles : inactiveStyles
                     }`}
                 onClick={onClick}
             >
@@ -75,7 +75,7 @@ export function DeckSlipButton() {
     return (
         <main className="px-px pb-px">
             <button
-                className={`w-full module text-[.6em] font-semibold cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${data.slip ? activeStyles : inactiveStyles
+                className={`w-full bg-module text-[.6em] font-semibold cursor-pointer active:bg-[#020409]! flex items-center justify-center h-6 border-t-2 ${data.slip ? activeStyles : inactiveStyles
                     }`}
                 onClick={onClick}
             >

@@ -22,7 +22,7 @@ export function DeckEjectTrack() {
 
     return (
         <main className="p-px">
-            <button className={`w-full module text-[.6em] flex items-center justify-center h-6 border-t-2 text-white/20 enabled:text-white/90 enabled:border-white/70 enabled:active:bg-[#020409]! enabled:active:border-white text-white cursor-pointer`}
+            <button className={`w-full bg-module text-[.6em] flex items-center justify-center h-6 border-t-2 text-white/20 enabled:text-white/90 enabled:border-white/70 enabled:active:bg-[#020409]! enabled:active:border-white text-white cursor-pointer`}
                 onClick={handleEject}
                 disabled={!data.track}>
                 <span className="material-symbols-outlined text-[18px]!" style={{ fontVariationSettings: "'FILL' 1" }}>

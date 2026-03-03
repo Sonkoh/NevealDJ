@@ -86,7 +86,7 @@ function FadeTransition({ kind }: { kind: "in" | "out" }) {
 
     return (
         <div className="w-10 h-full">
-            <div className="module flex flex-col items-center gap-1 h-full">
+            <div className="bg-module flex flex-col items-center gap-1 h-full">
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"
                     viewBox="0 0 24 24" fill="none" className={iconClass}>
                     <path d="M6 15L18 9"

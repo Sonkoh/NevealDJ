@@ -106,7 +106,7 @@ function MixerEqualizator({ channel }: { channel: number }) {
     return (
         <div className="grid gap-1">
             <MixerTrimKnob channel={channel} />
-            <button onClick={() => setIsolator(!isolator)} className={`module w-full py-px text-center border-0 cursor-pointer font-semibold text-[.5em] ${isolator ? "text-blue-500/90" : "text-white/50"}`} title={t("mixer.eq.isolator")}>{t("mixer.eq.isolator.short")}</button>
+            <button onClick={() => setIsolator(!isolator)} className={`bg-module w-full py-px text-center border-0 cursor-pointer font-semibold text-[.5em] ${isolator ? "text-blue-500/90" : "text-white/50"}`} title={t("mixer.eq.isolator")}>{t("mixer.eq.isolator.short")}</button>
             <div className="flex gap-0.75">
                 <MixerLevelMeter channel={channel} />
                 <MixerEqualizatorKnobs channel={channel} />

@@ -1,0 +1,96 @@
+import DraggableWindow from "@/components/DraggableWindow";
+import { useLighting } from "@/lighting/Context";
+import { useNotify } from "@/notifications/NotificationsContext";
+import { appConfigDir, join } from "@tauri-apps/api/path";
+import { exists, mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
+import { useEffect, useMemo, useState } from "react";
+
+const WINDOW_WIDTH = 320;
+const WINDOW_HEIGHT = 53;
+
+function sanitizeSceneName(raw: string) {
+    const trimmed = raw.trim().replace(/\.nveal\.scene$/i, "").trim();
+    const cleaned = trimmed.replace(/[\\/:*?"<>|]+/g, "").trim();
+    return cleaned;
+}
+
+type AddSceneWindowProps = {
+    open: boolean;
+    onClose: () => void;
+};
+
+export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
+    const notify = useNotify();
+    const { scenesDir, refreshScenes, setSelectedScenePath } = useLighting();
+    const [name, setName] = useState("");
+    const [saving, setSaving] = useState(false);
+
+    useEffect(() => {
+        if (!open) return;
+        setName("");
+        setSaving(false);
+    }, [open]);
+
+    const handleSubmit = async () => {
+        if (saving) return;
+        const safeName = sanitizeSceneName(name);
+        if (!safeName) {
+            notify({ message: "Scene name is required", kind: "error" });
+            return;
+        }
+
+        setSaving(true);
+        try {
+            const baseDir = await appConfigDir();
+            const dir = scenesDir ?? await join(baseDir, "scenes");
+            await mkdir(dir, { recursive: true });
+            const filename = `${safeName}.nveal.scene`;
+            const path = await join(dir, filename);
+
+            if (await exists(path)) {
+                notify({ message: "Scene already exists", kind: "error" });
+                setSaving(false);
+                return;
+            }
+
+            await writeTextFile(path, "{}\n");
+            await refreshScenes();
+            setSelectedScenePath(path);
+            onClose();
+        } catch (error) {
+            console.warn("failed to create scene", error);
+            notify({ message: "Failed to create scene", kind: "error" });
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <DraggableWindow
+            open={open}
+            onClose={onClose}
+            title="Add Scene"
+            width={WINDOW_WIDTH}
+            height={WINDOW_HEIGHT}
+            initialPosition={{ y: 96 }}
+            contentClassName="flex gap-px"
+        >
+            <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="My Scene"
+                autoComplete="false"
+                className="module-1 border-0 px-2 py-1 text-sm text-gray-200 outline-none flex-1"
+                maxLength={24}
+            />
+            <div className="flex justify-end">
+                <button
+                    type="button"
+                    className="bg-module disabled:bg-module-1 disabled:text-gray-500 px-3 py-1 text-xs font-semibold cursor-pointer"
+                    onClick={handleSubmit}
+                    disabled={saving || name.length==0}
+                >Add Scene</button>
+            </div>
+        </DraggableWindow>
+    );
+}
