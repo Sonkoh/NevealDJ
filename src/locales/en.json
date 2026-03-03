@@ -79,5 +79,8 @@
   "window.restore": "Restore Window",
   "window.close": "Close",
   "lighting.channels.mode.channels": "Channels",
-  "lighting.channels.mode.dmx": "DMX"
+  "lighting.channels.mode.dmx": "DMX",
+  "lighting.channels.invalid_id": "Invalid lighting channel id.",
+  "lighting.channels.invalid_group": "Invalid lighting channel group.",
+  "lighting.channels.out_of_range": "Lighting channel index out of range."
 }

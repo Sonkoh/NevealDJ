@@ -18,6 +18,7 @@ type FaderProps = {
   snapToMinZonePx?: number;
   snapValue?: number;
   snapToValueZonePx?: number;
+  showHandle?: boolean;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -39,6 +40,7 @@ function Fader({
   snapToMinZonePx = 0,
   snapValue,
   snapToValueZonePx = 0,
+  showHandle = true,
 }: FaderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const safeMin = Number.isFinite(min) ? min : 0;
@@ -126,11 +128,13 @@ function Fader({
               <div key={idx} className="w-px h-4 bg-gray-500" />
             ))}
           </div>
-          <div
-            className={`absolute top-1/2 h-6 w-2 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10`}
-            style={{ left: `${normalized * 100}%` }}
-            title={title}
-          />
+          {showHandle ? (
+            <div
+              className={`absolute top-1/2 h-6 w-2 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10`}
+              style={{ left: `${normalized * 100}%` }}
+              title={title}
+            />
+          ) : null}
         </>
       ) : (
         <>
@@ -144,11 +148,13 @@ function Fader({
               ))
             })}
           </div>
-          <div
-            className={`absolute left-1/2 w-6 h-1.5 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 fader-tumb`}
-            style={{ top: `${(1 - normalized) * 100}%` }}
-            title={title}
-          />
+          {showHandle ? (
+            <div
+              className={`absolute left-1/2 w-6 h-1.5 bg-white rounded-xs shadow-lg -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 fader-tumb`}
+              style={{ top: `${(1 - normalized) * 100}%` }}
+              title={title}
+            />
+          ) : null}
         </>
       )}
     </div>

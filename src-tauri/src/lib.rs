@@ -61,7 +61,9 @@ pub fn run() {
         // Lighting 
 
         lighting::commands::state::get_lighting_state,
-        lighting::commands::state::set_lighting_state
+        lighting::commands::state::set_lighting_state,
+        lighting::commands::channels::get_lighting_channels,
+        lighting::commands::channels::set_lighting_channels
     ]);
 
     builder

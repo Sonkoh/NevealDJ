@@ -1,8 +1,9 @@
 import Fader from "@/components/Fader";
 import { NavSelect } from "@/components/NavSelect";
 import { useI18n } from "@/i18n";
+import { ChannelController, ChannelSubscription } from "@/lighting/channels/ChannelSystem";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import ChannelValue from "./ChannelValue";
 
@@ -30,9 +31,31 @@ enum DMXGroup {
     P = "P",
 }
 
-function Channel({ title }: { title: string }) {
-    const value = 0;
+type ChannelProps = {
+    title: string;
+    suscriptions: string[];
+};
+
+function Channel({ title, suscriptions }: ChannelProps) {
+    const controller = ChannelController.getInstance();
+    const subscriptionKey = useMemo(() => suscriptions.join("|"), [suscriptions]);
+    const subscription = useMemo(
+        () => new ChannelSubscription(controller, suscriptions),
+        [controller, subscriptionKey],
+    );
+    const [value, setValue] = useState<number | null>(() => subscription.getValue());
+    const showHandle = value != null;
+    const displayValue = value ?? 0;
     const highlight = false;
+
+    useEffect(() => {
+        subscription.ensureLoaded();
+        setValue(subscription.getValue());
+        return subscription.subscribe(() => {
+            setValue(subscription.getValue());
+        });
+    }, [subscription]);
+
     return (
         <main className="h-full min-h-0 w-[66px] flex flex-col">
             <div
@@ -47,13 +70,16 @@ function Channel({ title }: { title: string }) {
                 <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">
                     <ChannelValue value={value} />
                     <Fader
-                        value={value}
+                        value={displayValue}
                         height={"100%"}
                         ticks={25}
                         min={0}
                         max={255}
-                        onChange={(next) => false}
+                        onChange={(next) => {
+                            void subscription.setValue(next);
+                        }}
                         progressive
+                        showHandle={showHandle}
                     />
                 </div>
             </div>
@@ -154,12 +180,15 @@ function ChannelsView() {
 }
 
 function DMXView({ group }: { group: DMXGroup }) {
-    const items = Array.from({ length: 512 }, (_, index) => `${group}${index.toString().padStart(3, "0").slice(-3)}`);
+    const items = Array.from({ length: 512 }, (_, index) => {
+        const id = `${group}${index.toString().padStart(3, "0").slice(-3)}`;
+        return { id, label: `CH_${id}` };
+    });
     return (
         <VirtualChannelGrid
             items={items}
-            itemKey={(label) => label}
-            renderItem={(label) => <Channel title={label} />}
+            itemKey={(item) => item.id}
+            renderItem={(item) => <Channel title={item.label} suscriptions={[item.id]} />}
         />
     );
 }

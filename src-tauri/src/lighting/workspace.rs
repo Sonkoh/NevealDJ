@@ -6,6 +6,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use crate::lighting::channels::ChannelStore;
+
 const LIGHTING_STATE_BROADCAST_INTERVAL_MS: u64 = 50;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -23,6 +25,7 @@ impl Default for LightingState {
 pub struct Controller {
     state: Arc<RwLock<LightingState>>,
     version: Arc<AtomicU64>,
+    channels: Arc<RwLock<ChannelStore>>,
 }
 
 impl Controller {
@@ -30,6 +33,7 @@ impl Controller {
         Self {
             state: Arc::new(RwLock::new(LightingState::default())),
             version: Arc::new(AtomicU64::new(0)),
+            channels: Arc::new(RwLock::new(ChannelStore::new())),
         }
     }
 
@@ -39,6 +43,14 @@ impl Controller {
 
     pub async fn state_mut(&self) -> RwLockWriteGuard<'_, LightingState> {
         self.state.write().await
+    }
+
+    pub async fn channels(&self) -> RwLockReadGuard<'_, ChannelStore> {
+        self.channels.read().await
+    }
+
+    pub async fn channels_mut(&self) -> RwLockWriteGuard<'_, ChannelStore> {
+        self.channels.write().await
     }
 
     pub fn bump_version(&self) {
