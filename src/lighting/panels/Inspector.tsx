@@ -1,4 +1,8 @@
+import { useInspectorView } from "@/lighting/Context";
+import { DeviceInspector } from "./devices/DeviceInspector";
+
 export function InspectorPanel() {
+    const view = useInspectorView();
     return (
         <main className="flex flex-col gap-px h-full">
             <main className="h-6 flex">
@@ -15,7 +19,9 @@ export function InspectorPanel() {
                     </button>
                 </main> */}
             </main>
-            <div className="flex-1 module-1" id="lighting_inspector"></div>
+            <div className="flex-1 module-1" id="lighting_inspector">
+                {view.type === "device" ? <DeviceInspector device={view.device} /> : null}
+            </div>
         </main>
     );
 }

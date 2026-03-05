@@ -3,10 +3,10 @@ import { useLighting } from "@/lighting/Context";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 const WINDOW_WIDTH = 320;
-const WINDOW_HEIGHT = 53;
+const WINDOW_HEIGHT = 56;
 
 function sanitizeSceneName(raw: string) {
     const trimmed = raw.trim().replace(/\.nveal\.scene$/i, "").trim();
@@ -82,6 +82,11 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
         }
     };
 
+    const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        void handleSubmit();
+    };
+
     return (
         <DraggableWindow
             open={open}
@@ -90,25 +95,28 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
             width={WINDOW_WIDTH}
             height={WINDOW_HEIGHT}
             initialPosition={{ y: 96 }}
-            contentClassName="flex gap-px"
+            contentClassName="p-0"
         >
-            <input
-                ref={inputRef}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="My Scene"
-                autoComplete="false"
-                className="module-1 border-0 px-2 py-1 text-sm text-gray-200 outline-none flex-1"
-                maxLength={24}
-            />
-            <div className="flex justify-end">
-                <button
-                    type="button"
-                    className="bg-module disabled:bg-module-1 disabled:text-gray-500 px-3 py-1 text-xs font-semibold cursor-pointer"
-                    onClick={handleSubmit}
-                    disabled={saving || name.length==0}
-                >Add Scene</button>
-            </div>
+            <form onSubmit={handleFormSubmit} className="flex gap-px w-full">
+                <input
+                    ref={inputRef}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="My Scene"
+                    autoComplete="false"
+                    className="module-1 border-0 px-2 py-1 text-sm text-gray-200 outline-none flex-1"
+                    maxLength={24}
+                />
+                <div className="flex justify-end">
+                    <button
+                        type="submit"
+                        className="bg-module disabled:bg-module-1 disabled:text-gray-500 px-3 py-1 text-xs font-semibold cursor-pointer"
+                        disabled={saving || name.length == 0}
+                    >
+                        Add Scene
+                    </button>
+                </div>
+            </form>
         </DraggableWindow>
     );
 }

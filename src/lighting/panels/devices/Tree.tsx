@@ -1,7 +1,7 @@
-import { useLighting } from "@/lighting/Context";
+import { useDeviceSelectionActions, useInspectorActions, useLighting, useSelectedDevices } from "@/lighting/Context";
 import { useNotify } from "@/notifications/NotificationsContext";
 import type { SceneDevice, SceneFolder } from "@/lighting/scenes/SceneSystem";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 type FolderNode = {
@@ -16,6 +16,11 @@ type FlatNode = {
     label: string;
     depth: number;
     channel?: number;
+};
+
+type SelectionStats = {
+    total: number;
+    selected: number;
 };
 
 function buildTree(folders: SceneFolder[], devices: SceneDevice[]) {
@@ -92,6 +97,8 @@ function buildFlatNodes(
 export function Tree() {
     const { sceneData, sceneLoading, selectedScenePath, saveScene } = useLighting();
     const notify = useNotify();
+    const deviceSelection = useDeviceSelectionActions();
+    const selectedDevices = useSelectedDevices();
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
     const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
 
@@ -101,6 +108,63 @@ export function Tree() {
     }, [sceneData]);
 
     const rootLabel = sceneData?.title || "Root";
+    const selectedIds = useMemo(
+        () => new Set(selectedDevices.map((device) => device.id)),
+        [selectedDevices],
+    );
+    const devicesById = useMemo(() => {
+        const map = new Map<string, SceneDevice>();
+        if (!sceneData) return map;
+        for (const device of sceneData.devices) {
+            map.set(device.id, device);
+        }
+        return map;
+    }, [sceneData]);
+
+    const folderSelection = useMemo(() => {
+        const map = new Map<string, SelectionStats>();
+
+        const visit = (node: FolderNode): SelectionStats => {
+            let total = 0;
+            let selected = 0;
+
+            for (const device of node.devices) {
+                total += 1;
+                if (selectedIds.has(device.id)) selected += 1;
+            }
+
+            for (const child of node.children) {
+                const childStats = visit(child);
+                total += childStats.total;
+                selected += childStats.selected;
+            }
+
+            map.set(node.folder.id, { total, selected });
+            return { total, selected };
+        };
+
+        roots.forEach((node) => visit(node));
+        return map;
+    }, [roots, selectedIds]);
+
+    const rootSelection = useMemo(() => {
+        let total = 0;
+        let selected = 0;
+
+        for (const device of rootDevices) {
+            total += 1;
+            if (selectedIds.has(device.id)) selected += 1;
+        }
+
+        for (const node of roots) {
+            const stats = folderSelection.get(node.folder.id);
+            if (!stats) continue;
+            total += stats.total;
+            selected += stats.selected;
+        }
+
+        return { total, selected };
+    }, [rootDevices, roots, folderSelection, selectedIds]);
 
     const flatNodes = useMemo(
         () => buildFlatNodes(roots, rootDevices, expanded, rootLabel),
@@ -135,15 +199,15 @@ export function Tree() {
     };
 
     const createFolderLabel = (parentId: string | null) => {
-        if (!sceneData) return "New Folder";
+        if (!sceneData) return "New Group";
         const siblings = sceneData.folders.filter((folder) => (folder.parentId ?? null) === parentId);
-        const base = "New Folder";
+        const base = "New Group";
         if (!siblings.some((folder) => folder.label === base)) return base;
         let idx = 2;
-        while (siblings.some((folder) => folder.label === `${base} ${idx}`)) {
+        while (siblings.some((folder) => folder.label === `New Group ${idx}`)) {
             idx += 1;
         }
-        return `${base} ${idx}`;
+        return `New Group ${idx}`;
     };
 
     const handleCreateFolder = async (targetParentId?: string | null) => {
@@ -178,12 +242,51 @@ export function Tree() {
         setSelectedFolderId(id);
     };
 
+    const handlerAddDevice = async (
+        event: ReactMouseEvent<HTMLButtonElement>,
+        targetFolderId: string | null,
+    ) => {
+        event.stopPropagation();
+        if (!sceneData) {
+            notify({ message: "Select a scene first", kind: "error" });
+            return;
+        }
+        if (targetFolderId) {
+            setExpanded((prev) => {
+                const next = new Set(prev);
+                next.add(targetFolderId);
+                return next;
+            });
+        }
+        const id = typeof crypto !== "undefined" && "randomUUID" in crypto
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const device: SceneDevice = {
+            id,
+            label: "New Device",
+            channel: 1,
+            device_model: "",
+            properties: { position: { x: 0, y: 0 } },
+            ...(targetFolderId ? { folderId: targetFolderId } : {}),
+        };
+        const next = {
+            ...sceneData,
+            devices: [...sceneData.devices, device],
+        };
+        await saveScene(next);
+        deviceSelection.setSelection([device]);
+    };
+
     if (!selectedScenePath) return null;
 
     if (sceneLoading) return null;
 
     return (
-        <div ref={parentRef} className="h-full overflow-auto">
+        <div
+            ref={parentRef}
+            className="h-full overflow-auto"
+            onClick={() => deviceSelection.clear()}
+        >
             <div className="relative w-full" style={{ height: rowVirtualizer.getTotalSize() }}>
                 {rowVirtualizer.getVirtualItems().map((row) => {
                     const node = flatNodes[row.index];
@@ -194,19 +297,22 @@ export function Tree() {
                         const folderId = isFolder ? node.id.replace("folder:", "") : "";
                         const isOpen = isFolder ? expanded.has(folderId) : true;
                         const isSelected = isFolder
-                            ? selectedFolderId === folderId
-                            : selectedFolderId === null;
+                            ? (() => {
+                                const stats = folderSelection.get(folderId);
+                                return stats ? stats.total > 0 && stats.selected === stats.total : false;
+                            })()
+                            : rootSelection.total > 0 && rootSelection.selected === rootSelection.total;
                         const content = (
                             <div
-                                className={`w-full text-left flex items-center justify-between gap-2 py-0.5 px-2 border-0 text-gray-200 ${isFolder ? "module-1 hover:bg-white/5" : "module"
-                                    } ${isSelected ? "bg-white/10" : ""}`}
-                                style={{ paddingLeft: node.depth * 12 + 8 }}
+                                className={`w-full text-left flex items-center justify-between gap-2 py-0.5 px-2 border-0 text-gray-200 
+                                    ${isSelected ? "bg-module" : ""}`}
+                                style={{ paddingLeft: node.depth * 16 + 8 }}
                             >
                                 <div className="flex items-center gap-1">
-                                    <span className={`transition-transform origin-center duration-100 ${isOpen ? "rotate-90" : ""}`}>
+                                    {node.type === "folder" ? <span className={`transition-transform origin-center duration-100 ${isOpen ? "rotate-90" : ""}`}>
                                         <span className="material-symbols-outlined text-base!">
-                                        arrow_right
-                                    </span></span>
+                                            arrow_right
+                                        </span></span> : null}
                                     <span className={`truncate ${isFolder ? "" : "font-semibold"}`}>{node.label}</span>
                                 </div>
                                 <div className="flex items-center gap-1">
@@ -224,7 +330,7 @@ export function Tree() {
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={(event) => event.stopPropagation()}
+                                        onClick={(event) => handlerAddDevice(event, isFolder ? folderId : null)}
                                         className="text-xs text-gray-600 hover:text-gray-300 cursor-pointer flex items-center"
                                     >
                                         <span className="material-symbols-outlined text-[16px]!">
@@ -244,7 +350,8 @@ export function Tree() {
                                 {isFolder ? (
                                     <button
                                         type="button"
-                                        onClick={() => {
+                                        onClick={(event) => {
+                                            event.stopPropagation();
                                             setSelectedFolderId(folderId);
                                             toggleFolder(folderId);
                                         }}
@@ -255,7 +362,10 @@ export function Tree() {
                                 ) : (
                                     <button
                                         type="button"
-                                        onClick={() => setSelectedFolderId(null)}
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            setSelectedFolderId(null);
+                                        }}
                                         className="w-full border-0 p-0 bg-transparent cursor-pointer"
                                     >
                                         {content}
@@ -268,15 +378,42 @@ export function Tree() {
                     return (
                         <div
                             key={node.id}
-                            className="absolute left-0 w-full text-sm"
+                            className="absolute left-0 w-full text-sm h-7.5 flex items-center"
                             style={{ transform: `translateY(${row.start}px)` }}
                         >
-                            <div
-                                className="py-0.5 px-2 text-xs text-gray-300"
-                                style={{ paddingLeft: node.depth * 12 + 20 }}
-                            >
-                                {node.label} <span className="text-gray-500">CH {node.channel}</span>
-                            </div>
+                            {(() => {
+                                const deviceId = node.id.replace("device:", "");
+                                const isSelected = selectedIds.has(deviceId);
+                                return (
+                                    <div
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            const device = devicesById.get(deviceId);
+                                            if (!device) return;
+                                            if (event.shiftKey) {
+                                                deviceSelection.add(device);
+                                            } else {
+                                                deviceSelection.setSelection([device]);
+                                            }
+                                        }}
+                                        className={`py-0.5 px-2 text-gray-300 cursor-pointer w-full ${isSelected ? "bg-white/10" : ""}`}
+                                        style={{ paddingLeft: node.depth * 16 + 12 }}
+                                    >
+                                        <span className="inline-flex items-center rounded bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                pattern="[0-9]{0,3}"
+                                                value={"000"}
+                                                readOnly
+                                                tabIndex={-1}
+                                                className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
+                                            />
+                                        </span>
+                                        {node.label}
+                                    </div>
+                                );
+                            })()}
                         </div>
                     );
                 })}

@@ -1,9 +1,18 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode } from "react";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import { mkdir, readDir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useNotify } from "@/notifications/NotificationsContext";
-import { EMPTY_SCENE, normalizeScene, serializeScene, type SceneData, type SceneRaw } from "@/lighting/scenes/SceneSystem";
+import { EMPTY_SCENE, normalizeScene, serializeScene, type SceneData, type SceneRaw, type SceneDevice } from "@/lighting/scenes/SceneSystem";
 
 type SceneEntry = {
   name: string;
@@ -21,7 +30,150 @@ type LightingContextValue = {
   saveScene: (next: SceneData) => Promise<void>;
 };
 
+type DeviceSelectionStore = {
+  getSnapshot: () => SceneDevice[];
+  subscribe: (listener: () => void) => () => void;
+  setSelection: (next: SceneDevice[]) => void;
+  clear: () => void;
+  add: (device: SceneDevice) => void;
+  remove: (deviceId: string) => void;
+  toggle: (device: SceneDevice) => void;
+  isSelected: (deviceId: string) => boolean;
+};
+
+type InspectorView =
+  | { type: "none" }
+  | { type: "device"; device: SceneDevice };
+
+type InspectorStore = {
+  getSnapshot: () => InspectorView;
+  subscribe: (listener: () => void) => () => void;
+  setView: (next: InspectorView) => void;
+  clear: () => void;
+  showDevice: (device: SceneDevice) => void;
+};
+
 const LightingContext = createContext<LightingContextValue | null>(null);
+const DeviceSelectionContext = createContext<DeviceSelectionStore | null>(null);
+const InspectorContext = createContext<InspectorStore | null>(null);
+
+function createDeviceSelectionStore(onChange?: (devices: SceneDevice[]) => void): DeviceSelectionStore {
+  let selected: SceneDevice[] = [];
+  let selectedIds = new Set<string>();
+  const listeners = new Set<() => void>();
+
+  const emit = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+    onChange?.(selected);
+  };
+
+  const syncSelection = (next: SceneDevice[]) => {
+    const unique: SceneDevice[] = [];
+    const ids = new Set<string>();
+    for (const device of next) {
+      if (!device || typeof device.id !== "string") continue;
+      if (ids.has(device.id)) continue;
+      ids.add(device.id);
+      unique.push(device);
+    }
+
+    if (
+      unique.length === selected.length &&
+      unique.every((device, index) => selected[index]?.id === device.id)
+    ) {
+      return;
+    }
+
+    selected = unique;
+    selectedIds = ids;
+    emit();
+  };
+
+  const store: DeviceSelectionStore = {
+    getSnapshot: () => selected,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setSelection: (next) => {
+      syncSelection(next);
+    },
+    clear: () => {
+      if (selected.length === 0) return;
+      selected = [];
+      selectedIds = new Set();
+      emit();
+    },
+    add: (device) => {
+      if (!device || typeof device.id !== "string") return;
+      if (selectedIds.has(device.id)) return;
+      selected = [...selected, device];
+      selectedIds = new Set(selectedIds);
+      selectedIds.add(device.id);
+      emit();
+    },
+    remove: (deviceId) => {
+      if (!selectedIds.has(deviceId)) return;
+      selected = selected.filter((device) => device.id !== deviceId);
+      selectedIds = new Set(selectedIds);
+      selectedIds.delete(deviceId);
+      emit();
+    },
+    toggle: (device) => {
+      if (!device || typeof device.id !== "string") return;
+      if (selectedIds.has(device.id)) {
+        store.remove(device.id);
+      } else {
+        store.add(device);
+      }
+    },
+    isSelected: (deviceId) => selectedIds.has(deviceId),
+  };
+
+  return store;
+}
+
+function createInspectorStore(): InspectorStore {
+  let view: InspectorView = { type: "none" };
+  const listeners = new Set<() => void>();
+
+  const emit = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const setView = (next: InspectorView) => {
+    if (next.type === view.type) {
+      if (next.type === "device" && view.type === "device" && next.device !== view.device) {
+        view = next;
+        emit();
+      }
+      return;
+    }
+    view = next;
+    emit();
+  };
+
+  const store: InspectorStore = {
+    getSnapshot: () => view,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setView,
+    clear: () => setView({ type: "none" }),
+    showDevice: (device) => setView({ type: "device", device }),
+  };
+
+  return store;
+}
 
 export function LightingProvider({ children }: { children: ReactNode }) {
   const notify = useNotify();
@@ -31,6 +183,23 @@ export function LightingProvider({ children }: { children: ReactNode }) {
   const [sceneData, setSceneData] = useState<SceneData | null>(null);
   const [sceneRaw, setSceneRaw] = useState<SceneRaw>({});
   const [sceneLoading, setSceneLoading] = useState(false);
+  const deviceSelectionStoreRef = useRef<DeviceSelectionStore | null>(null);
+  const inspectorStoreRef = useRef<InspectorStore | null>(null);
+  if (!inspectorStoreRef.current) {
+    inspectorStoreRef.current = createInspectorStore();
+  }
+  const inspectorStore = inspectorStoreRef.current;
+  const handleSelectedDevicesChange = (devices: SceneDevice[]) => {
+    if (devices.length > 0) {
+      inspectorStore.setView({ type: "device", device: devices[0] });
+    } else {
+      inspectorStore.clear();
+    }
+  };
+  if (!deviceSelectionStoreRef.current) {
+    deviceSelectionStoreRef.current = createDeviceSelectionStore(handleSelectedDevicesChange);
+  }
+  const deviceSelectionStore = deviceSelectionStoreRef.current;
 
   const refreshScenes = useCallback(async () => {
     const baseDir = await appConfigDir();
@@ -101,6 +270,11 @@ export function LightingProvider({ children }: { children: ReactNode }) {
     void loadScene(selectedScenePath);
   }, [selectedScenePath, loadScene]);
 
+  useEffect(() => {
+    deviceSelectionStore.clear();
+    inspectorStore.clear();
+  }, [selectedScenePath, deviceSelectionStore, inspectorStore]);
+
   const value = useMemo(
     () => ({
       scenesDir,
@@ -116,7 +290,13 @@ export function LightingProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <LightingContext.Provider value={value}>{children}</LightingContext.Provider>
+    <LightingContext.Provider value={value}>
+      <InspectorContext.Provider value={inspectorStore}>
+        <DeviceSelectionContext.Provider value={deviceSelectionStore}>
+          {children}
+        </DeviceSelectionContext.Provider>
+      </InspectorContext.Provider>
+    </LightingContext.Provider>
   );
 }
 
@@ -126,4 +306,36 @@ export function useLighting() {
     throw new Error("useLighting must be used within LightingProvider");
   }
   return ctx;
+}
+
+export function useSelectedDevices() {
+  const store = useContext(DeviceSelectionContext);
+  if (!store) {
+    throw new Error("useSelectedDevices must be used within LightingProvider");
+  }
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+}
+
+export function useDeviceSelectionActions() {
+  const store = useContext(DeviceSelectionContext);
+  if (!store) {
+    throw new Error("useDeviceSelectionActions must be used within LightingProvider");
+  }
+  return store;
+}
+
+export function useInspectorView() {
+  const store = useContext(InspectorContext);
+  if (!store) {
+    throw new Error("useInspectorView must be used within LightingProvider");
+  }
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+}
+
+export function useInspectorActions() {
+  const store = useContext(InspectorContext);
+  if (!store) {
+    throw new Error("useInspectorActions must be used within LightingProvider");
+  }
+  return store;
 }
