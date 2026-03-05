@@ -1,7 +1,8 @@
 import { useNotify } from "@/notifications/NotificationsContext";
 import { invoke } from "@/tauri/invoke";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/i18n";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 type DirectoryNode = {
     name: string;
@@ -176,32 +177,63 @@ function BrowserNode({ path, setPath } : { path: string|null, setPath: React.Dis
         );
     }, [t]);
 
-    const render = (node: DirectoryNode, depth = 0) => (
-        <div key={node.path} className="text-sm">
-            <button
-                onClick={() => {
-                    setPath(node.path);
-                    void toggleNode(node);
-                }}
-                className={`w-full text-left flex items-center gap-2 py-0.5 px-2 border-0 cursor-pointer ${
-                    path === node.path
-                        ? "module"
-                        : "text-gray-200 module-1 hover:bg-white/5"
-                }`}
-                style={{ paddingLeft: depth * 12 + 8 }}
-            >
-                <span className="text-xs">{node.isExpanded ? "v" : ">"}</span>
-                <span className="truncate">{node.name}</span>
-                {node.isLoading && (
-                    <span className="text-[10px] text-gray-400">{t("common.loadingShort")}</span>
-                )}
-            </button>
-            {node.isExpanded && node.children?.map((child) => render(child, depth + 1))}
+    const flatNodes = useMemo(() => {
+        const list: Array<{ node: DirectoryNode; depth: number }> = [];
+        const walk = (node: DirectoryNode, depth: number) => {
+            list.push({ node, depth });
+            if (!node.isExpanded || !node.children) return;
+            node.children.forEach((child) => walk(child, depth + 1));
+        };
+        walk(rootNode, 0);
+        return list;
+    }, [rootNode]);
+
+    const parentRef = useRef<HTMLDivElement | null>(null);
+    const rowVirtualizer = useVirtualizer({
+        count: flatNodes.length,
+        getScrollElement: () => parentRef.current,
+        estimateSize: () => 26,
+        overscan: 8,
+    });
+
+    const virtualRows = rowVirtualizer.getVirtualItems();
+    const totalSize = rowVirtualizer.getTotalSize();
+
+    return (
+        <div ref={parentRef} className="h-full overflow-auto">
+            <div className="relative w-full" style={{ height: totalSize }}>
+                {virtualRows.map((row) => {
+                    const { node, depth } = flatNodes[row.index];
+                    return (
+                        <div
+                            key={node.path}
+                            className="absolute left-0 w-full text-sm"
+                            style={{ transform: `translateY(${row.start}px)` }}
+                        >
+                            <button
+                                onClick={() => {
+                                    setPath(node.path);
+                                    void toggleNode(node);
+                                }}
+                                className={`w-full text-left flex items-center gap-2 py-0.5 px-2 border-0 cursor-pointer ${
+                                    path === node.path
+                                        ? "module"
+                                        : "text-gray-200 module-1 hover:bg-white/5"
+                                }`}
+                                style={{ paddingLeft: depth * 12 + 8 }}
+                            >
+                                <span className="text-xs">{node.isExpanded ? "v" : ">"}</span>
+                                <span className="truncate">{node.name}</span>
+                                {node.isLoading && (
+                                    <span className="text-[10px] text-gray-400">{t("common.loadingShort")}</span>
+                                )}
+                            </button>
+                        </div>
+                    );
+                })}
+            </div>
         </div>
     );
-
-    return render(rootNode);
 }
 
 export default BrowserNode;
-

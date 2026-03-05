@@ -3,7 +3,7 @@ import { useLighting } from "@/lighting/Context";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const WINDOW_WIDTH = 320;
 const WINDOW_HEIGHT = 53;
@@ -12,6 +12,14 @@ function sanitizeSceneName(raw: string) {
     const trimmed = raw.trim().replace(/\.nveal\.scene$/i, "").trim();
     const cleaned = trimmed.replace(/[\\/:*?"<>|]+/g, "").trim();
     return cleaned;
+}
+
+function toSnakeCase(raw: string) {
+    return raw
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
 }
 
 type AddSceneWindowProps = {
@@ -24,11 +32,16 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
     const { scenesDir, refreshScenes, setSelectedScenePath } = useLighting();
     const [name, setName] = useState("");
     const [saving, setSaving] = useState(false);
+    const inputRef = useRef<HTMLInputElement | null>(null);
 
     useEffect(() => {
         if (!open) return;
         setName("");
         setSaving(false);
+        const focusTimer = window.setTimeout(() => {
+            inputRef.current?.focus();
+        }, 0);
+        return () => window.clearTimeout(focusTimer);
     }, [open]);
 
     const handleSubmit = async () => {
@@ -44,7 +57,8 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
             const baseDir = await appConfigDir();
             const dir = scenesDir ?? await join(baseDir, "scenes");
             await mkdir(dir, { recursive: true });
-            const filename = `${safeName}.nveal.scene`;
+            const base = toSnakeCase(safeName) || "scene";
+            const filename = `${base}-${Date.now()}.nveal.scene`;
             const path = await join(dir, filename);
 
             if (await exists(path)) {
@@ -53,7 +67,10 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
                 return;
             }
 
-            await writeTextFile(path, "{}\n");
+            await writeTextFile(
+                path,
+                JSON.stringify({ title: safeName, devices: [], folders: [] }, null, 2),
+            );
             await refreshScenes();
             setSelectedScenePath(path);
             onClose();
@@ -76,6 +93,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
             contentClassName="flex gap-px"
         >
             <input
+                ref={inputRef}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="My Scene"

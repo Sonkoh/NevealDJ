@@ -4,6 +4,8 @@ import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { Group, Panel, Separator, type Layout, useGroupRef } from "react-resizable-panels";
 import { ChannelsPanel } from "./panels/Channels";
 import { WorkspacePanel } from "./panels/workspace/panel";
+import { InspectorPanel } from "./panels/Inspector";
+import { DevicesPanel } from "./panels/devices/panel";
 
 type LayoutKey = "columns" | "leftColumn" | "rightColumn" | "rightTopRow" | "rightBottomRow";
 type LayoutState = Partial<Record<LayoutKey, Layout>>;
@@ -190,7 +192,7 @@ function LightingPanels() {
           onLayoutChange={handleLeftColumnLayoutChange}
         >
           <Panel id="lighting-panel-left-top" defaultSize={70} minSize={30} className="min-h-0 module-1">
-            d
+            <DevicesPanel />
           </Panel>
 
           <Separator className="panel-resize-handle" />
@@ -230,7 +232,7 @@ function LightingPanels() {
                 maxSize={300}
                 className="min-w-0 module-1"
               >
-                b
+                <InspectorPanel />
               </Panel>
             </Group>
           </Panel>
