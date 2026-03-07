@@ -1,4 +1,5 @@
-import { useDeviceSelectionActions, useInspectorActions, useLighting, useSelectedDevices } from "@/lighting/Context";
+import { useDeviceSelectionActions, useLighting, useSelectedDevices } from "@/lighting/Context";
+import { DMXGroup } from "@/lighting/Channels";
 import { useNotify } from "@/notifications/NotificationsContext";
 import type { SceneDevice, SceneFolder } from "@/lighting/scenes/SceneSystem";
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
@@ -16,6 +17,7 @@ type FlatNode = {
     label: string;
     depth: number;
     channel?: number;
+    channels_group?: DMXGroup;
 };
 
 type SelectionStats = {
@@ -71,6 +73,7 @@ function buildFlatNodes(
             label: device.label,
             depth,
             channel: device.channel,
+            channels_group: device.channels_group,
         });
     };
 
@@ -264,7 +267,8 @@ export function Tree() {
         const device: SceneDevice = {
             id,
             label: "New Device",
-            channel: 1,
+            channel: 0,
+            channels_group: DMXGroup.A,
             device_model: "",
             properties: { position: { x: 0, y: 0 } },
             ...(targetFolderId ? { folderId: targetFolderId } : {}),
@@ -403,11 +407,11 @@ export function Tree() {
                                             <input
                                                 type="text"
                                                 inputMode="numeric"
-                                                pattern="[0-9]{0,3}"
-                                                value={"000"}
+                                                pattern="[A-P][0-9]{3}"
+                                                value={`${node.channels_group ?? DMXGroup.A}${String(node.channel ?? 0).padStart(3, "0").slice(-3)}`}
                                                 readOnly
                                                 tabIndex={-1}
-                                                className="border-0 bg-transparent w-[3.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
+                                                className="border-0 bg-transparent w-[4.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"
                                             />
                                         </span>
                                         {node.label}

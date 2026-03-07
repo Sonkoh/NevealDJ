@@ -1,3 +1,5 @@
+import { DMXGroup, isDMXGroup } from "../Channels";
+
 export type DeviceProperties = {
   size?: {
     width?: number;
@@ -13,6 +15,7 @@ export type SceneDevice = {
   id: string;
   label: string;
   channel: number;
+  channels_group: DMXGroup;
   device_model: string;
   properties: DeviceProperties;
   folderId?: string | null;
@@ -48,6 +51,7 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
   if (!id) return null;
   const label = typeof raw.label === "string" ? raw.label : id;
   const channel = toNumber(raw.channel, 0);
+  const channelsGroup = isDMXGroup(raw.channels_group) ? raw.channels_group : DMXGroup.A;
   const deviceModel = typeof raw.device_model === "string" ? raw.device_model : "";
 
   const propsRaw = isRecord(raw.properties) ? raw.properties : {};
@@ -76,6 +80,7 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
     id,
     label,
     channel,
+    channels_group: channelsGroup,
     device_model: deviceModel,
     properties,
     ...(folderId !== undefined ? { folderId } : {}),

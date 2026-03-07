@@ -184,14 +184,14 @@ function LightingPanels() {
       groupRef={columnsGroupRef}
       onLayoutChange={(layout) => saveLayout("columns", layout)}
     >
-      <Panel id="lighting-column-left" defaultSize={250} minSize={200} maxSize={300} className="min-w-0">
+      <Panel id="lighting-column-left" defaultSize={250} minSize={250} maxSize={300} className="min-w-0">
         <Group
           orientation="vertical"
           className="h-full"
           groupRef={leftColumnGroupRef}
           onLayoutChange={handleLeftColumnLayoutChange}
         >
-          <Panel id="lighting-panel-left-top" defaultSize={70} minSize={30} className="min-h-0 module-1">
+          <Panel id="lighting-panel-left-top" defaultSize={210} minSize={210} className="min-h-0 module-1">
             <DevicesPanel />
           </Panel>
 
@@ -228,7 +228,7 @@ function LightingPanels() {
               <Panel
                 id="lighting-panel-right"
                 defaultSize={250}
-                minSize={200}
+                minSize={230}
                 maxSize={300}
                 className="min-w-0 module-1"
               >

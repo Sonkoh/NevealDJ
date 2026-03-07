@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@fontsource/nunito/400.css";
 @import "@fontsource/nunito/600.css";
+@import "@fontsource/nunito/700.css";
+@import "@fontsource/nunito/800.css";
+@import "@fontsource/nunito/900.css";
 @import "material-symbols/rounded.css";
 @import "material-symbols/outlined.css";
 @import "tw-animate-css";
@@ -127,11 +130,17 @@
 
 *::-webkit-scrollbar {
   width: 4px;
+  height: 6px;
 }
 
 *::-webkit-scrollbar-thumb {
   background-color: rgba(255, 255, 255, 0.6);
   border-radius: 2px;
+}
+
+*::selection {
+  background: #ffffffee;
+  color: #31363c;
 }
 
 @theme inline {
@@ -265,4 +274,37 @@
     'wght' 400,
     'GRAD' 0,
     'opsz' 24;
+}
+
+@keyframes ambient-bg-shift {
+  0% {
+    background-position: 22% 18%, 72% 16%, 50% 52%;
+  }
+  50% {
+    background-position: 28% 24%, 64% 20%, 54% 46%;
+  }
+  100% {
+    background-position: 20% 14%, 76% 12%, 46% 56%;
+  }
+}
+
+.ambient-bg-layer {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  background-image:
+    radial-gradient(circle at 25% 20%, rgba(109, 211, 255, 0.16), transparent 40%),
+    radial-gradient(circle at 70% 15%, rgba(246, 211, 79, 0.12), transparent 45%),
+    radial-gradient(circle at 50% 50%, rgba(255, 138, 217, 0.1), transparent 50%);
+  background-size: 140% 140%;
+  background-repeat: no-repeat;
+  animation: ambient-bg-shift 18s ease-in-out infinite alternate;
+  will-change: background-position;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-bg-layer {
+    animation: none;
+    transform: none;
+  }
 }

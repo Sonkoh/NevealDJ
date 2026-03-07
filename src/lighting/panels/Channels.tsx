@@ -1,6 +1,7 @@
 import Fader from "@/components/Fader";
 import { NavSelect } from "@/components/NavSelect";
 import { useI18n } from "@/i18n";
+import { DMXGroup, DMX_GROUP_VALUES } from "@/lighting/Channels";
 import { ChannelController, ChannelSubscription } from "@/lighting/channels/ChannelSystem";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,25 +11,6 @@ import { ChannelValue } from "@/lighting/components/ChannelValue";
 enum Mode {
     DMX = "lighting.channels.mode.dmx",
     Channels = "lighting.channels.mode.channels",
-}
-
-enum DMXGroup {
-    A = "A",
-    B = "B",
-    C = "C",
-    D = "D",
-    E = "E",
-    F = "F",
-    G = "G",
-    H = "H",
-    I = "I",
-    J = "J",
-    K = "K",
-    L = "L",
-    M = "M",
-    N = "N",
-    O = "O",
-    P = "P",
 }
 
 type ChannelProps = {
@@ -198,7 +180,7 @@ export function ChannelsPanel() {
     const [mode, setMode] = useState<Mode>(Mode.Channels);
     const [dmxGroup, setDmxGroup] = useState<DMXGroup>(DMXGroup.A);
     const handleChangeGroup = (value: string): void => {
-        if (Object.values(DMXGroup).includes(value as DMXGroup)) {
+        if (DMX_GROUP_VALUES.includes(value as DMXGroup)) {
             setDmxGroup(value as DMXGroup);
         }
     };
@@ -227,7 +209,7 @@ export function ChannelsPanel() {
                         onValueChange={handleChangeGroup}
                         value={dmxGroup as string}
                         data-tauri-drag-region="false"
-                        items={Object.values(DMXGroup).map((group, i) => ({ value: group, content: `DMX ${group} (${i + 1})`, selected: dmxGroup == group }))}
+                        items={DMX_GROUP_VALUES.map((group, i) => ({ value: group, content: `DMX ${group} (${i + 1})`, selected: dmxGroup == group }))}
                     /> : null}
                 </div>
             </div>

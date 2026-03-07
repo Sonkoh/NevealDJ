@@ -12,6 +12,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <I18nProvider>
         <NotificationsProvider>
           <App />
+          <div className="ambient-bg-layer opacity-40 pointer-events-none" />
         </NotificationsProvider>
       </I18nProvider>
     </ConfigProvider>
