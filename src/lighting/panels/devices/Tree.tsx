@@ -270,7 +270,7 @@ export function Tree() {
             channel: 0,
             channels_group: DMXGroup.A,
             device_model: "",
-            properties: { position: { x: 0, y: 0 } },
+            properties: { position: { x: 0, y: 0, z: 0 } },
             ...(targetFolderId ? { folderId: targetFolderId } : {}),
         };
         const next = {

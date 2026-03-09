@@ -8,6 +8,7 @@ export type DeviceProperties = {
   position: {
     x: number;
     y: number;
+    z?: number;
   };
 };
 
@@ -27,9 +28,18 @@ export type SceneFolder = {
   parentId?: string | null;
 };
 
+export type SceneDecoration = {
+  id: string;
+  label: string;
+  decoration_model: string;
+  properties: DeviceProperties;
+  folderId?: string | null;
+};
+
 export type SceneData = {
   title?: string;
   devices: SceneDevice[];
+  decorations: SceneDecoration[];
   folders: SceneFolder[];
 };
 
@@ -59,6 +69,7 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
   const position = {
     x: toNumber(posRaw.x, DEFAULT_POSITION.x),
     y: toNumber(posRaw.y, DEFAULT_POSITION.y),
+    z: toNumber(posRaw.z, 0),
   };
   const sizeRaw = isRecord(propsRaw.size) ? propsRaw.size : undefined;
   const size = sizeRaw
@@ -87,6 +98,45 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
   };
 }
 
+function normalizeDecoration(raw: unknown): SceneDecoration | null {
+  if (!isRecord(raw)) return null;
+  const id = typeof raw.id === "string" ? raw.id : "";
+  if (!id) return null;
+  const label = typeof raw.label === "string" ? raw.label : id;
+  const decorationModel = typeof raw.decoration_model === "string" ? raw.decoration_model : "";
+
+  const propsRaw = isRecord(raw.properties) ? raw.properties : {};
+  const posRaw = isRecord(propsRaw.position) ? propsRaw.position : {};
+  const position = {
+    x: toNumber(posRaw.x, DEFAULT_POSITION.x),
+    y: toNumber(posRaw.y, DEFAULT_POSITION.y),
+    z: toNumber(posRaw.z, 0),
+  };
+  const sizeRaw = isRecord(propsRaw.size) ? propsRaw.size : undefined;
+  const size = sizeRaw
+    ? {
+        width: Number.isFinite(sizeRaw.width) ? Number(sizeRaw.width) : undefined,
+        height: Number.isFinite(sizeRaw.height) ? Number(sizeRaw.height) : undefined,
+      }
+    : undefined;
+
+  const folderId = typeof raw.folderId === "string"
+    ? raw.folderId
+    : raw.folderId == null
+      ? null
+      : undefined;
+
+  const properties: DeviceProperties = size ? { position, size } : { position };
+
+  return {
+    id,
+    label,
+    decoration_model: decorationModel,
+    properties,
+    ...(folderId !== undefined ? { folderId } : {}),
+  };
+}
+
 function normalizeFolder(raw: unknown): SceneFolder | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === "string" ? raw.id : "";
@@ -109,16 +159,20 @@ export function normalizeScene(raw: unknown): { data: SceneData; raw: SceneRaw }
   const rawObject: SceneRaw = isRecord(raw) ? (raw as SceneRaw) : {};
   const title = typeof rawObject.title === "string" ? rawObject.title : undefined;
   const devicesRaw = Array.isArray(rawObject.devices) ? rawObject.devices : [];
+  const decorationsRaw = Array.isArray(rawObject.decorations) ? rawObject.decorations : [];
   const foldersRaw = Array.isArray(rawObject.folders) ? rawObject.folders : [];
 
   const devices = devicesRaw
     .map(normalizeDevice)
     .filter((device): device is SceneDevice => device !== null);
+  const decorations = decorationsRaw
+    .map(normalizeDecoration)
+    .filter((decoration): decoration is SceneDecoration => decoration !== null);
   const folders = foldersRaw
     .map(normalizeFolder)
     .filter((folder): folder is SceneFolder => folder !== null);
 
-  return { data: { title, devices, folders }, raw: rawObject };
+  return { data: { title, devices, decorations, folders }, raw: rawObject };
 }
 
 export function serializeScene(raw: SceneRaw, data: SceneData): SceneRaw {
@@ -126,8 +180,9 @@ export function serializeScene(raw: SceneRaw, data: SceneData): SceneRaw {
     ...raw,
     ...(data.title !== undefined ? { title: data.title } : {}),
     devices: data.devices,
+    decorations: data.decorations,
     folders: data.folders,
   };
 }
 
-export const EMPTY_SCENE: SceneData = { title: undefined, devices: [], folders: [] };
+export const EMPTY_SCENE: SceneData = { title: undefined, devices: [], decorations: [], folders: [] };

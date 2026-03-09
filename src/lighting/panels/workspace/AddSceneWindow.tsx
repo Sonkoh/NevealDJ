@@ -69,7 +69,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
 
             await writeTextFile(
                 path,
-                JSON.stringify({ title: safeName, devices: [], folders: [] }, null, 2),
+                JSON.stringify({ title: safeName, devices: [], decorations: [], folders: [] }, null, 2),
             );
             await refreshScenes();
             setSelectedScenePath(path);

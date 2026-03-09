@@ -1,6 +1,7 @@
 import { PAR_LED } from "../../Categories";
 import { Channels } from "../../Channel";
-import { DeviceModel } from "../../DeviceModel";
+import { DeviceModel, type DeviceRenderContext } from "../../DeviceModel";
+import * as THREE from "three";
 
 export default class extends DeviceModel {
     public static ID = "PAR_LED_1";
@@ -11,4 +12,35 @@ export default class extends DeviceModel {
         Channels.Green,
         Channels.Blue
     ];
+
+    public static async render({ position }: DeviceRenderContext): Promise<THREE.Object3D> {
+        const group = new THREE.Group();
+        const bodyGeometry = new THREE.BoxGeometry(1, 1, 1);
+        const bodyMaterial = new THREE.MeshStandardMaterial({
+            color: "#3a3f52",
+            roughness: 0.6,
+            metalness: 0.2,
+        });
+        const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+        body.position.set(position.x + 0.5, position.y + 0.5, position.z + 0.5);
+
+        const lensGeometry = new THREE.CircleGeometry(0.32, 24);
+        const lensMaterial = new THREE.MeshStandardMaterial({
+            color: "#2f8dff",
+            emissive: "#173a73",
+            roughness: 0.45,
+            metalness: 0.1,
+        });
+        const lens = new THREE.Mesh(lensGeometry, lensMaterial);
+        lens.position.set(position.x + 0.5, position.y + 0.5, position.z + 1.01);
+
+        const edges = new THREE.LineSegments(
+            new THREE.EdgesGeometry(bodyGeometry),
+            new THREE.LineBasicMaterial({ color: "#0b1526", transparent: true, opacity: 0.95 }),
+        );
+        body.add(edges);
+        group.add(body, lens);
+
+        return group;
+    }
 }
