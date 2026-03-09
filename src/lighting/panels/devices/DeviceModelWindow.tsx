@@ -182,9 +182,9 @@ export default function DeviceModelWindow({
                                         onSelect(focusedModel.id);
                                     }}
                                     disabled={!focusedModel}
-                                    className="cursor-pointer disabled:cursor-default disabled:text-gray-600 text-gray-400 hover:text-gray-300 bg-module px-2 text-[.7em] font-bold"
+                                    className="cursor-pointer disabled:cursor-default disabled:text-gray-600 text-gray-400 hover:text-gray-300 bg-module px-2 text-[.8em] font-bold"
                                 >
-                                    SET
+                                    Set
                                 </button>
                             </main>
                             <main className="flex flex-col gap-2">

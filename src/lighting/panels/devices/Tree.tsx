@@ -306,44 +306,15 @@ export function Tree() {
                                 return stats ? stats.total > 0 && stats.selected === stats.total : false;
                             })()
                             : rootSelection.total > 0 && rootSelection.selected === rootSelection.total;
-                        const content = (
-                            <div
-                                className={`w-full text-left flex items-center justify-between gap-2 py-0.5 px-2 border-0 text-gray-200 
-                                    ${isSelected ? "bg-module" : ""}`}
-                                style={{ paddingLeft: node.depth * 16 + 8 }}
-                            >
-                                <div className="flex items-center gap-1">
-                                    {node.type === "folder" ? <span className={`transition-transform origin-center duration-100 ${isOpen ? "rotate-90" : ""}`}>
-                                        <span className="material-symbols-outlined text-base!">
-                                            arrow_right
-                                        </span></span> : null}
-                                    <span className={`truncate ${isFolder ? "" : "font-semibold"}`}>{node.label}</span>
-                                </div>
-                                <div className="flex items-center gap-1">
-                                    <button
-                                        type="button"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            void handleCreateFolder(isFolder ? folderId : null);
-                                        }}
-                                        className="text-xs text-gray-600 hover:text-gray-300 cursor-pointer flex items-center"
-                                    >
-                                        <span className="material-symbols-outlined text-[16px]!">
-                                            create_new_folder
-                                        </span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={(event) => handlerAddDevice(event, isFolder ? folderId : null)}
-                                        className="text-xs text-gray-600 hover:text-gray-300 cursor-pointer flex items-center"
-                                    >
-                                        <span className="material-symbols-outlined text-[16px]!">
-                                            add_2
-                                        </span>
-                                    </button>
-                                </div>
-                            </div>
-                        );
+                        const handleNodeClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+                            event.stopPropagation();
+                            if (isFolder) {
+                                setSelectedFolderId(folderId);
+                                toggleFolder(folderId);
+                                return;
+                            }
+                            setSelectedFolderId(null);
+                        };
 
                         return (
                             <div
@@ -351,30 +322,46 @@ export function Tree() {
                                 className="absolute left-0 w-full text-sm"
                                 style={{ transform: `translateY(${row.start}px)` }}
                             >
-                                {isFolder ? (
+                                <div
+                                    className={`w-full text-left flex items-center justify-between gap-2 py-0.5 px-2 text-gray-200 
+                                    ${isSelected ? "bg-module" : ""}`}
+                                    style={{ paddingLeft: node.depth * 16 + 8 }}
+                                >
                                     <button
                                         type="button"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            setSelectedFolderId(folderId);
-                                            toggleFolder(folderId);
-                                        }}
-                                        className="w-full border-0 p-0 bg-transparent cursor-pointer"
+                                        onClick={handleNodeClick}
+                                        className="min-w-0 flex-1 border-0 p-0 bg-transparent cursor-pointer flex items-center gap-1 text-left text-inherit"
                                     >
-                                        {content}
+                                        {node.type === "folder" ? <span className={`transition-transform origin-center duration-100 ${isOpen ? "rotate-90" : ""}`}>
+                                            <span className="material-symbols-outlined text-base!">
+                                                arrow_right
+                                            </span></span> : null}
+                                        <span className={`truncate ${isFolder ? "" : "font-semibold"}`}>{node.label}</span>
                                     </button>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            setSelectedFolderId(null);
-                                        }}
-                                        className="w-full border-0 p-0 bg-transparent cursor-pointer"
-                                    >
-                                        {content}
-                                    </button>
-                                )}
+                                    <div className="flex items-center gap-1">
+                                        <button
+                                            type="button"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                void handleCreateFolder(isFolder ? folderId : null);
+                                            }}
+                                            className="text-xs text-gray-600 hover:text-gray-300 cursor-pointer flex items-center"
+                                        >
+                                            <span className="material-symbols-outlined text-[16px]!">
+                                                create_new_folder
+                                            </span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={(event) => handlerAddDevice(event, isFolder ? folderId : null)}
+                                            className="text-xs text-gray-600 hover:text-gray-300 cursor-pointer flex items-center"
+                                        >
+                                            <span className="material-symbols-outlined text-[16px]!">
+                                                add_2
+                                            </span>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
                         );
                     }

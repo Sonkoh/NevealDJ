@@ -4,9 +4,18 @@ import { useNotify } from "@/notifications/NotificationsContext";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AddSceneWindow from "./AddSceneWindow";
+import { Editor } from "./Editor";
 
 export function WorkspacePanel() {
-    const { scenes, scenesDir, selectedScenePath, setSelectedScenePath, refreshScenes } = useLighting();
+    const {
+        scenes,
+        scenesDir,
+        selectedScenePath,
+        setSelectedScenePath,
+        editMode,
+        setEditMode,
+        refreshScenes,
+    } = useLighting();
     const notify = useNotify();
     const NONE_VALUE = "__none__";
     const ADD_VALUE = "__add_scene__";
@@ -51,6 +60,7 @@ export function WorkspacePanel() {
 
     const handleSceneChange = (value: string) => {
         if (value === NONE_VALUE) {
+            setEditMode(false);
             setSelectedScenePath(null);
             lastValidSelectionRef.current = null;
             return;
@@ -63,6 +73,7 @@ export function WorkspacePanel() {
             setAddSceneOpen(true);
             return;
         }
+        setEditMode(false);
         setSelectedScenePath(value || null);
         lastValidSelectionRef.current = value || null;
     };
@@ -89,20 +100,29 @@ export function WorkspacePanel() {
                         items={items}
                     />
                 </div>
-                <main>
-                    <button
-                        type="button"
-                        onClick={handleOpenScenesFolder}
-                        className="bg-module flex size-6 items-center justify-center cursor-pointer active:!bg-[#020409]"
-                    >
-                        <span className="material-symbols-outlined text-[14px]! filled">
-                            folder
-                        </span>
-                    </button>
-                </main>
+                <button
+                    type="button"
+                    onClick={() => setEditMode(!editMode)}
+                    className={`${editMode ? "bg-module-1 text-gray-400" : "bg-module"} flex items-center justify-center cursor-pointer text-sm px-2 active:bg-module-1`}
+                >
+                    Edit Mode
+                </button>
+                <button
+                    type="button"
+                    onClick={handleOpenScenesFolder}
+                    className="bg-module flex size-6 items-center justify-center cursor-pointer active:bg-module-1"
+                >
+                    <span className="material-symbols-outlined text-[14px]! filled">
+                        folder
+                    </span>
+                </button>
             </main>
-            <div className="flex-1 module-1">
-                asd
+            <div className="flex-1">
+                {selectedScenePath != null ?
+                    <Editor/>
+                    : <div className="flex items-center justify-center text-gray-400 h-full">
+                        No scene loaded
+                    </div>}
             </div>
             <AddSceneWindow open={addSceneOpen} onClose={() => setAddSceneOpen(false)} />
         </main>

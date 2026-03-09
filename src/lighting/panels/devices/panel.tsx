@@ -9,7 +9,7 @@ export function DevicesPanel() {
                     <button
                         type="button"
                         // onClick={handleOpenScenesFolder}
-                        className="bg-module flex h-6 text-[12px] px-2 text-gray-400 font-black items-center justify-center cursor-pointer active:!bg-[#020409]"
+                        className="bg-module flex h-6 text-[12px] px-2 text-gray-400 font-bold items-center justify-center cursor-pointer active:bg-module-1"
                     >Auto</button>
                 </main>
             </main>

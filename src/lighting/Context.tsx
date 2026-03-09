@@ -24,6 +24,8 @@ type LightingContextValue = {
   scenes: SceneEntry[];
   selectedScenePath: string | null;
   setSelectedScenePath: (path: string | null) => void;
+  editMode: boolean;
+  setEditMode: (value: boolean) => void;
   refreshScenes: () => Promise<void>;
   sceneData: SceneData | null;
   sceneLoading: boolean;
@@ -180,6 +182,7 @@ export function LightingProvider({ children }: { children: ReactNode }) {
   const [scenesDir, setScenesDir] = useState<string | null>(null);
   const [scenes, setScenes] = useState<SceneEntry[]>([]);
   const [selectedScenePath, setSelectedScenePath] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState<boolean>(false);
   const [sceneData, setSceneData] = useState<SceneData | null>(null);
   const [sceneRaw, setSceneRaw] = useState<SceneRaw>({});
   const [sceneLoading, setSceneLoading] = useState(false);
@@ -281,12 +284,14 @@ export function LightingProvider({ children }: { children: ReactNode }) {
       scenes,
       selectedScenePath,
       setSelectedScenePath,
+      editMode,
+      setEditMode,
       refreshScenes,
       sceneData,
       sceneLoading,
       saveScene,
     }),
-    [scenesDir, scenes, selectedScenePath, refreshScenes, sceneData, sceneLoading, saveScene],
+    [scenesDir, scenes, selectedScenePath, editMode, refreshScenes, sceneData, sceneLoading, saveScene],
   );
 
   return (

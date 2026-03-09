@@ -29,7 +29,7 @@ type AddSceneWindowProps = {
 
 export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
     const notify = useNotify();
-    const { scenesDir, refreshScenes, setSelectedScenePath } = useLighting();
+    const { scenesDir, refreshScenes, setSelectedScenePath, setEditMode } = useLighting();
     const [name, setName] = useState("");
     const [saving, setSaving] = useState(false);
     const inputRef = useRef<HTMLInputElement | null>(null);
@@ -73,6 +73,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
             );
             await refreshScenes();
             setSelectedScenePath(path);
+            setEditMode(true);
             onClose();
         } catch (error) {
             console.warn("failed to create scene", error);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useI18n } from "@/i18n";
+import { createPortal } from "react-dom";
 
 type Position = {
     x: number;
@@ -217,8 +218,8 @@ export default function DraggableWindow({
     if (!open) return null;
 
 
-    return (
-        <div className="pointer-events-none absolute inset-0" style={{ zIndex: zIndex ?? stackIndex }}>
+    const content = (
+        <div className="pointer-events-none fixed inset-0" style={{ zIndex: zIndex ?? stackIndex }}>
             <div
                 ref={panelRef}
                 data-tauri-drag-region="false"
@@ -268,4 +269,7 @@ export default function DraggableWindow({
             </div>
         </div>
     );
+
+    if (typeof document === "undefined") return content;
+    return createPortal(content, document.body);
 }

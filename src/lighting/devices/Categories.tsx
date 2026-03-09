@@ -4,6 +4,12 @@ export class Category {
     public static DESCRIPTION = "Unknown";
 }
 
+export class DECORATION extends Category {
+    public static ID = "DECORATION";
+    public static LABEL = "Decoration";
+    public static DESCRIPTION = "lorem20";
+}
+
 export class PAR_LED extends Category {
     public static ID = "PAR_LED";
     public static LABEL = "Par Led";

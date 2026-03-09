@@ -169,9 +169,9 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
                     <button
                         type="button"
                         onClick={() => setModelWindowOpen(true)}
-                        className="cursor-pointer text-gray-400 hover:text-gray-300 bg-module px-2 text-[.7em] font-bold"
+                        className="cursor-pointer text-gray-400 hover:text-gray-300 bg-module px-2 text-[.8em] font-bold"
                     >
-                        SET
+                        Set
                     </button>
                 </main>
                 <main className="flex">
@@ -200,6 +200,7 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
                     setModelWindowOpen(false);
                 }}
             />
+            <div className="flex-1 bg-module-1"></div>
         </main>
     );
 }

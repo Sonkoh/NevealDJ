@@ -11,7 +11,7 @@ export function InspectorPanel() {
                     <button
                         type="button"
                         onClick={handleOpenScenesFolder}
-                        className="bg-module flex size-6 items-center justify-center cursor-pointer active:!bg-[#020409]"
+                        className="bg-module flex size-6 items-center justify-center cursor-pointer active:bg-module-1"
                     >
                         <span className="material-symbols-outlined text-[14px]! filled">
                             folder
