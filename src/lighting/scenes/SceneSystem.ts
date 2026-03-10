@@ -5,6 +5,11 @@ export type DeviceProperties = {
     width?: number;
     height?: number;
   };
+  rotation?: {
+    x?: number;
+    y?: number;
+    z?: number;
+  };
   position: {
     x: number;
     y: number;
@@ -78,6 +83,19 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
         height: Number.isFinite(sizeRaw.height) ? Number(sizeRaw.height) : undefined,
       }
     : undefined;
+  const rotationRaw = isRecord(propsRaw.rotation) ? propsRaw.rotation : undefined;
+  const rotation = rotationRaw
+    ? {
+        x: Number.isFinite(rotationRaw.x) ? Number(rotationRaw.x) : undefined,
+        y: Number.isFinite(rotationRaw.y) ? Number(rotationRaw.y) : undefined,
+        z: Number.isFinite(rotationRaw.z) ? Number(rotationRaw.z) : undefined,
+      }
+    : undefined;
+  const hasRotation = !!rotation && (
+    rotation.x !== undefined ||
+    rotation.y !== undefined ||
+    rotation.z !== undefined
+  );
 
   const folderId = typeof raw.folderId === "string"
     ? raw.folderId
@@ -85,7 +103,11 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
       ? null
       : undefined;
 
-  const properties: DeviceProperties = size ? { position, size } : { position };
+  const properties: DeviceProperties = {
+    position,
+    ...(size ? { size } : {}),
+    ...(hasRotation ? { rotation } : {}),
+  };
 
   return {
     id,
@@ -119,6 +141,19 @@ function normalizeDecoration(raw: unknown): SceneDecoration | null {
         height: Number.isFinite(sizeRaw.height) ? Number(sizeRaw.height) : undefined,
       }
     : undefined;
+  const rotationRaw = isRecord(propsRaw.rotation) ? propsRaw.rotation : undefined;
+  const rotation = rotationRaw
+    ? {
+        x: Number.isFinite(rotationRaw.x) ? Number(rotationRaw.x) : undefined,
+        y: Number.isFinite(rotationRaw.y) ? Number(rotationRaw.y) : undefined,
+        z: Number.isFinite(rotationRaw.z) ? Number(rotationRaw.z) : undefined,
+      }
+    : undefined;
+  const hasRotation = !!rotation && (
+    rotation.x !== undefined ||
+    rotation.y !== undefined ||
+    rotation.z !== undefined
+  );
 
   const folderId = typeof raw.folderId === "string"
     ? raw.folderId
@@ -126,7 +161,11 @@ function normalizeDecoration(raw: unknown): SceneDecoration | null {
       ? null
       : undefined;
 
-  const properties: DeviceProperties = size ? { position, size } : { position };
+  const properties: DeviceProperties = {
+    position,
+    ...(size ? { size } : {}),
+    ...(hasRotation ? { rotation } : {}),
+  };
 
   return {
     id,

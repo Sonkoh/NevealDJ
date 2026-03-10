@@ -9,6 +9,21 @@ export type DeviceRenderContext = {
         y: number;
         z: number;
     };
+    rotation?: {
+        x?: number;
+        y?: number;
+        z?: number;
+    };
+    mountNormal?: {
+        x: number;
+        y: number;
+        z: number;
+    };
+    lookAt?: {
+        x: number;
+        y: number;
+        z: number;
+    };
     variant?: "default" | "hub" | "large";
     axis?: "x" | "y" | "z";
 };
@@ -38,7 +53,7 @@ export class DeviceModel {
     public static CHANNELS: readonly ChannelType[] = [];
     public static IMAGE = "";
 
-    public static async render({ position }: DeviceRenderContext): Promise<THREE.Object3D> {
+    public static async render({ position, rotation }: DeviceRenderContext): Promise<THREE.Object3D> {
         const group = new THREE.Group();
         const geometry = new THREE.BoxGeometry(1, 1, 1);
         const material = new THREE.MeshStandardMaterial({
@@ -55,6 +70,9 @@ export class DeviceModel {
 
         const mesh = new THREE.Mesh(geometry, material);
         mesh.position.set(position.x + 0.5, position.y + 0.5, position.z + 0.5);
+        if (rotation) {
+            mesh.rotation.set(rotation.x ?? 0, rotation.y ?? 0, rotation.z ?? 0);
+        }
         const edgeLines = new THREE.LineSegments(edges, edgeMaterial);
         mesh.add(edgeLines);
         group.add(mesh);

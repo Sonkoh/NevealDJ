@@ -1,4 +1,4 @@
-import { useLighting } from "@/lighting/Context";
+import { useDeviceSelectionActions, useLighting, useSelectedDevices } from "@/lighting/Context";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -22,7 +22,8 @@ type ControlAction =
     | "move_left"
     | "move_right"
     | "move_fast"
-    | "toggle_axis";
+    | "toggle_axis"
+    | "rotate_device";
 
 type ControlBinding = {
     code: KeyboardEvent["code"];
@@ -50,12 +51,26 @@ const WORLD_GRID_SIZE = 192;
 const WORLD_GRID_DIVISIONS = 12;
 const GRID_OPACITY_EDIT = 1;
 const GRID_OPACITY_VIEW = 0.2;
+const DEVICE_ROTATION_STEP = Math.PI / 4;
+const FULL_ROTATION = Math.PI * 2;
+const SELECTED_DEVICE_OPACITY = 0.45;
+const SELECTED_DEVICE_OUTLINE_OPACITY = 0.95;
+const SELECTED_DEVICE_MATERIAL_STATE_KEY = "__selectedDeviceMaterialState";
 type GizmoNodeKey = "origin" | "posX" | "negX" | "posY" | "negY" | "posZ" | "negZ";
 type GizmoPivotKey = Exclude<GizmoNodeKey, "origin">;
 const AXIS_MODEL_AXES: Record<string, readonly BuildAxis[]> = {
     TRUSS: ["x", "z", "y"],
 };
 const AREA_MODEL_IDS = new Set<string>(["FLOOR"]);
+const DEFAULT_MOUNT_NORMAL: GridPosition = { x: 0, y: -1, z: 0 };
+const ATTACHMENT_DIRECTIONS: readonly GridPosition[] = [
+    { x: 0, y: -1, z: 0 },
+    { x: 0, y: 1, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: -1, y: 0, z: 0 },
+    { x: 0, y: 0, z: 1 },
+    { x: 0, y: 0, z: -1 },
+];
 
 const toGridKey = ({ x, y, z }: GridPosition) => `${x},${y},${z}`;
 
@@ -79,12 +94,20 @@ type SceneRenderable = {
     id: string;
     modelId: string;
     position: GridPosition;
+    source: "device" | "decoration";
+    rotationZ: number;
 };
 
 type SceneRenderInstruction = {
     id: string;
     modelId: string;
     context: DeviceRenderContext;
+};
+
+type SelectedDeviceMaterialState = {
+    transparent: boolean;
+    opacity: number;
+    depthWrite: boolean;
 };
 
 function normalizeGridPosition(position: { x: number; y: number; z?: number }): GridPosition {
@@ -95,16 +118,57 @@ function normalizeGridPosition(position: { x: number; y: number; z?: number }): 
     };
 }
 
+function normalizeRotationAngle(value: number): number {
+    if (!Number.isFinite(value)) return 0;
+    const normalized = ((value % FULL_ROTATION) + FULL_ROTATION) % FULL_ROTATION;
+    return Math.abs(normalized) < 1e-6 ? 0 : normalized;
+}
+
+function resolveMountNormalFromOccupiedSet(position: GridPosition, occupiedKeys: ReadonlySet<string>): GridPosition {
+    for (const direction of ATTACHMENT_DIRECTIONS) {
+        const neighborKey = toGridKey({
+            x: position.x + direction.x,
+            y: position.y + direction.y,
+            z: position.z + direction.z,
+        });
+        if (!occupiedKeys.has(neighborKey)) continue;
+        return { ...direction };
+    }
+    return { ...DEFAULT_MOUNT_NORMAL };
+}
+
+function resolveMountNormalFromEntityMap(
+    position: GridPosition,
+    entityId: string,
+    entityIdByKey: ReadonlyMap<string, string>,
+): GridPosition {
+    for (const direction of ATTACHMENT_DIRECTIONS) {
+        const neighborKey = toGridKey({
+            x: position.x + direction.x,
+            y: position.y + direction.y,
+            z: position.z + direction.z,
+        });
+        const neighborEntityId = entityIdByKey.get(neighborKey);
+        if (!neighborEntityId || neighborEntityId === entityId) continue;
+        return { ...direction };
+    }
+    return { ...DEFAULT_MOUNT_NORMAL };
+}
+
 function extractRenderableSceneItems(scene: SceneData): SceneRenderable[] {
     const toRenderableFromDevice = (device: SceneDevice): SceneRenderable => ({
         id: `device:${device.id}`,
         modelId: device.device_model,
         position: normalizeGridPosition(device.properties.position),
+        source: "device",
+        rotationZ: normalizeRotationAngle(device.properties.rotation?.z ?? device.properties.rotation?.y ?? 0),
     });
     const toRenderableFromDecoration = (decoration: SceneDecoration): SceneRenderable => ({
         id: `decoration:${decoration.id}`,
         modelId: decoration.decoration_model,
         position: normalizeGridPosition(decoration.properties.position),
+        source: "decoration",
+        rotationZ: 0,
     });
     return [
         ...scene.decorations.map(toRenderableFromDecoration),
@@ -227,6 +291,7 @@ function buildControlHints(
     deleteMode: boolean,
     building: DeviceModelEntry | null,
     buildAxis: BuildAxis,
+    buildRotationZ: number,
     t: TranslateFn,
 ): Control[] {
     if (!editMode) return [];
@@ -307,6 +372,16 @@ function buildControlHints(
         return hints;
     }
 
+    if (building.categoryId !== "DECORATION") {
+        const rotationDegrees = Math.round(THREE.MathUtils.radToDeg(buildRotationZ));
+        hints.push({
+            id: "build-rotate",
+            key: "Q",
+            label: `${t("workspace.controls.rotate_device")} (${rotationDegrees}deg)`,
+            bindings: [{ code: "KeyQ", action: "rotate_device", mode: "press" }],
+        });
+    }
+
     hints.push({
         id: "build-click",
         key: t("workspace.controls.key.click"),
@@ -381,6 +456,7 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
     const instructions: SceneRenderInstruction[] = [];
     const trussItems = renderables.filter((item) => item.modelId === "TRUSS");
     const nonTrussItems = renderables.filter((item) => item.modelId !== "TRUSS");
+    const entityIdByKey = new Map(renderables.map((item) => [toGridKey(item.position), item.id]));
 
     const trussByKey = new Map(trussItems.map((item) => [toGridKey(item.position), item]));
     const sortedTruss = [...trussItems].sort((a, b) =>
@@ -464,10 +540,17 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
     }
 
     nonTrussItems.forEach((item) => {
+        const mountNormal = item.modelId === "PAR_LED_1"
+            ? resolveMountNormalFromEntityMap(item.position, item.id, entityIdByKey)
+            : null;
         instructions.push({
             id: item.id,
             modelId: item.modelId,
-            context: { position: { ...item.position } },
+            context: {
+                position: { ...item.position },
+                rotation: item.source === "device" ? { z: item.rotationZ } : undefined,
+                mountNormal: mountNormal ? { ...mountNormal } : undefined,
+            },
         });
     });
 
@@ -513,15 +596,21 @@ function setGridOpacity(grid: THREE.GridHelper, opacity: number) {
 
 export function Editor() {
     const { editMode, sceneData, saveScene } = useLighting();
+    const deviceSelection = useDeviceSelectionActions();
+    const selectedDevices = useSelectedDevices();
     const { t } = useI18n();
     const [building, setBuilding] = useState<DeviceModelEntry | null>(null);
     const [buildAxis, setBuildAxis] = useState<BuildAxis>("x");
+    const [buildRotationZ, setBuildRotationZ] = useState(0);
     const [deleteMode, setDeleteMode] = useState(false);
     const [controls, setControls] = useState<Control[]>([]);
     const buildingRef = useRef<DeviceModelEntry | null>(building);
     const buildAxisRef = useRef<BuildAxis>(buildAxis);
+    const buildRotationZRef = useRef<number>(buildRotationZ);
     const deleteModeRef = useRef(deleteMode);
     const controlsRef = useRef<Control[]>(controls);
+    const deviceSelectionRef = useRef(deviceSelection);
+    const selectedDeviceIdsRef = useRef(new Set(selectedDevices.map((device) => device.id)));
     const latestSceneRef = useRef<SceneData | null>(sceneData);
     const saveSceneRef = useRef(saveScene);
     const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -530,6 +619,7 @@ export function Editor() {
     const hoverPreviewGroupRef = useRef<THREE.Group | null>(null);
     const placementPreviewGroupRef = useRef<THREE.Group | null>(null);
     const clearPlacementPreviewRef = useRef<(() => void) | null>(null);
+    const syncSelectedDeviceVisualsRef = useRef<(() => void) | null>(null);
     const mountRef = useRef<HTMLDivElement | null>(null);
     const gizmoRef = useRef<HTMLDivElement | null>(null);
     const worldGridRef = useRef<THREE.GridHelper | null>(null);
@@ -563,12 +653,25 @@ export function Editor() {
     }, [buildAxis]);
 
     useEffect(() => {
-        setControls(buildControlHints(editMode, deleteMode, building, buildAxis, t));
-    }, [editMode, deleteMode, building, buildAxis, t]);
+        setControls(buildControlHints(editMode, deleteMode, building, buildAxis, buildRotationZ, t));
+    }, [editMode, deleteMode, building, buildAxis, buildRotationZ, t]);
+
+    useEffect(() => {
+        buildRotationZRef.current = buildRotationZ;
+    }, [buildRotationZ]);
 
     useEffect(() => {
         controlsRef.current = controls;
     }, [controls]);
+
+    useEffect(() => {
+        deviceSelectionRef.current = deviceSelection;
+    }, [deviceSelection]);
+
+    useEffect(() => {
+        selectedDeviceIdsRef.current = new Set(selectedDevices.map((device) => device.id));
+        syncSelectedDeviceVisualsRef.current?.();
+    }, [selectedDevices]);
 
     useEffect(() => {
         deleteModeRef.current = deleteMode;
@@ -618,14 +721,14 @@ export function Editor() {
         controls.maxPolarAngle = Math.PI - 0.01;
         controls.update();
 
-        const ambient = new THREE.AmbientLight("#9cbbe1", 0.5);
+        const ambient = new THREE.AmbientLight("#9cbbe1", 0.8);
         scene.add(ambient);
 
-        const keyLight = new THREE.DirectionalLight("#ffffff", 1);
+        const keyLight = new THREE.DirectionalLight("#ffffff", 1.7);
         keyLight.position.set(15, 20, 8);
         scene.add(keyLight);
 
-        const fillLight = new THREE.DirectionalLight("#4f7eff", 0.25);
+        const fillLight = new THREE.DirectionalLight("#4f7eff", 0.55);
         fillLight.position.set(-10, 8, -14);
         scene.add(fillLight);
 
@@ -733,6 +836,10 @@ export function Editor() {
 
         const placementGroup = new THREE.Group();
         scene.add(placementGroup);
+        const selectedDeviceOutlineGroup = new THREE.Group();
+        selectedDeviceOutlineGroup.visible = false;
+        selectedDeviceOutlineGroup.renderOrder = 998;
+        scene.add(selectedDeviceOutlineGroup);
         const collisionGroup = new THREE.Group();
         scene.add(collisionGroup);
         const colliderGeometry = new THREE.BoxGeometry(BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
@@ -765,7 +872,95 @@ export function Editor() {
         let placementPreviewRevision = 0;
         let placementPreviewKey: string | null = null;
 
+        const clearSelectedDeviceOutlinePreview = () => {
+            const outlines = [...selectedDeviceOutlineGroup.children];
+            outlines.forEach((outline) => {
+                selectedDeviceOutlineGroup.remove(outline);
+                disposeObjectTree(outline);
+            });
+            selectedDeviceOutlineGroup.visible = false;
+        };
+
+        const withDrawableMaterials = (
+            root: THREE.Object3D,
+            callback: (material: THREE.Material) => void,
+        ) => {
+            root.traverse((node) => {
+                const isDrawableNode =
+                    node instanceof THREE.Mesh ||
+                    node instanceof THREE.Line ||
+                    node instanceof THREE.Points;
+                if (!isDrawableNode) return;
+                const materials = Array.isArray(node.material) ? node.material : [node.material];
+                materials.forEach((material) => callback(material));
+            });
+        };
+
+        const restoreSelectedMaterialState = (material: THREE.Material) => {
+            const data = material.userData as Record<string, unknown>;
+            const state = data[SELECTED_DEVICE_MATERIAL_STATE_KEY] as SelectedDeviceMaterialState | undefined;
+            if (!state) return;
+            material.transparent = state.transparent;
+            material.opacity = state.opacity;
+            material.depthWrite = state.depthWrite;
+            material.needsUpdate = true;
+            delete data[SELECTED_DEVICE_MATERIAL_STATE_KEY];
+        };
+
+        const applySelectedMaterialState = (material: THREE.Material) => {
+            const data = material.userData as Record<string, unknown>;
+            const existingState = data[SELECTED_DEVICE_MATERIAL_STATE_KEY] as SelectedDeviceMaterialState | undefined;
+            const baseState = existingState ?? {
+                transparent: material.transparent,
+                opacity: material.opacity,
+                depthWrite: material.depthWrite,
+            };
+            data[SELECTED_DEVICE_MATERIAL_STATE_KEY] = baseState;
+            material.transparent = true;
+            material.opacity = Math.min(baseState.opacity, SELECTED_DEVICE_OPACITY);
+            material.depthWrite = false;
+            material.needsUpdate = true;
+        };
+
+        const syncSelectedDeviceVisuals = () => {
+            withDrawableMaterials(placementGroup, (material) => {
+                restoreSelectedMaterialState(material);
+            });
+            clearSelectedDeviceOutlinePreview();
+
+            const selectedIds = selectedDeviceIdsRef.current;
+            if (selectedIds.size === 0) return;
+
+            placementGroup.children.forEach((object) => {
+                const entityId = object.userData.entityId as string | undefined;
+                if (!entityId || !entityId.startsWith("device:")) return;
+                const deviceId = entityId.slice("device:".length);
+                if (!deviceId || !selectedIds.has(deviceId)) return;
+
+                withDrawableMaterials(object, (material) => {
+                    applySelectedMaterialState(material);
+                });
+
+                const bounds = new THREE.Box3().setFromObject(object);
+                if (bounds.isEmpty()) return;
+                const outline = new THREE.Box3Helper(bounds, new THREE.Color("#ffffff"));
+                outline.renderOrder = 998;
+                const outlineMaterial = Array.isArray(outline.material) ? outline.material : [outline.material];
+                outlineMaterial.forEach((material) => {
+                    material.depthTest = false;
+                    material.transparent = true;
+                    material.opacity = SELECTED_DEVICE_OUTLINE_OPACITY;
+                    material.needsUpdate = true;
+                });
+                selectedDeviceOutlineGroup.add(outline);
+            });
+            selectedDeviceOutlineGroup.visible = selectedDeviceOutlineGroup.children.length > 0;
+        };
+
+        syncSelectedDeviceVisualsRef.current = syncSelectedDeviceVisuals;
+
         const clearSceneGroups = () => {
+            clearSelectedDeviceOutlinePreview();
             const renderedObjects = [...placementGroup.children];
             renderedObjects.forEach((child) => {
                 placementGroup.remove(child);
@@ -977,6 +1172,7 @@ export function Editor() {
             clearSceneGroups();
             nextObjects.forEach((object) => placementGroup.add(object));
             nextColliders.forEach((collider) => collisionGroup.add(collider));
+            syncSelectedDeviceVisuals();
         };
 
         syncSceneRenderRef.current = syncSceneRender;
@@ -1010,6 +1206,8 @@ export function Editor() {
 
                     const nextDecorations = [...currentScene.decorations];
                     const nextDevices = [...currentScene.devices];
+                    const deviceRotationZ = normalizeRotationAngle(buildRotationZRef.current);
+                    const hasDeviceRotation = Math.abs(deviceRotationZ) > 1e-6;
 
                     accepted.forEach((position) => {
                         const id = typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -1032,7 +1230,9 @@ export function Editor() {
                             channel: 0,
                             channels_group: DMXGroup.A,
                             device_model: activeModel.id,
-                            properties: { position: nextPosition },
+                            properties: hasDeviceRotation
+                                ? { position: nextPosition, rotation: { z: deviceRotationZ } }
+                                : { position: nextPosition },
                         });
                     });
 
@@ -1168,6 +1368,16 @@ export function Editor() {
             }
         };
 
+        const toggleBuildRotationFromKey = () => {
+            const selectedModel = buildingRef.current;
+            if (!selectedModel || selectedModel.categoryId === "DECORATION") return;
+            const nextRotationZ = normalizeRotationAngle(buildRotationZRef.current + DEVICE_ROTATION_STEP);
+            buildRotationZRef.current = nextRotationZ;
+            setBuildRotationZ(nextRotationZ);
+            clearPlacementPreview();
+            void updatePlacementPreview();
+        };
+
         const handleKeyDown = (event: KeyboardEvent) => {
             if (isEditableTarget(event.target)) return;
             const code = event.code;
@@ -1185,6 +1395,11 @@ export function Editor() {
                 if (binding.action === "toggle_axis") {
                     event.preventDefault();
                     toggleBuildAxisFromKey();
+                    return;
+                }
+                if (binding.action === "rotate_device") {
+                    event.preventDefault();
+                    toggleBuildRotationFromKey();
                     return;
                 }
                 if (binding.mode === "hold") {
@@ -1368,8 +1583,12 @@ export function Editor() {
                 return;
             }
 
+            const previewRotationZ = selectedModel.categoryId === "DECORATION"
+                ? 0
+                : normalizeRotationAngle(buildRotationZRef.current);
             const previewAxisKey = supportsAxisLockedDrag(selectedModel.id) ? `:${activeAxis}` : "";
-            const previewKey = `${selectedModel.id}${previewAxisKey}:${previewPositions.map((position) => toGridKey(position)).join("|")}`;
+            const previewRotationKey = selectedModel.categoryId === "DECORATION" ? "" : `:rot${previewRotationZ.toFixed(4)}`;
+            const previewKey = `${selectedModel.id}${previewAxisKey}${previewRotationKey}:${previewPositions.map((position) => toGridKey(position)).join("|")}`;
             if (placementPreviewKey === previewKey && placementPreviewGroup.children.length > 0) return;
 
             const DeviceClass = getDeviceModelById(selectedModel.id);
@@ -1381,9 +1600,19 @@ export function Editor() {
             const revision = ++placementPreviewRevision;
             placementPreviewKey = previewKey;
             let previewObjects: THREE.Object3D[];
+            const occupiedKeysForMount = buildOccupiedKeySet(currentScene);
             try {
                 previewObjects = await Promise.all(
-                    previewPositions.map((position) => DeviceClass.render({ position: { ...position } })),
+                    previewPositions.map((position) => {
+                        const mountNormal = selectedModel.id === "PAR_LED_1"
+                            ? resolveMountNormalFromOccupiedSet(position, occupiedKeysForMount)
+                            : null;
+                        return DeviceClass.render({
+                            position: { ...position },
+                            rotation: selectedModel.categoryId === "DECORATION" ? undefined : { z: previewRotationZ },
+                            mountNormal: mountNormal ? { ...mountNormal } : undefined,
+                        });
+                    }),
                 );
             } catch (error) {
                 if (revision === placementPreviewRevision) {
@@ -1456,6 +1685,18 @@ export function Editor() {
                 modelId,
                 position: { ...gridPosition },
             };
+        };
+
+        const resolveDeviceSelectionFromPointer = (): SceneDevice | null => {
+            const selection = resolveDeleteSelectionFromPointer();
+            if (!selection || !selection.entityId.startsWith("device:")) {
+                return null;
+            }
+            const deviceId = selection.entityId.slice("device:".length);
+            if (!deviceId) return null;
+            const currentScene = latestSceneRef.current;
+            if (!currentScene) return null;
+            return currentScene.devices.find((device) => device.id === deviceId) ?? null;
         };
 
         const updateDeleteHover = (event?: PointerEvent) => {
@@ -1664,6 +1905,22 @@ export function Editor() {
                 return;
             }
 
+            if (!selectedModel) {
+                const selectedDevice = resolveDeviceSelectionFromPointer();
+                if (selectedDevice) {
+                    if (event.shiftKey) {
+                        deviceSelectionRef.current.add(selectedDevice);
+                    } else {
+                        deviceSelectionRef.current.setSelection([selectedDevice]);
+                    }
+                } else if (!event.shiftKey) {
+                    deviceSelectionRef.current.clear();
+                }
+                pointerPressed = false;
+                clearDragSelectionState();
+                return;
+            }
+
             const target = resolvePlacementTargetForModel(selectedModel?.id);
             if (!target) {
                 pointerPressed = false;
@@ -1771,6 +2028,7 @@ export function Editor() {
         return () => {
             disposed = true;
             syncSceneRenderRef.current = null;
+            syncSelectedDeviceVisualsRef.current = null;
             window.cancelAnimationFrame(rafId);
             resizeObserver.disconnect();
             worldGridRef.current = null;
@@ -1799,6 +2057,7 @@ export function Editor() {
             clearPlacementPreview();
             clearDragSelectionState();
             scene.remove(placementGroup);
+            scene.remove(selectedDeviceOutlineGroup);
             scene.remove(collisionGroup);
             scene.remove(chunkGridGroup);
             scene.remove(placementPreviewGroup);

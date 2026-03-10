@@ -95,6 +95,7 @@
   "workspace.controls.floor_area": "Build area on the XZ plane",
   "workspace.controls.axis_switch": "Switch axis",
   "workspace.controls.axis_drag": "Build a line constrained to axis",
+  "workspace.controls.rotate_device": "Rotate device",
   "workspace.controls.single_build": "Single block build",
   "workspace.palette.title": "Palette",
   "workspace.palette.delete": "DEL",

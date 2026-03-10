@@ -14,8 +14,13 @@ export default class extends DeviceModel {
         Channels.Blue
     ];
 
-    public static async render({ position }: DeviceRenderContext): Promise<THREE.Object3D> {
+    public static async render({ position, rotation }: DeviceRenderContext): Promise<THREE.Object3D> {
         const group = new THREE.Group();
+        group.position.set(position.x + 0.5, position.y + 0.5, position.z + 0.5);
+        if (rotation) {
+            group.rotation.set(rotation.x ?? 0, rotation.y ?? 0, rotation.z ?? 0);
+        }
+
         const bodyGeometry = new THREE.BoxGeometry(1, 1, 1);
         const bodyMaterial = new THREE.MeshStandardMaterial({
             color: "#4a4055",
@@ -23,7 +28,7 @@ export default class extends DeviceModel {
             metalness: 0.2,
         });
         const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-        body.position.set(position.x + 0.5, position.y + 0.5, position.z + 0.5);
+        body.position.set(0, 0, 0);
 
         const lensGeometry = new THREE.CircleGeometry(0.32, 24);
         const lensMaterial = new THREE.MeshStandardMaterial({
@@ -33,7 +38,7 @@ export default class extends DeviceModel {
             metalness: 0.1,
         });
         const lens = new THREE.Mesh(lensGeometry, lensMaterial);
-        lens.position.set(position.x + 0.5, position.y + 0.5, position.z + 1.01);
+        lens.position.set(0, 0, 0.51);
 
         const edges = new THREE.LineSegments(
             new THREE.EdgesGeometry(bodyGeometry),

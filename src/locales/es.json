@@ -90,6 +90,7 @@
   "workspace.controls.floor_area": "Construir area en plano XZ",
   "workspace.controls.axis_switch": "Cambiar eje",
   "workspace.controls.axis_drag": "Construir una linea limitada por eje",
+  "workspace.controls.rotate_device": "Rotar dispositivo",
   "workspace.controls.single_build": "Construccion puntual",
   "workspace.palette.title": "Paleta",
   "workspace.palette.delete": "DEL",
