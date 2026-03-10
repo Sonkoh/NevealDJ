@@ -1699,6 +1699,23 @@ export function Editor() {
             return currentScene.devices.find((device) => device.id === deviceId) ?? null;
         };
 
+        const applyDeviceSelectionFromPointer = (appendToSelection: boolean, toggleSelection: boolean) => {
+            const selectedDevice = resolveDeviceSelectionFromPointer();
+            if (selectedDevice) {
+                if (toggleSelection) {
+                    deviceSelectionRef.current.toggle(selectedDevice);
+                } else if (appendToSelection) {
+                    deviceSelectionRef.current.add(selectedDevice);
+                } else {
+                    deviceSelectionRef.current.setSelection([selectedDevice]);
+                }
+                return;
+            }
+            if (!appendToSelection && !toggleSelection) {
+                deviceSelectionRef.current.clear();
+            }
+        };
+
         const updateDeleteHover = (event?: PointerEvent) => {
             if (!editModeRef.current || !deleteModeRef.current) {
                 clearDeleteHoverPreview();
@@ -1842,14 +1859,20 @@ export function Editor() {
                 clearDragSelectionState();
                 return;
             }
+
+            setPointer(event);
+            raycaster.setFromCamera(pointer, camera);
+            const toggleSelection = event.ctrlKey || event.metaKey;
+            const appendSelection = event.shiftKey;
+
             if (!editModeRef.current) {
+                if (!dragged) {
+                    applyDeviceSelectionFromPointer(appendSelection, toggleSelection);
+                }
                 pointerPressed = false;
                 clearDragSelectionState();
                 return;
             }
-
-            setPointer(event);
-            raycaster.setFromCamera(pointer, camera);
 
             if (deleteModeRef.current) {
                 const currentScene = latestSceneRef.current;
@@ -1906,16 +1929,7 @@ export function Editor() {
             }
 
             if (!selectedModel) {
-                const selectedDevice = resolveDeviceSelectionFromPointer();
-                if (selectedDevice) {
-                    if (event.shiftKey) {
-                        deviceSelectionRef.current.add(selectedDevice);
-                    } else {
-                        deviceSelectionRef.current.setSelection([selectedDevice]);
-                    }
-                } else if (!event.shiftKey) {
-                    deviceSelectionRef.current.clear();
-                }
+                applyDeviceSelectionFromPointer(appendSelection, toggleSelection);
                 pointerPressed = false;
                 clearDragSelectionState();
                 return;

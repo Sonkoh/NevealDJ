@@ -2,7 +2,7 @@ import { useDeviceSelectionActions, useLighting, useSelectedDevices } from "@/li
 import { DMXGroup } from "@/lighting/Channels";
 import { useNotify } from "@/notifications/NotificationsContext";
 import type { SceneDevice, SceneFolder } from "@/lighting/scenes/SceneSystem";
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 type FolderNode = {
@@ -23,6 +23,18 @@ type FlatNode = {
 type SelectionStats = {
     total: number;
     selected: number;
+};
+
+type DeviceDropTarget =
+    | { type: "device"; deviceId: string; position: "before" | "after" }
+    | { type: "folder"; folderId: string | null };
+
+type PointerDragState = {
+    pointerId: number;
+    sourceDeviceId: string;
+    startX: number;
+    startY: number;
+    active: boolean;
 };
 
 function buildTree(folders: SceneFolder[], devices: SceneDevice[]) {
@@ -104,6 +116,7 @@ export function Tree() {
     const selectedDevices = useSelectedDevices();
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
     const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+    const [dragTarget, setDragTarget] = useState<DeviceDropTarget | null>(null);
 
     const { roots, rootDevices } = useMemo(() => {
         if (!sceneData) return { roots: [], rootDevices: [] };
@@ -115,6 +128,10 @@ export function Tree() {
         () => new Set(selectedDevices.map((device) => device.id)),
         [selectedDevices],
     );
+    const selectionAnchorRef = useRef<string | null>(null);
+    const dragDeviceIdsRef = useRef<string[]>([]);
+    const pointerDragRef = useRef<PointerDragState | null>(null);
+    const suppressClickRef = useRef(false);
     const devicesById = useMemo(() => {
         const map = new Map<string, SceneDevice>();
         if (!sceneData) return map;
@@ -173,9 +190,24 @@ export function Tree() {
         () => buildFlatNodes(roots, rootDevices, expanded, rootLabel),
         [roots, rootDevices, expanded, rootLabel],
     );
+    const visibleDeviceIds = useMemo(
+        () => flatNodes
+            .filter((node) => node.type === "device")
+            .map((node) => node.id.replace("device:", "")),
+        [flatNodes],
+    );
+    const visibleDeviceIndexById = useMemo(() => {
+        const map = new Map<string, number>();
+        visibleDeviceIds.forEach((id, index) => {
+            map.set(id, index);
+        });
+        return map;
+    }, [visibleDeviceIds]);
 
     useEffect(() => {
         setSelectedFolderId(null);
+        selectionAnchorRef.current = null;
+        clearDragState();
     }, [selectedScenePath]);
 
     useEffect(() => {
@@ -184,11 +216,18 @@ export function Tree() {
         setSelectedFolderId(null);
     }, [sceneData, selectedFolderId]);
 
+    useEffect(() => {
+        const anchorId = selectionAnchorRef.current;
+        if (!anchorId) return;
+        if (devicesById.has(anchorId)) return;
+        selectionAnchorRef.current = null;
+    }, [devicesById]);
+
     const parentRef = useRef<HTMLDivElement | null>(null);
     const rowVirtualizer = useVirtualizer({
         count: flatNodes.length,
         getScrollElement: () => parentRef.current,
-        estimateSize: () => 26,
+        estimateSize: () => 24,
         overscan: 8,
     });
 
@@ -199,6 +238,296 @@ export function Tree() {
             else next.add(id);
             return next;
         });
+    };
+
+    const clearDragState = () => {
+        dragDeviceIdsRef.current = [];
+        pointerDragRef.current = null;
+        document.body.style.cursor = "";
+        setDragTarget(null);
+    };
+
+    const normalizeFolderId = (folderId?: string | null) => folderId ?? null;
+
+    const hasSameDeviceArrangement = (left: SceneDevice[], right: SceneDevice[]) => {
+        if (left.length !== right.length) return false;
+        for (let index = 0; index < left.length; index += 1) {
+            if (left[index].id !== right[index].id) return false;
+            if (normalizeFolderId(left[index].folderId) !== normalizeFolderId(right[index].folderId)) return false;
+        }
+        return true;
+    };
+
+    const resolveDropPositionFromElement = (element: HTMLElement, clientY: number): "before" | "after" => {
+        const { top, height } = element.getBoundingClientRect();
+        return clientY < top + (height / 2) ? "before" : "after";
+    };
+
+    const moveDraggedDevices = async (target: DeviceDropTarget, draggedIdsInput?: string[]) => {
+        if (!sceneData) return;
+        const draggedIds = draggedIdsInput && draggedIdsInput.length > 0
+            ? draggedIdsInput
+            : dragDeviceIdsRef.current;
+        if (draggedIds.length === 0) return;
+
+        const draggedSet = new Set(draggedIds);
+        const currentDevices = sceneData.devices;
+        const draggedDevices = currentDevices.filter((device) => draggedSet.has(device.id));
+        if (draggedDevices.length === 0) return;
+
+        if (target.type === "device" && draggedSet.has(target.deviceId)) {
+            return;
+        }
+
+        const remainingDevices = currentDevices.filter((device) => !draggedSet.has(device.id));
+        let insertionIndex = remainingDevices.length;
+        let destinationFolderId: string | null = null;
+
+        if (target.type === "device") {
+            const targetIndex = remainingDevices.findIndex((device) => device.id === target.deviceId);
+            if (targetIndex < 0) return;
+            const targetDevice = remainingDevices[targetIndex];
+            destinationFolderId = normalizeFolderId(targetDevice.folderId);
+            insertionIndex = target.position === "before" ? targetIndex : targetIndex + 1;
+        } else {
+            destinationFolderId = target.folderId;
+            let lastIndexInFolder = -1;
+            for (let index = 0; index < remainingDevices.length; index += 1) {
+                if (normalizeFolderId(remainingDevices[index].folderId) === destinationFolderId) {
+                    lastIndexInFolder = index;
+                }
+            }
+            insertionIndex = lastIndexInFolder >= 0 ? lastIndexInFolder + 1 : remainingDevices.length;
+        }
+
+        const movedDevices = draggedDevices.map((device) => {
+            if (normalizeFolderId(device.folderId) === destinationFolderId) return device;
+            return { ...device, folderId: destinationFolderId };
+        });
+
+        const nextDevices = [
+            ...remainingDevices.slice(0, insertionIndex),
+            ...movedDevices,
+            ...remainingDevices.slice(insertionIndex),
+        ];
+
+        if (hasSameDeviceArrangement(currentDevices, nextDevices)) return;
+
+        const nextScene = { ...sceneData, devices: nextDevices };
+        await saveScene(nextScene);
+
+        const movedSelection = nextDevices.filter((device) => draggedSet.has(device.id));
+        if (movedSelection.length > 0) {
+            deviceSelection.setSelection(movedSelection);
+        }
+    };
+
+    const resolveDropTargetAtPoint = (clientX: number, clientY: number): DeviceDropTarget | null => {
+        const element = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+        if (!element) return null;
+
+        const deviceRow = element.closest("[data-tree-drop-device-id]") as HTMLElement | null;
+        if (deviceRow) {
+            const deviceId = deviceRow.dataset.treeDropDeviceId;
+            if (deviceId) {
+                return {
+                    type: "device",
+                    deviceId,
+                    position: resolveDropPositionFromElement(deviceRow, clientY),
+                };
+            }
+        }
+
+        const folderRow = element.closest("[data-tree-drop-folder-id]") as HTMLElement | null;
+        if (folderRow) {
+            const rawFolderId = folderRow.dataset.treeDropFolderId;
+            if (rawFolderId !== undefined) {
+                return {
+                    type: "folder",
+                    folderId: rawFolderId === "__root__" ? null : rawFolderId,
+                };
+            }
+        }
+
+        const treeRoot = element.closest("[data-tree-root]");
+        if (treeRoot) {
+            return { type: "folder", folderId: null };
+        }
+
+        return null;
+    };
+
+    const handleDevicePointerDown = (event: ReactPointerEvent<HTMLDivElement>, deviceId: string) => {
+        if (event.button !== 0) return;
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        pointerDragRef.current = {
+            pointerId: event.nativeEvent.pointerId,
+            sourceDeviceId: deviceId,
+            startX: event.clientX,
+            startY: event.clientY,
+            active: false,
+        };
+    };
+
+    useEffect(() => {
+        const activatePointerDrag = (state: PointerDragState) => {
+            const draggingSelection = selectedIds.has(state.sourceDeviceId);
+            const dragIds = sceneData
+                ? sceneData.devices
+                    .filter((device) => draggingSelection ? selectedIds.has(device.id) : device.id === state.sourceDeviceId)
+                    .map((device) => device.id)
+                : [state.sourceDeviceId];
+            dragDeviceIdsRef.current = dragIds.length > 0 ? dragIds : [state.sourceDeviceId];
+
+            if (!draggingSelection) {
+                const clickedDevice = devicesById.get(state.sourceDeviceId);
+                if (clickedDevice) {
+                    deviceSelection.setSelection([clickedDevice]);
+                }
+                selectionAnchorRef.current = state.sourceDeviceId;
+            }
+
+            suppressClickRef.current = true;
+            document.body.style.cursor = "grabbing";
+        };
+
+        const handlePointerMove = (event: PointerEvent) => {
+            const state = pointerDragRef.current;
+            if (!state) return;
+            if (event.pointerId !== state.pointerId) return;
+
+            if (!state.active) {
+                const delta = Math.abs(event.clientX - state.startX) + Math.abs(event.clientY - state.startY);
+                if (delta < 6) return;
+                state.active = true;
+                activatePointerDrag(state);
+            }
+
+            const nextTarget = resolveDropTargetAtPoint(event.clientX, event.clientY);
+            setDragTarget((prev) => {
+                if (prev?.type === nextTarget?.type) {
+                    if (prev?.type === "device" && nextTarget?.type === "device") {
+                        if (prev.deviceId === nextTarget.deviceId && prev.position === nextTarget.position) {
+                            return prev;
+                        }
+                    } else if (prev?.type === "folder" && nextTarget?.type === "folder") {
+                        if (prev.folderId === nextTarget.folderId) {
+                            return prev;
+                        }
+                    }
+                }
+                return nextTarget;
+            });
+        };
+
+        const handlePointerUp = (event: PointerEvent) => {
+            const state = pointerDragRef.current;
+            if (!state) return;
+            if (event.pointerId !== state.pointerId) return;
+
+            if (!state.active) {
+                clearDragState();
+                return;
+            }
+
+            const fallbackTarget = resolveDropTargetAtPoint(event.clientX, event.clientY);
+            const target = dragTarget ?? fallbackTarget;
+            const draggedIds = dragDeviceIdsRef.current;
+            if (!target || draggedIds.length === 0) {
+                clearDragState();
+                return;
+            }
+
+            void moveDraggedDevices(target, draggedIds).finally(() => {
+                if (target.type === "folder" && target.folderId) {
+                    setExpanded((prev) => {
+                        const next = new Set(prev);
+                        next.add(target.folderId as string);
+                        return next;
+                    });
+                }
+                clearDragState();
+            });
+        };
+
+        const handlePointerCancel = (event: PointerEvent) => {
+            const state = pointerDragRef.current;
+            if (!state) return;
+            if (event.pointerId !== state.pointerId) return;
+            clearDragState();
+        };
+
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", handlePointerUp);
+        window.addEventListener("pointercancel", handlePointerCancel);
+        return () => {
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", handlePointerUp);
+            window.removeEventListener("pointercancel", handlePointerCancel);
+            document.body.style.cursor = "";
+        };
+    }, [dragTarget, sceneData, selectedIds, devicesById, deviceSelection]);
+
+    const resolveRangeDevices = (fromDeviceId: string, toDeviceId: string): SceneDevice[] => {
+        const fromIndex = visibleDeviceIndexById.get(fromDeviceId);
+        const toIndex = visibleDeviceIndexById.get(toDeviceId);
+        if (fromIndex === undefined || toIndex === undefined) return [];
+        const [start, end] = fromIndex <= toIndex ? [fromIndex, toIndex] : [toIndex, fromIndex];
+        const devicesInRange: SceneDevice[] = [];
+        for (let index = start; index <= end; index += 1) {
+            const id = visibleDeviceIds[index];
+            if (!id) continue;
+            const device = devicesById.get(id);
+            if (device) devicesInRange.push(device);
+        }
+        return devicesInRange;
+    };
+
+    const handleDeviceClick = (event: ReactMouseEvent<HTMLDivElement>, deviceId: string) => {
+        if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+        }
+        event.stopPropagation();
+        const clickedDevice = devicesById.get(deviceId);
+        if (!clickedDevice) return;
+
+        const toggleKey = event.ctrlKey || event.metaKey;
+        if (event.shiftKey) {
+            const anchorId = selectionAnchorRef.current ?? deviceId;
+            if (!selectionAnchorRef.current) {
+                selectionAnchorRef.current = anchorId;
+            }
+
+            const rangeDevices = resolveRangeDevices(anchorId, deviceId);
+            if (rangeDevices.length === 0) {
+                if (toggleKey) {
+                    deviceSelection.toggle(clickedDevice);
+                } else {
+                    deviceSelection.setSelection([clickedDevice]);
+                }
+                selectionAnchorRef.current = deviceId;
+                return;
+            }
+
+            if (toggleKey) {
+                const nextById = new Map<string, SceneDevice>();
+                selectedDevices.forEach((device) => nextById.set(device.id, device));
+                rangeDevices.forEach((device) => nextById.set(device.id, device));
+                deviceSelection.setSelection([...nextById.values()]);
+                return;
+            }
+
+            deviceSelection.setSelection(rangeDevices);
+            return;
+        }
+
+        if (toggleKey) {
+            deviceSelection.toggle(clickedDevice);
+        } else {
+            deviceSelection.setSelection([clickedDevice]);
+        }
+        selectionAnchorRef.current = deviceId;
     };
 
     const createFolderLabel = (parentId: string | null) => {
@@ -288,8 +617,16 @@ export function Tree() {
     return (
         <div
             ref={parentRef}
+            data-tree-root="true"
             className="h-full overflow-auto"
-            onClick={() => deviceSelection.clear()}
+            onClick={() => {
+                if (suppressClickRef.current) {
+                    suppressClickRef.current = false;
+                    return;
+                }
+                deviceSelection.clear();
+                selectionAnchorRef.current = null;
+            }}
         >
             <div className="relative w-full" style={{ height: rowVirtualizer.getTotalSize() }}>
                 {rowVirtualizer.getVirtualItems().map((row) => {
@@ -299,7 +636,9 @@ export function Tree() {
                     if (node.type === "root" || node.type === "folder") {
                         const isFolder = node.type === "folder";
                         const folderId = isFolder ? node.id.replace("folder:", "") : "";
+                        const dropFolderId = isFolder ? folderId : null;
                         const isOpen = isFolder ? expanded.has(folderId) : true;
+                        const isDropTarget = dragTarget?.type === "folder" && dragTarget.folderId === dropFolderId;
                         const isSelected = isFolder
                             ? (() => {
                                 const stats = folderSelection.get(folderId);
@@ -307,6 +646,10 @@ export function Tree() {
                             })()
                             : rootSelection.total > 0 && rootSelection.selected === rootSelection.total;
                         const handleNodeClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+                            if (suppressClickRef.current) {
+                                suppressClickRef.current = false;
+                                return;
+                            }
                             event.stopPropagation();
                             if (isFolder) {
                                 setSelectedFolderId(folderId);
@@ -323,8 +666,10 @@ export function Tree() {
                                 style={{ transform: `translateY(${row.start}px)` }}
                             >
                                 <div
+                                    data-tree-drop-folder-id={dropFolderId ?? "__root__"}
                                     className={`w-full text-left flex items-center justify-between gap-2 py-0.5 px-2 text-gray-200 
-                                    ${isSelected ? "bg-module" : ""}`}
+                                    ${isSelected ? "bg-module" : ""}
+                                    ${isDropTarget ? "ring-1 ring-inset ring-white/70 bg-white/10" : ""}`}
                                     style={{ paddingLeft: node.depth * 16 + 8 }}
                                 >
                                     <button
@@ -369,25 +714,27 @@ export function Tree() {
                     return (
                         <div
                             key={node.id}
-                            className="absolute left-0 w-full text-sm h-7.5 flex items-center"
+                            className="absolute left-0 w-full text-sm flex items-center"
                             style={{ transform: `translateY(${row.start}px)` }}
                         >
                             {(() => {
                                 const deviceId = node.id.replace("device:", "");
                                 const isSelected = selectedIds.has(deviceId);
+                                const isDropTargetBefore = dragTarget?.type === "device"
+                                    && dragTarget.deviceId === deviceId
+                                    && dragTarget.position === "before";
+                                const isDropTargetAfter = dragTarget?.type === "device"
+                                    && dragTarget.deviceId === deviceId
+                                    && dragTarget.position === "after";
                                 return (
                                     <div
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            const device = devicesById.get(deviceId);
-                                            if (!device) return;
-                                            if (event.shiftKey) {
-                                                deviceSelection.add(device);
-                                            } else {
-                                                deviceSelection.setSelection([device]);
-                                            }
-                                        }}
-                                        className={`py-0.5 px-2 text-gray-300 cursor-pointer w-full ${isSelected ? "bg-white/10" : ""}`}
+                                        data-tree-drop-device-id={deviceId}
+                                        onPointerDown={(event) => handleDevicePointerDown(event, deviceId)}
+                                        onClick={(event) => handleDeviceClick(event, deviceId)}
+                                        className={`py-0.5 px-2 text-gray-300 w-full select-none 
+                                        ${isSelected ? "bg-white/10" : ""}
+                                        ${isDropTargetBefore ? "border-t-2 border-white" : ""}
+                                        ${isDropTargetAfter ? "border-b-2 border-white" : ""}`}
                                         style={{ paddingLeft: node.depth * 16 + 12 }}
                                     >
                                         <span className="inline-flex items-center rounded bg-gray-400/10 px-1 py-0.5 text-xs font-medium text-gray-400 mr-1">
