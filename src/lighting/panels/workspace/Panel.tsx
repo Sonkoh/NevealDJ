@@ -5,8 +5,10 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AddSceneWindow from "./AddSceneWindow";
 import { Editor } from "./Editor";
+import { useI18n } from "@/i18n";
 
 export function WorkspacePanel() {
+    const { t } = useI18n();
     const {
         scenes,
         scenesDir,
@@ -26,7 +28,7 @@ export function WorkspacePanel() {
             const list = [
                 {
                     value: NONE_VALUE,
-                    content: "None",
+                    content: t("workspace.scene.none"),
                     selected: !selectedScenePath,
                 },
                 ...scenes.map((scene) => {
@@ -39,13 +41,13 @@ export function WorkspacePanel() {
                 }),
                 {
                     value: ADD_VALUE,
-                    content: "Add Scene",
+                    content: t("workspace.scene.add"),
                     selected: false,
                 },
             ];
             return list;
         },
-        [scenes, selectedScenePath],
+        [scenes, selectedScenePath, t],
     );
 
     useEffect(() => {
@@ -84,7 +86,7 @@ export function WorkspacePanel() {
             await openPath(scenesDir);
         } catch (error) {
             console.warn("failed to open scenes folder", error);
-            notify({ message: "Failed to open scenes folder", kind: "error" });
+            notify({ message: t("workspace.errors.open_scenes_folder"), kind: "error" });
         }
     };
 
@@ -93,7 +95,7 @@ export function WorkspacePanel() {
             <main className="h-6 flex" onMouseDown={() => { void refreshScenes(); }}>
                 <div className="bg-module flex-1">
                     <NavSelect
-                        label={"Scenes"}
+                        label={t("workspace.scenes.label")}
                         onValueChange={handleSceneChange}
                         value={selectedScenePath ?? NONE_VALUE}
                         data-tauri-drag-region="false"
@@ -105,7 +107,7 @@ export function WorkspacePanel() {
                     onClick={() => setEditMode(!editMode)}
                     className={`${editMode ? "bg-module-1 text-gray-400" : "bg-module"} flex items-center justify-center cursor-pointer text-sm px-2 active:bg-module-1`}
                 >
-                    Edit Mode
+                    {t("workspace.edit_mode")}
                 </button>
                 <button
                     type="button"
@@ -121,7 +123,7 @@ export function WorkspacePanel() {
                 {selectedScenePath != null ?
                     <Editor/>
                     : <div className="flex items-center justify-center text-gray-400 h-full">
-                        No scene loaded
+                        {t("workspace.no_scene_loaded")}
                     </div>}
             </div>
             <AddSceneWindow open={addSceneOpen} onClose={() => setAddSceneOpen(false)} />

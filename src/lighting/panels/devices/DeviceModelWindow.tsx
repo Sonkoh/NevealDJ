@@ -2,6 +2,7 @@ import DraggableWindow from "@/components/DraggableWindow";
 import type { CategoryClass } from "@/lighting/devices/Categories";
 import { List } from "@/lighting/devices/List";
 import { useEffect, useMemo, useState } from "react";
+import { useI18n } from "@/i18n";
 
 const WINDOW_WIDTH = 820;
 const WINDOW_HEIGHT = 600;
@@ -40,7 +41,7 @@ export function listDeviceModels(): DeviceModelEntry[] {
         unique.add(id);
 
         const label = typeof model.LABEL === "string" && model.LABEL.length > 0 ? model.LABEL : id;
-        const brand = typeof model.BRAND === "string" && model.BRAND.length > 0 ? model.BRAND : "Unknown";
+        const brand = typeof model.BRAND === "string" && model.BRAND.length > 0 ? model.BRAND : "";
         const modelName = typeof model.MODEL === "string" && model.MODEL.length > 0 ? model.MODEL : label;
         const channels = Array.isArray(model.CHANNELS)
             ? model.CHANNELS.length
@@ -52,7 +53,7 @@ export function listDeviceModels(): DeviceModelEntry[] {
             : "UNKNOWN";
         const categoryLabel = typeof model.CATEGORY?.LABEL === "string" && model.CATEGORY.LABEL.length > 0
             ? model.CATEGORY.LABEL
-            : "Unknown";
+            : "";
         const imageFromLower = typeof model.image === "string" && model.image.length > 0 ? model.image : null;
         const imageFromUpper = typeof model.IMAGE === "string" && model.IMAGE.length > 0 ? model.IMAGE : null;
         const image = imageFromLower ?? imageFromUpper;
@@ -85,6 +86,7 @@ export default function DeviceModelWindow({
     selectedModelId,
     onSelect,
 }: DeviceModelWindowProps) {
+    const { t } = useI18n();
     const models = useMemo(() => listDeviceModels(), []);
     const [focusedModelId, setFocusedModelId] = useState(selectedModelId);
     const groupedModels = useMemo(() => {
@@ -124,7 +126,7 @@ export default function DeviceModelWindow({
         <DraggableWindow
             open={open}
             onClose={onClose}
-            title="Select model"
+            title={t("workspace.device_model.title")}
             width={WINDOW_WIDTH}
             height={WINDOW_HEIGHT}
             initialPosition={{ y: 96 }}
@@ -133,7 +135,9 @@ export default function DeviceModelWindow({
             <main className="flex h-full">
                 <div className="flex-1 bg-module-1 overflow-auto p-2">
                     {groupedModels.length === 0 ? (
-                        <div className="module-1 px-2 py-1.5 text-xs text-gray-500">No hay modelos disponibles</div>
+                        <div className="module-1 px-2 py-1.5 text-xs text-gray-500">
+                            {t("workspace.device_model.no_models")}
+                        </div>
                     ) : null}
                     {groupedModels.map((group) => (
                         <div key={group.categoryId} className="flex flex-col">
@@ -157,7 +161,7 @@ export default function DeviceModelWindow({
                                                 />
                                             ) : (
                                                 <div className="size-14 rounded mb-1 flex items-center justify-center text-[10px] text-gray-500">
-                                                    No image
+                                                    {t("workspace.device_model.no_image")}
                                                 </div>
                                             )}
                                             <div className="text-[.8em] font-semibold text-center">{model.label} ({model.channels})</div>
@@ -184,29 +188,31 @@ export default function DeviceModelWindow({
                                     disabled={!focusedModel}
                                     className="cursor-pointer disabled:cursor-default disabled:text-gray-600 text-gray-400 hover:text-gray-300 bg-module px-2 text-[.8em] font-bold"
                                 >
-                                    Set
+                                    {t("workspace.device_model.set")}
                                 </button>
                             </main>
                             <main className="flex flex-col gap-2">
                                 <main className="flex">
                                     <main className="flex-1 text-sm text-gray-500 flex flex-col">
                                         <ul className="bg-module-1 p-2">
-                                            <li>Brand: {focusedModel?.brand ?? "Unknown"}</li>
-                                            <li>Model: {focusedModel?.model ?? "Unknown"}</li>
-                                            <li>Channels: {focusedModel?.channels ?? "Unknown"}</li>
+                                            <li>{t("workspace.device_model.brand")}: {focusedModel?.brand || t("workspace.device_model.unknown")}</li>
+                                            <li>{t("workspace.device_model.model")}: {focusedModel?.model || t("workspace.device_model.unknown")}</li>
+                                            <li>{t("workspace.device_model.channels")}: {focusedModel?.channels ?? t("workspace.device_model.unknown")}</li>
                                         </ul>
                                     </main>
                                     <div className="bg-module-1 p-2">
                                         {focusedModel?.image ? (
                                             <img src={focusedModel.image} alt={focusedModel.label} className="size-15 object-cover select-none [user-drag:none] [-webkit-user-drag:none]" />
                                         ) : (
-                                            <div className="size-15 bg-module flex items-center justify-center text-gray-500 text-[10px]">No image</div>
+                                            <div className="size-15 bg-module flex items-center justify-center text-gray-500 text-[10px]">
+                                                {t("workspace.device_model.no_image")}
+                                            </div>
                                         )}
                                     </div>
                                 </main>
                             </main>
                             <span className="bg-module flex px-1 items-center text-sm text-gray-300 font-semibold justify-between py-0.5">
-                                Canales ({focusedModel?.channels ?? "0"})
+                                {t("workspace.device_model.channels")} ({focusedModel?.channels ?? "0"})
                             </span>
                             <div className="bg-module-1 flex-1">
                                 ...

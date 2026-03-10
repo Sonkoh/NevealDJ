@@ -8,12 +8,38 @@ import { DMXGroup } from "@/lighting/Channels";
 import { getDeviceModelById } from "@/lighting/devices/List";
 import type { SceneData, SceneDecoration, SceneDevice } from "@/lighting/scenes/SceneSystem";
 import type { DeviceRenderContext } from "@/lighting/devices/DeviceModel";
+import { useI18n } from "@/i18n";
 
 type GridPosition = {
     x: number;
     y: number;
     z: number;
 };
+
+type ControlAction =
+    | "move_forward"
+    | "move_backward"
+    | "move_left"
+    | "move_right"
+    | "move_fast"
+    | "toggle_axis";
+
+type ControlBinding = {
+    code: KeyboardEvent["code"];
+    action: ControlAction;
+    mode: "hold" | "press";
+};
+
+type Control = {
+    id: string;
+    key: string;
+    label: string;
+    bindings?: ControlBinding[];
+};
+
+type TranslateFn = (key: string, fallback?: string) => string;
+
+type BuildAxis = "x" | "y" | "z";
 
 const BLOCK_SIZE = 1;
 const PREVIEW_OPACITY = 0.35;
@@ -26,6 +52,10 @@ const GRID_OPACITY_EDIT = 1;
 const GRID_OPACITY_VIEW = 0.2;
 type GizmoNodeKey = "origin" | "posX" | "negX" | "posY" | "negY" | "posZ" | "negZ";
 type GizmoPivotKey = Exclude<GizmoNodeKey, "origin">;
+const AXIS_MODEL_AXES: Record<string, readonly BuildAxis[]> = {
+    TRUSS: ["x", "z", "y"],
+};
+const AREA_MODEL_IDS = new Set<string>(["FLOOR"]);
 
 const toGridKey = ({ x, y, z }: GridPosition) => `${x},${y},${z}`;
 
@@ -93,6 +123,76 @@ function buildOccupiedKeySet(scene: SceneData): Set<string> {
     return occupied;
 }
 
+function getBuildAxesForModel(modelId: string | null | undefined): readonly BuildAxis[] {
+    if (!modelId) return [];
+    return AXIS_MODEL_AXES[modelId] ?? [];
+}
+
+function supportsAxisLockedDrag(modelId: string | null | undefined): boolean {
+    return getBuildAxesForModel(modelId).length > 0;
+}
+
+function isAreaDragModel(modelId: string | null | undefined): boolean {
+    if (!modelId) return false;
+    return AREA_MODEL_IDS.has(modelId);
+}
+
+function supportsDragSelectionForModel(modelId: string | null | undefined): boolean {
+    return isAreaDragModel(modelId) || supportsAxisLockedDrag(modelId);
+}
+
+function getGuideAxesForModel(modelId: string | null | undefined): readonly BuildAxis[] {
+    if (isAreaDragModel(modelId)) return ["x", "z"];
+    return getBuildAxesForModel(modelId);
+}
+
+function coerceBuildAxis(modelId: string | null | undefined, axis: BuildAxis): BuildAxis {
+    const allowedAxes = getBuildAxesForModel(modelId);
+    if (allowedAxes.length === 0) return axis;
+    return allowedAxes.includes(axis) ? axis : allowedAxes[0];
+}
+
+function getNextBuildAxis(modelId: string | null | undefined, axis: BuildAxis): BuildAxis | null {
+    const allowedAxes = getBuildAxesForModel(modelId);
+    if (allowedAxes.length === 0) return null;
+    const axisIndex = allowedAxes.indexOf(axis);
+    const nextIndex = axisIndex >= 0 ? (axisIndex + 1) % allowedAxes.length : 0;
+    return allowedAxes[nextIndex];
+}
+
+function applyAxisConstraint(start: GridPosition, target: GridPosition, axis: BuildAxis): GridPosition {
+    if (axis === "x") {
+        return { x: target.x, y: start.y, z: start.z };
+    }
+    if (axis === "y") {
+        return { x: start.x, y: target.y, z: start.z };
+    }
+    return { x: start.x, y: start.y, z: target.z };
+}
+
+function buildAxisLockedPositions(start: GridPosition, end: GridPosition, axis: BuildAxis): GridPosition[] {
+    const constrainedEnd = applyAxisConstraint(start, end, axis);
+    const startValue = start[axis];
+    const endValue = constrainedEnd[axis];
+    const delta = endValue - startValue;
+    if (delta === 0) return [{ ...start }];
+
+    const step = delta > 0 ? 1 : -1;
+    const positions: GridPosition[] = [];
+    for (let value = startValue; step > 0 ? value <= endValue : value >= endValue; value += step) {
+        if (axis === "x") {
+            positions.push({ x: value, y: start.y, z: start.z });
+            continue;
+        }
+        if (axis === "y") {
+            positions.push({ x: start.x, y: value, z: start.z });
+            continue;
+        }
+        positions.push({ x: start.x, y: start.y, z: value });
+    }
+    return positions;
+}
+
 function buildFloorAreaPositions(start: GridPosition, end: GridPosition): GridPosition[] {
     const minX = Math.min(start.x, end.x);
     const maxX = Math.max(start.x, end.x);
@@ -101,10 +201,118 @@ function buildFloorAreaPositions(start: GridPosition, end: GridPosition): GridPo
     const positions: GridPosition[] = [];
     for (let x = minX; x <= maxX; x += 1) {
         for (let z = minZ; z <= maxZ; z += 1) {
-            positions.push({ x, y: 0, z });
+            positions.push({ x, y: start.y, z });
         }
     }
     return positions;
+}
+
+function buildDragSelectionPositions(
+    start: GridPosition,
+    end: GridPosition,
+    modelId: string | null | undefined,
+    axis: BuildAxis,
+): GridPosition[] {
+    if (isAreaDragModel(modelId)) {
+        return buildFloorAreaPositions(start, end);
+    }
+    if (supportsAxisLockedDrag(modelId)) {
+        return buildAxisLockedPositions(start, end, axis);
+    }
+    return [{ ...end }];
+}
+
+function buildControlHints(
+    editMode: boolean,
+    deleteMode: boolean,
+    building: DeviceModelEntry | null,
+    buildAxis: BuildAxis,
+    t: TranslateFn,
+): Control[] {
+    if (!editMode) return [];
+
+    const hints: Control[] = [
+        {
+            id: "move",
+            key: "W A S D",
+            label: t("workspace.controls.move_camera"),
+            bindings: [
+                { code: "KeyW", action: "move_forward", mode: "hold" },
+                { code: "KeyA", action: "move_left", mode: "hold" },
+                { code: "KeyS", action: "move_backward", mode: "hold" },
+                { code: "KeyD", action: "move_right", mode: "hold" },
+            ],
+        },
+        {
+            id: "speed",
+            key: "SHIFT",
+            label: t("workspace.controls.move_fast"),
+            bindings: [
+                { code: "ShiftLeft", action: "move_fast", mode: "hold" },
+                { code: "ShiftRight", action: "move_fast", mode: "hold" },
+            ],
+        },
+    ];
+
+    if (deleteMode) {
+        hints.push({
+            id: "delete-click",
+            key: t("workspace.controls.key.click"),
+            label: t("workspace.controls.delete_click"),
+        });
+        hints.push({
+            id: "delete-drag",
+            key: t("workspace.controls.key.drag"),
+            label: t("workspace.controls.delete_drag"),
+        });
+        hints.push({
+            id: "delete-axis",
+            key: "Q",
+            label: `${t("workspace.controls.delete_axis")} (${buildAxis.toUpperCase()})`,
+            bindings: [{ code: "KeyQ", action: "toggle_axis", mode: "press" }],
+        });
+        return hints;
+    }
+
+    if (!building) {
+        hints.push({
+            id: "build-select",
+            key: t("workspace.controls.key.palette"),
+            label: t("workspace.controls.select_model"),
+        });
+        return hints;
+    }
+
+    if (isAreaDragModel(building.id)) {
+        hints.push({
+            id: "build-floor",
+            key: t("workspace.controls.key.drag"),
+            label: t("workspace.controls.floor_area"),
+        });
+        return hints;
+    }
+
+    if (supportsAxisLockedDrag(building.id)) {
+        hints.push({
+            id: "build-axis",
+            key: "Q",
+            label: `${t("workspace.controls.axis_switch")} (${buildAxis.toUpperCase()})`,
+            bindings: [{ code: "KeyQ", action: "toggle_axis", mode: "press" }],
+        });
+        hints.push({
+            id: "build-drag",
+            key: t("workspace.controls.key.drag"),
+            label: t("workspace.controls.axis_drag"),
+        });
+        return hints;
+    }
+
+    hints.push({
+        id: "build-click",
+        key: t("workspace.controls.key.click"),
+        label: t("workspace.controls.single_build"),
+    });
+    return hints;
 }
 
 const SUPPORT_DIRECTIONS: readonly GridPosition[] = [
@@ -305,10 +513,15 @@ function setGridOpacity(grid: THREE.GridHelper, opacity: number) {
 
 export function Editor() {
     const { editMode, sceneData, saveScene } = useLighting();
-    const [building, setBuilding] = useState<DeviceModelEntry|null>(null);
+    const { t } = useI18n();
+    const [building, setBuilding] = useState<DeviceModelEntry | null>(null);
+    const [buildAxis, setBuildAxis] = useState<BuildAxis>("x");
     const [deleteMode, setDeleteMode] = useState(false);
+    const [controls, setControls] = useState<Control[]>([]);
     const buildingRef = useRef<DeviceModelEntry | null>(building);
+    const buildAxisRef = useRef<BuildAxis>(buildAxis);
     const deleteModeRef = useRef(deleteMode);
+    const controlsRef = useRef<Control[]>(controls);
     const latestSceneRef = useRef<SceneData | null>(sceneData);
     const saveSceneRef = useRef(saveScene);
     const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -322,6 +535,7 @@ export function Editor() {
     const worldGridRef = useRef<THREE.GridHelper | null>(null);
     const chunkGridGroupRef = useRef<THREE.Group | null>(null);
     const axisGroupRef = useRef<THREE.Group | null>(null);
+    const buildAxisGuideGroupRef = useRef<THREE.Group | null>(null);
     const focusCameraByPivotRef = useRef<((pivot: GizmoPivotKey) => void) | null>(null);
     const suppressPlacementRef = useRef(false);
     const gizmoNodesRef = useRef<Record<GizmoNodeKey, HTMLDivElement | null>>({
@@ -336,8 +550,25 @@ export function Editor() {
 
     useEffect(() => {
         buildingRef.current = building;
+        const normalizedAxis = coerceBuildAxis(building?.id, buildAxisRef.current);
+        if (normalizedAxis !== buildAxisRef.current) {
+            buildAxisRef.current = normalizedAxis;
+            setBuildAxis(normalizedAxis);
+        }
         clearPlacementPreviewRef.current?.();
     }, [building]);
+
+    useEffect(() => {
+        buildAxisRef.current = buildAxis;
+    }, [buildAxis]);
+
+    useEffect(() => {
+        setControls(buildControlHints(editMode, deleteMode, building, buildAxis, t));
+    }, [editMode, deleteMode, building, buildAxis, t]);
+
+    useEffect(() => {
+        controlsRef.current = controls;
+    }, [controls]);
 
     useEffect(() => {
         deleteModeRef.current = deleteMode;
@@ -430,6 +661,62 @@ export function Editor() {
         axisGroup.visible = editMode;
         axisGroupRef.current = axisGroup;
         scene.add(axisGroup);
+
+        const buildAxisGuideGroup = new THREE.Group();
+        buildAxisGuideGroup.visible = false;
+        buildAxisGuideGroup.renderOrder = 1000;
+        buildAxisGuideGroupRef.current = buildAxisGuideGroup;
+        scene.add(buildAxisGuideGroup);
+
+        const axisGuideLength = 0.7;
+        const axisGuideHeadLength = 0.25;
+        const axisGuideHeadWidth = 0.16;
+        const createAxisGuide = (direction: THREE.Vector3, color: THREE.ColorRepresentation) => {
+            const guide = new THREE.ArrowHelper(
+                direction,
+                new THREE.Vector3(0, 0, 0),
+                axisGuideLength,
+                color,
+                axisGuideHeadLength,
+                axisGuideHeadWidth,
+            );
+            const materials = [guide.line.material, guide.cone.material].flatMap((material) =>
+                Array.isArray(material) ? material : [material],
+            );
+            materials.forEach((material) => {
+                material.depthTest = false;
+                material.transparent = true;
+                material.opacity = 0.95;
+                material.needsUpdate = true;
+            });
+            guide.line.renderOrder = 1000;
+            guide.cone.renderOrder = 1000;
+            return guide;
+        };
+        const axisGuides: Record<BuildAxis, { positive: THREE.ArrowHelper; negative: THREE.ArrowHelper }> = {
+            x: {
+                positive: createAxisGuide(new THREE.Vector3(1, 0, 0), "#7f8ca0"),
+                negative: createAxisGuide(new THREE.Vector3(-1, 0, 0), "#7f8ca0"),
+            },
+            y: {
+                positive: createAxisGuide(new THREE.Vector3(0, 1, 0), "#7f8ca0"),
+                negative: createAxisGuide(new THREE.Vector3(0, -1, 0), "#7f8ca0"),
+            },
+            z: {
+                positive: createAxisGuide(new THREE.Vector3(0, 0, 1), "#7f8ca0"),
+                negative: createAxisGuide(new THREE.Vector3(0, 0, -1), "#7f8ca0"),
+            },
+        };
+        const axisGuideActiveColors: Record<BuildAxis, THREE.Color> = {
+            x: new THREE.Color("#ef4444"),
+            y: new THREE.Color("#22c55e"),
+            z: new THREE.Color("#3b82f6"),
+        };
+        const axisGuideInactiveColor = new THREE.Color("#7f8ca0");
+        (Object.values(axisGuides)).forEach((guide) => {
+            buildAxisGuideGroup.add(guide.positive);
+            buildAxisGuideGroup.add(guide.negative);
+        });
 
         const placementPlane = new THREE.Mesh(
             new THREE.PlaneGeometry(1024, 1024),
@@ -540,6 +827,42 @@ export function Editor() {
             hoverPreviewGroupRef.current.visible = false;
         };
 
+        const clearBuildAxisGuidePreview = () => {
+            if (!buildAxisGuideGroupRef.current) return;
+            buildAxisGuideGroupRef.current.visible = false;
+        };
+
+        const updateBuildAxisGuidePreview = (anchor: GridPosition, modelId: string) => {
+            const guideGroup = buildAxisGuideGroupRef.current;
+            const guideAxes = getGuideAxesForModel(modelId);
+            if (!guideGroup || guideAxes.length === 0 || !editModeRef.current) {
+                clearBuildAxisGuidePreview();
+                return;
+            }
+
+            const activeAxis = coerceBuildAxis(modelId, buildAxisRef.current);
+            const isAreaModel = isAreaDragModel(modelId);
+            const allowedAxisSet = new Set<BuildAxis>(guideAxes);
+            (Object.keys(axisGuides) as BuildAxis[]).forEach((axis) => {
+                const guide = axisGuides[axis];
+                const visible = allowedAxisSet.has(axis);
+                guide.positive.visible = visible;
+                guide.negative.visible = visible;
+                const color = isAreaModel || axis === activeAxis
+                    ? axisGuideActiveColors[axis]
+                    : axisGuideInactiveColor;
+                guide.positive.setColor(color);
+                guide.negative.setColor(color);
+            });
+
+            guideGroup.position.set(
+                anchor.x + BLOCK_SIZE / 2,
+                anchor.y + BLOCK_SIZE / 2,
+                anchor.z + BLOCK_SIZE / 2,
+            );
+            guideGroup.visible = true;
+        };
+
         const clearPlacementPreview = () => {
             placementPreviewRevision += 1;
             placementPreviewKey = null;
@@ -551,6 +874,7 @@ export function Editor() {
                 disposeObjectTree(child);
             });
             previewGroup.visible = false;
+            clearBuildAxisGuidePreview();
         };
         clearPlacementPreviewRef.current = clearPlacementPreview;
 
@@ -731,14 +1055,20 @@ export function Editor() {
             queuePlaceSceneItems([position]);
         };
 
-        const queueDeleteSceneItem = (entityId: string | undefined) => {
-            if (!entityId) return;
+        const queueDeleteSceneItems = (entityIds: Set<string>) => {
+            if (entityIds.size === 0) return;
             saveQueueRef.current = saveQueueRef.current
                 .then(async () => {
                     const currentScene = latestSceneRef.current;
                     if (!currentScene) return;
 
-                    const cascadeIds = collectDeleteCascadeEntityIds(currentScene, entityId);
+                    const cascadeIds = new Set<string>();
+                    entityIds.forEach((entityId) => {
+                        collectDeleteCascadeEntityIds(currentScene, entityId).forEach((cascadeId) => {
+                            cascadeIds.add(cascadeId);
+                        });
+                    });
+                    if (cascadeIds.size === 0) return;
                     const nextDevices = currentScene.devices.filter((device) => !cascadeIds.has(`device:${device.id}`));
                     const nextDecorations = currentScene.decorations.filter((decoration) => !cascadeIds.has(`decoration:${decoration.id}`));
                     const devicesChanged = nextDevices.length !== currentScene.devices.length;
@@ -760,13 +1090,21 @@ export function Editor() {
                 });
         };
 
+        const queueDeleteSceneItem = (entityId: string | undefined) => {
+            if (!entityId) return;
+            queueDeleteSceneItems(new Set([entityId]));
+        };
+
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
+        const pointerClientPosition = new THREE.Vector2();
         const pointerDownPosition = new THREE.Vector2();
+        let hasPointerClientPosition = false;
         let dragged = false;
         let pointerPressed = false;
-        let floorAreaStart: GridPosition | null = null;
-        let floorAreaCurrent: GridPosition | null = null;
+        let dragStart: GridPosition | null = null;
+        let dragCurrent: GridPosition | null = null;
+        let dragModelId: string | null = null;
         const moveKeys = {
             forward: false,
             backward: false,
@@ -780,9 +1118,10 @@ export function Editor() {
         const worldUp = new THREE.Vector3(0, 1, 0);
         const frameClock = new THREE.Clock();
 
-        const clearFloorAreaDrag = () => {
-            floorAreaStart = null;
-            floorAreaCurrent = null;
+        const clearDragSelectionState = () => {
+            dragStart = null;
+            dragCurrent = null;
+            dragModelId = null;
             controls.enabled = true;
         };
 
@@ -794,26 +1133,72 @@ export function Editor() {
             return node.isContentEditable;
         };
 
+        const resolveActiveControlBindings = (code: KeyboardEvent["code"]) =>
+            controlsRef.current
+                .flatMap((control) => control.bindings ?? [])
+                .filter((binding) => binding.code === code);
+
+        const setMoveKeyState = (action: ControlAction, pressed: boolean) => {
+            if (action === "move_forward") moveKeys.forward = pressed;
+            if (action === "move_backward") moveKeys.backward = pressed;
+            if (action === "move_left") moveKeys.left = pressed;
+            if (action === "move_right") moveKeys.right = pressed;
+            if (action === "move_fast") moveKeys.fast = pressed;
+        };
+
+        const toggleBuildAxisFromKey = () => {
+            let selectedModelId = buildingRef.current?.id;
+            if (deleteModeRef.current) {
+                selectedModelId = dragModelId ?? undefined;
+                if (!selectedModelId && hasPointerClientPosition) {
+                    setPointerByClientPosition(pointerClientPosition.x, pointerClientPosition.y);
+                    raycaster.setFromCamera(pointer, camera);
+                    selectedModelId = resolveDeleteSelectionFromPointer()?.modelId;
+                }
+            }
+            const nextAxis = getNextBuildAxis(selectedModelId, buildAxisRef.current);
+            if (!nextAxis) return;
+            buildAxisRef.current = nextAxis;
+            setBuildAxis(nextAxis);
+            clearPlacementPreview();
+            if (deleteModeRef.current) {
+                updateDeleteHover();
+            } else {
+                void updatePlacementPreview();
+            }
+        };
+
         const handleKeyDown = (event: KeyboardEvent) => {
             if (isEditableTarget(event.target)) return;
             const code = event.code;
-            if (code === "KeyW" || code === "KeyA" || code === "KeyS" || code === "KeyD") {
+            const bindings = resolveActiveControlBindings(code);
+            if (bindings.length === 0) return;
+            if (bindings.some((binding) =>
+                binding.action === "move_forward" ||
+                binding.action === "move_backward" ||
+                binding.action === "move_left" ||
+                binding.action === "move_right",
+            )) {
                 event.preventDefault();
             }
-            if (code === "KeyW") moveKeys.forward = true;
-            if (code === "KeyS") moveKeys.backward = true;
-            if (code === "KeyA") moveKeys.left = true;
-            if (code === "KeyD") moveKeys.right = true;
-            if (code === "ShiftLeft" || code === "ShiftRight") moveKeys.fast = true;
+            bindings.forEach((binding) => {
+                if (binding.action === "toggle_axis") {
+                    event.preventDefault();
+                    toggleBuildAxisFromKey();
+                    return;
+                }
+                if (binding.mode === "hold") {
+                    setMoveKeyState(binding.action, true);
+                }
+            });
         };
 
         const handleKeyUp = (event: KeyboardEvent) => {
-            const code = event.code;
-            if (code === "KeyW") moveKeys.forward = false;
-            if (code === "KeyS") moveKeys.backward = false;
-            if (code === "KeyA") moveKeys.left = false;
-            if (code === "KeyD") moveKeys.right = false;
-            if (code === "ShiftLeft" || code === "ShiftRight") moveKeys.fast = false;
+            resolveActiveControlBindings(event.code).forEach((binding) => {
+                if (binding.mode !== "hold") return;
+                if (binding.action === "toggle_axis") return;
+                setMoveKeyState(binding.action, false);
+            });
         };
 
         const clearMoveKeys = () => {
@@ -857,10 +1242,16 @@ export function Editor() {
             controls.target.add(moveVector);
         };
 
-        const setPointer = (event: PointerEvent) => {
+        const setPointerByClientPosition = (clientX: number, clientY: number) => {
             const rect = renderer.domElement.getBoundingClientRect();
-            pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-            pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+            pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+            pointerClientPosition.set(clientX, clientY);
+            hasPointerClientPosition = true;
+        };
+
+        const setPointer = (event: PointerEvent) => {
+            setPointerByClientPosition(event.clientX, event.clientY);
         };
 
         const resolvePlacementTargetFromPointer = (): GridPosition | null => {
@@ -903,11 +1294,39 @@ export function Editor() {
             };
         };
 
-        const updatePlacementPreview = async (event: PointerEvent) => {
+        const resolvePlacementTargetForModel = (modelId: string | null | undefined): GridPosition | null => {
+            if (modelId === "FLOOR") return resolveFloorPlacementTargetFromPointer();
+            return resolvePlacementTargetFromPointer();
+        };
+
+        const resolveDeleteTargetForModel = (modelId: string | null | undefined): GridPosition | null => {
+            if (modelId === "FLOOR") return resolveFloorPlacementTargetFromPointer();
+            const blockHits = raycaster.intersectObjects(collisionGroup.children, false);
+            const hit = blockHits[0];
+            const mesh = hit?.object as THREE.Mesh | undefined;
+            const gridPosition = mesh?.userData.gridPosition as GridPosition | undefined;
+            if (gridPosition) {
+                return { ...gridPosition };
+            }
+            return resolvePlacementTargetForModel(modelId);
+        };
+
+        const updatePlacementPreview = async (event?: PointerEvent) => {
             if (!editModeRef.current || deleteModeRef.current) {
                 clearPlacementPreview();
                 return;
             }
+
+            if (event) {
+                setPointer(event);
+            } else if (hasPointerClientPosition) {
+                setPointerByClientPosition(pointerClientPosition.x, pointerClientPosition.y);
+            } else {
+                clearPlacementPreview();
+                return;
+            }
+            raycaster.setFromCamera(pointer, camera);
+
             const selectedModel = buildingRef.current;
             const currentScene = latestSceneRef.current;
             if (!selectedModel || !currentScene) {
@@ -915,19 +1334,24 @@ export function Editor() {
                 return;
             }
             const isFloorModel = selectedModel.id === "FLOOR";
-
-            setPointer(event);
-            raycaster.setFromCamera(pointer, camera);
-            const target = isFloorModel
-                ? resolveFloorPlacementTargetFromPointer()
-                : resolvePlacementTargetFromPointer();
+            const isDragSelectionModel = supportsDragSelectionForModel(selectedModel.id);
+            const activeAxis = coerceBuildAxis(selectedModel.id, buildAxisRef.current);
+            const target = resolvePlacementTargetForModel(selectedModel.id);
             if (!target) {
                 clearPlacementPreview();
                 return;
             }
 
-            const rawPreviewPositions = isFloorModel && pointerPressed && floorAreaStart
-                ? buildFloorAreaPositions(floorAreaStart, target)
+            const guideAnchor = pointerPressed && dragStart ? dragStart : target;
+            if (isDragSelectionModel) {
+                updateBuildAxisGuidePreview(guideAnchor, selectedModel.id);
+            } else {
+                clearBuildAxisGuidePreview();
+            }
+
+            const isDraggingThisModel = pointerPressed && dragStart !== null && dragModelId === selectedModel.id;
+            const rawPreviewPositions = isDragSelectionModel && isDraggingThisModel && dragStart
+                ? buildDragSelectionPositions(dragStart, target, selectedModel.id, activeAxis)
                 : [target];
             const occupiedKeys = buildOccupiedKeySet(currentScene);
             const usedKeys = new Set<string>();
@@ -944,7 +1368,8 @@ export function Editor() {
                 return;
             }
 
-            const previewKey = `${selectedModel.id}:${previewPositions.map((position) => toGridKey(position)).join("|")}`;
+            const previewAxisKey = supportsAxisLockedDrag(selectedModel.id) ? `:${activeAxis}` : "";
+            const previewKey = `${selectedModel.id}${previewAxisKey}:${previewPositions.map((position) => toGridKey(position)).join("|")}`;
             if (placementPreviewKey === previewKey && placementPreviewGroup.children.length > 0) return;
 
             const DeviceClass = getDeviceModelById(selectedModel.id);
@@ -982,25 +1407,109 @@ export function Editor() {
             placementPreviewGroup.visible = true;
         };
 
-        const updateDeleteHover = (event: PointerEvent) => {
-            if (!editModeRef.current || !deleteModeRef.current) {
-                clearDeleteHoverPreview();
-                return;
-            }
+        const buildEntityLookups = (scene: SceneData) => {
+            const renderables = extractRenderableSceneItems(scene);
+            const entityIdByKey = new Map<string, string>();
+            const modelIdByEntityId = new Map<string, string>();
+            renderables.forEach((item) => {
+                entityIdByKey.set(toGridKey(item.position), item.id);
+                modelIdByEntityId.set(item.id, item.modelId);
+            });
+            return { entityIdByKey, modelIdByEntityId };
+        };
 
-            setPointer(event);
-            raycaster.setFromCamera(pointer, camera);
+        const collectRootEntityIdsByPositions = (scene: SceneData, positions: GridPosition[]): Set<string> => {
+            const { entityIdByKey } = buildEntityLookups(scene);
+            const entityIds = new Set<string>();
+            positions.forEach((position) => {
+                const entityId = entityIdByKey.get(toGridKey(position));
+                if (entityId) {
+                    entityIds.add(entityId);
+                }
+            });
+            return entityIds;
+        };
+
+        const collectCascadeEntityIds = (scene: SceneData, rootEntityIds: Set<string>): Set<string> => {
+            const cascadeIds = new Set<string>();
+            rootEntityIds.forEach((rootId) => {
+                collectDeleteCascadeEntityIds(scene, rootId).forEach((cascadeId) => {
+                    cascadeIds.add(cascadeId);
+                });
+            });
+            return cascadeIds;
+        };
+
+        const resolveDeleteSelectionFromPointer = (): { entityId: string; modelId: string; position: GridPosition } | null => {
             const blockHits = raycaster.intersectObjects(collisionGroup.children, false);
             const hit = blockHits[0];
             const mesh = hit?.object as THREE.Mesh | undefined;
             const entityId = mesh?.userData.entityId as string | undefined;
+            const gridPosition = mesh?.userData.gridPosition as GridPosition | undefined;
             const currentScene = latestSceneRef.current;
-            if (!entityId || !currentScene) {
+            if (!entityId || !gridPosition || !currentScene) return null;
+            const { modelIdByEntityId } = buildEntityLookups(currentScene);
+            const modelId = modelIdByEntityId.get(entityId);
+            if (!modelId) return null;
+            return {
+                entityId,
+                modelId,
+                position: { ...gridPosition },
+            };
+        };
+
+        const updateDeleteHover = (event?: PointerEvent) => {
+            if (!editModeRef.current || !deleteModeRef.current) {
                 clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
                 return;
             }
 
-            renderDeleteHoverPreview(collectDeleteCascadeEntityIds(currentScene, entityId));
+            if (event) {
+                setPointer(event);
+            } else if (hasPointerClientPosition) {
+                setPointerByClientPosition(pointerClientPosition.x, pointerClientPosition.y);
+            } else {
+                clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
+                return;
+            }
+
+            raycaster.setFromCamera(pointer, camera);
+            const currentScene = latestSceneRef.current;
+            if (!currentScene) {
+                clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
+                return;
+            }
+
+            if (pointerPressed && dragStart && dragModelId && supportsDragSelectionForModel(dragModelId)) {
+                const activeAxis = coerceBuildAxis(dragModelId, buildAxisRef.current);
+                const end = resolveDeleteTargetForModel(dragModelId) ?? dragCurrent ?? dragStart;
+                const dragPositions = buildDragSelectionPositions(dragStart, end, dragModelId, activeAxis);
+                const rootEntityIds = collectRootEntityIdsByPositions(currentScene, dragPositions);
+                if (rootEntityIds.size === 0) {
+                    clearDeleteHoverPreview();
+                    return;
+                }
+                renderDeleteHoverPreview(collectCascadeEntityIds(currentScene, rootEntityIds));
+                updateBuildAxisGuidePreview(dragStart, dragModelId);
+                return;
+            }
+
+            const selection = resolveDeleteSelectionFromPointer();
+            if (!selection) {
+                clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
+                return;
+            }
+
+            renderDeleteHoverPreview(collectDeleteCascadeEntityIds(currentScene, selection.entityId));
+            if (supportsDragSelectionForModel(selection.modelId)) {
+                updateBuildAxisGuidePreview(selection.position, selection.modelId);
+                return;
+            }
+            clearBuildAxisGuidePreview();
         };
 
         const handlePointerDown = (event: PointerEvent) => {
@@ -1009,22 +1518,45 @@ export function Editor() {
             pointerDownPosition.set(event.clientX, event.clientY);
             dragged = false;
             pointerPressed = true;
-
-            if (!editModeRef.current || deleteModeRef.current || buildingRef.current?.id !== "FLOOR") {
-                clearFloorAreaDrag();
-                return;
-            }
-
             setPointer(event);
             raycaster.setFromCamera(pointer, camera);
-            const start = resolveFloorPlacementTargetFromPointer();
-            if (!start) {
-                clearFloorAreaDrag();
+
+            if (!editModeRef.current) {
+                clearDragSelectionState();
                 return;
             }
-            floorAreaStart = { ...start };
-            floorAreaCurrent = { ...start };
+
+            if (deleteModeRef.current) {
+                const selection = resolveDeleteSelectionFromPointer();
+                if (!selection || !supportsDragSelectionForModel(selection.modelId)) {
+                    clearDragSelectionState();
+                    updateDeleteHover(event);
+                    return;
+                }
+                dragStart = { ...selection.position };
+                dragCurrent = { ...selection.position };
+                dragModelId = selection.modelId;
+                controls.enabled = false;
+                updateDeleteHover(event);
+                return;
+            }
+
+            const selectedModelId = buildingRef.current?.id;
+            if (!supportsDragSelectionForModel(selectedModelId)) {
+                clearDragSelectionState();
+                return;
+            }
+
+            const start = resolvePlacementTargetForModel(selectedModelId);
+            if (!start) {
+                clearDragSelectionState();
+                return;
+            }
+            dragStart = { ...start };
+            dragCurrent = { ...start };
+            dragModelId = selectedModelId ?? null;
             controls.enabled = false;
+            void updatePlacementPreview();
         };
 
         const handlePointerMove = (event: PointerEvent) => {
@@ -1034,16 +1566,30 @@ export function Editor() {
                 if (dx + dy > 4) dragged = true;
             }
 
-            if (pointerPressed && floorAreaStart && buildingRef.current?.id === "FLOOR" && !deleteModeRef.current) {
-                setPointer(event);
-                raycaster.setFromCamera(pointer, camera);
-                const current = resolveFloorPlacementTargetFromPointer();
-                if (current) {
-                    floorAreaCurrent = { ...current };
+            if (pointerPressed && dragStart && dragModelId) {
+                const canContinueDragSelection = deleteModeRef.current || buildingRef.current?.id === dragModelId;
+                if (canContinueDragSelection) {
+                    setPointer(event);
+                    raycaster.setFromCamera(pointer, camera);
+                    const current = deleteModeRef.current
+                        ? resolveDeleteTargetForModel(dragModelId)
+                        : resolvePlacementTargetForModel(dragModelId);
+                    if (current) {
+                        if (isAreaDragModel(dragModelId)) {
+                            dragCurrent = { ...current };
+                        } else {
+                            const activeAxis = coerceBuildAxis(dragModelId, buildAxisRef.current);
+                            dragCurrent = applyAxisConstraint(dragStart, current, activeAxis);
+                        }
+                    }
                 }
             }
 
-            void updatePlacementPreview(event);
+            if (!deleteModeRef.current) {
+                void updatePlacementPreview(event);
+            } else {
+                clearPlacementPreview();
+            }
             updateDeleteHover(event);
         };
 
@@ -1052,73 +1598,87 @@ export function Editor() {
             if (suppressPlacementRef.current) {
                 suppressPlacementRef.current = false;
                 pointerPressed = false;
-                clearFloorAreaDrag();
+                clearDragSelectionState();
                 return;
             }
             if (!editModeRef.current) {
                 pointerPressed = false;
-                clearFloorAreaDrag();
+                clearDragSelectionState();
                 return;
             }
 
             setPointer(event);
             raycaster.setFromCamera(pointer, camera);
 
-            const blockHits = raycaster.intersectObjects(collisionGroup.children, false);
             if (deleteModeRef.current) {
-                if (dragged) {
+                const currentScene = latestSceneRef.current;
+                if (pointerPressed && dragStart && dragModelId && supportsDragSelectionForModel(dragModelId) && currentScene) {
+                    const activeAxis = coerceBuildAxis(dragModelId, buildAxisRef.current);
+                    const end = resolveDeleteTargetForModel(dragModelId) ?? dragCurrent ?? dragStart;
+                    const dragPositions = buildDragSelectionPositions(dragStart, end, dragModelId, activeAxis);
+                    const rootEntityIds = collectRootEntityIdsByPositions(currentScene, dragPositions);
+                    queueDeleteSceneItems(rootEntityIds);
+                    clearDeleteHoverPreview();
                     pointerPressed = false;
-                    clearFloorAreaDrag();
+                    clearDragSelectionState();
                     return;
                 }
-                const hit = blockHits[0];
-                const mesh = hit?.object as THREE.Mesh | undefined;
-                const entityId = mesh?.userData.entityId as string | undefined;
-                queueDeleteSceneItem(entityId);
+
+                if (dragged) {
+                    pointerPressed = false;
+                    clearDragSelectionState();
+                    return;
+                }
+
+                const selection = resolveDeleteSelectionFromPointer();
+                queueDeleteSceneItem(selection?.entityId);
                 clearDeleteHoverPreview();
                 pointerPressed = false;
-                clearFloorAreaDrag();
+                clearDragSelectionState();
                 return;
             }
 
             const selectedModel = buildingRef.current;
-            const isFloorAreaMode = selectedModel?.id === "FLOOR" && floorAreaStart !== null;
-            if (isFloorAreaMode) {
-                const start = floorAreaStart;
+            const isDragSelectionMode = supportsDragSelectionForModel(selectedModel?.id) &&
+                dragStart !== null &&
+                dragModelId === selectedModel?.id;
+            if (isDragSelectionMode) {
+                const start = dragStart;
                 if (!start) {
                     pointerPressed = false;
-                    clearFloorAreaDrag();
+                    clearDragSelectionState();
                     return;
                 }
-                const end = resolveFloorPlacementTargetFromPointer() ?? floorAreaCurrent ?? start;
-                queuePlaceSceneItems(buildFloorAreaPositions(start, end));
+                const activeAxis = coerceBuildAxis(selectedModel?.id, buildAxisRef.current);
+                const end = resolvePlacementTargetForModel(selectedModel?.id) ?? dragCurrent ?? start;
+                queuePlaceSceneItems(buildDragSelectionPositions(start, end, selectedModel?.id, activeAxis));
                 clearPlacementPreview();
                 pointerPressed = false;
-                clearFloorAreaDrag();
+                clearDragSelectionState();
                 return;
             }
 
             if (dragged) {
                 pointerPressed = false;
-                clearFloorAreaDrag();
+                clearDragSelectionState();
                 return;
             }
 
-            const target = resolvePlacementTargetFromPointer();
+            const target = resolvePlacementTargetForModel(selectedModel?.id);
             if (!target) {
                 pointerPressed = false;
-                clearFloorAreaDrag();
+                clearDragSelectionState();
                 return;
             }
             queuePlaceSceneItem(target);
             clearPlacementPreview();
             pointerPressed = false;
-            clearFloorAreaDrag();
+            clearDragSelectionState();
         };
 
         const handlePointerLeave = () => {
             pointerPressed = false;
-            clearFloorAreaDrag();
+            clearDragSelectionState();
             clearPlacementPreview();
             clearDeleteHoverPreview();
         };
@@ -1216,6 +1776,7 @@ export function Editor() {
             worldGridRef.current = null;
             chunkGridGroupRef.current = null;
             axisGroupRef.current = null;
+            buildAxisGuideGroupRef.current = null;
             focusCameraByPivotRef.current = null;
 
             renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
@@ -1236,11 +1797,14 @@ export function Editor() {
             clearSceneGroups();
             clearChunkGrids();
             clearPlacementPreview();
+            clearDragSelectionState();
             scene.remove(placementGroup);
             scene.remove(collisionGroup);
             scene.remove(chunkGridGroup);
             scene.remove(placementPreviewGroup);
             scene.remove(hoverPreviewGroup);
+            scene.remove(buildAxisGuideGroup);
+            disposeObjectTree(buildAxisGuideGroup);
             colliderGeometry.dispose();
             disposeMaterial(colliderMaterial);
             hoverBoxGeometry.dispose();
@@ -1282,6 +1846,9 @@ export function Editor() {
         if (axisGroupRef.current) {
             axisGroupRef.current.visible = editMode;
         }
+        if (!editMode && buildAxisGuideGroupRef.current) {
+            buildAxisGuideGroupRef.current.visible = false;
+        }
     }, [editMode]);
 
     const handleGizmoPivotClick = (pivot: GizmoPivotKey) => {
@@ -1294,7 +1861,6 @@ export function Editor() {
         suppressPlacementRef.current = true;
     };
 
-
     return (
         <div
             className="relative size-full overflow-hidden"
@@ -1306,7 +1872,21 @@ export function Editor() {
                 backgroundPosition: "0 0, 0 20px, 20px -20px, -20px 0",
             }}
         >
-            {editMode ? <Palette device={building} setDevice={setBuilding} deleteMode={deleteMode} setDeleteMode={setDeleteMode} /> : <></>}
+            <div className="flex absolute flex-col h-full left-2 py-2">
+                <div className="flex flex-1">
+                    {editMode ? <Palette device={building} setDevice={setBuilding} deleteMode={deleteMode} setDeleteMode={setDeleteMode} /> : <></>}
+                </div>
+                <div className="flex flex-col gap-1">
+                    {controls.map((control) => (
+                        <div key={control.id} className="flex items-center gap-2 text-[11px] text-[#d1def4]">
+                            <div className="flex min-w-[62px] items-center justify-center rounded border border-[#40597a] bg-[#15263d] px-2 py-1 text-[10px] font-bold tracking-[0.08em] text-[#d9e4f5]">
+                                {control.key}
+                            </div>
+                            <span className="text-[11px]">{control.label}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
             <div ref={mountRef} className="size-full" />
             <div ref={gizmoRef} className="pointer-events-none absolute right-2 bottom-2 size-20">
                 <div

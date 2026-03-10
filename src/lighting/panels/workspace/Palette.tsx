@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import DeviceModelWindow, { DeviceModelEntry, listDeviceModels } from "../devices/DeviceModelWindow";
+import { useI18n } from "@/i18n";
 
 type PaletteProps = {
     device: DeviceModelEntry | null;
@@ -9,6 +10,7 @@ type PaletteProps = {
 };
 
 export function Palette({ device, setDevice, deleteMode, setDeleteMode }: PaletteProps) {
+    const { t } = useI18n();
     const [modelWindowOpen, setModelWindowOpen] = useState<boolean>(false);
     const deviceModels = useMemo(() => listDeviceModels(), []);
 
@@ -27,8 +29,10 @@ export function Palette({ device, setDevice, deleteMode, setDeleteMode }: Palett
 
     return (
         <>
-            <div className="pointer-events-none absolute top-0 left-2 h-full py-2 gap-2 flex flex-col">
-                <div className="border border-gray-700 text-gray-400 text-[.8em] bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex py-0.5 justify-center">PALETTE</div>
+            <div className="pointer-events-none h-full gap-2 flex flex-col">
+                <div className="border border-gray-700 text-gray-400 text-[.8em] bg-gray-800 hover:bg-gray-700 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex py-0.5 justify-center">
+                    {t("workspace.palette.title")}
+                </div>
                 <div className="pointer-events-auto h-full w-[88px] overflow-y-auto overflow-x-hidden pr-1">
                     <div className="grid grid-cols-2 auto-rows-[40px] content-start gap-2">
                         <button
@@ -36,7 +40,7 @@ export function Palette({ device, setDevice, deleteMode, setDeleteMode }: Palett
                             className={`items-center size-10 border text-gray-100 shadow-[0_0_8px_rgba(0,0,0,0.4)] flex items-center justify-center cursor-pointer ${deleteMode ? "border-red-500 bg-red-900/60" : "border-gray-700 bg-gray-800 hover:bg-gray-700"} text-[.8em]`}
                             onClick={handleDeleteToggle}
                         >
-                            <span className="relative top-0.5">DEL</span>
+                            <span className="relative top-0.5">{t("workspace.palette.delete")}</span>
                         </button>
                         {deviceModels.map((el, index) => (
                             <button

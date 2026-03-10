@@ -4,6 +4,7 @@ import { useNotify } from "@/notifications/NotificationsContext";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import { exists, mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useI18n } from "@/i18n";
 
 const WINDOW_WIDTH = 320;
 const WINDOW_HEIGHT = 56;
@@ -28,6 +29,7 @@ type AddSceneWindowProps = {
 };
 
 export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
+    const { t } = useI18n();
     const notify = useNotify();
     const { scenesDir, refreshScenes, setSelectedScenePath, setEditMode } = useLighting();
     const [name, setName] = useState("");
@@ -48,7 +50,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
         if (saving) return;
         const safeName = sanitizeSceneName(name);
         if (!safeName) {
-            notify({ message: "Scene name is required", kind: "error" });
+            notify({ message: t("workspace.add_scene.errors.name_required"), kind: "error" });
             return;
         }
 
@@ -62,7 +64,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
             const path = await join(dir, filename);
 
             if (await exists(path)) {
-                notify({ message: "Scene already exists", kind: "error" });
+                notify({ message: t("workspace.add_scene.errors.exists"), kind: "error" });
                 setSaving(false);
                 return;
             }
@@ -77,7 +79,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
             onClose();
         } catch (error) {
             console.warn("failed to create scene", error);
-            notify({ message: "Failed to create scene", kind: "error" });
+            notify({ message: t("workspace.add_scene.errors.create_failed"), kind: "error" });
         } finally {
             setSaving(false);
         }
@@ -92,7 +94,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
         <DraggableWindow
             open={open}
             onClose={onClose}
-            title="Add Scene"
+            title={t("workspace.add_scene.title")}
             width={WINDOW_WIDTH}
             height={WINDOW_HEIGHT}
             initialPosition={{ y: 96 }}
@@ -103,7 +105,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
                     ref={inputRef}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    placeholder="My Scene"
+                    placeholder={t("workspace.add_scene.placeholder")}
                     autoComplete="false"
                     className="module-1 border-0 px-2 py-1 text-sm text-gray-200 outline-none flex-1"
                     maxLength={24}
@@ -114,7 +116,7 @@ export default function AddSceneWindow({ open, onClose }: AddSceneWindowProps) {
                         className="bg-module disabled:bg-module-1 disabled:text-gray-500 px-3 py-1 text-xs font-semibold cursor-pointer"
                         disabled={saving || name.length == 0}
                     >
-                        Add Scene
+                        {t("workspace.add_scene.submit")}
                     </button>
                 </div>
             </form>
