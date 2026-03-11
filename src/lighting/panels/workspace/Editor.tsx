@@ -56,6 +56,12 @@ const FULL_ROTATION = Math.PI * 2;
 const SELECTED_DEVICE_OPACITY = 0.45;
 const SELECTED_DEVICE_OUTLINE_OPACITY = 0.95;
 const SELECTED_DEVICE_MATERIAL_STATE_KEY = "__selectedDeviceMaterialState";
+const PAR_LED_1_MODEL_ID = "PAR_LED_1";
+const PAR_LED_1_BONE_LINE_LENGTH = 10;
+const PAR_LED_1_BONE_RING_RADIUS = 0.95;
+const PAR_LED_1_BONE_RING_TUBE_RADIUS = 0.03;
+const PAR_LED_1_BONE_RING_HIT_RADIUS = 1;
+const PAR_LED_1_BONE_RING_HIT_TUBE_RADIUS = 0.18;
 type GizmoNodeKey = "origin" | "posX" | "negX" | "posY" | "negY" | "posZ" | "negZ";
 type GizmoPivotKey = Exclude<GizmoNodeKey, "origin">;
 const AXIS_MODEL_AXES: Record<string, readonly BuildAxis[]> = {
@@ -96,6 +102,7 @@ type SceneRenderable = {
     position: GridPosition;
     source: "device" | "decoration";
     rotationZ: number;
+    boneDirectionX: number;
 };
 
 type SceneRenderInstruction = {
@@ -121,6 +128,12 @@ function normalizeGridPosition(position: { x: number; y: number; z?: number }): 
 function normalizeRotationAngle(value: number): number {
     if (!Number.isFinite(value)) return 0;
     const normalized = ((value % FULL_ROTATION) + FULL_ROTATION) % FULL_ROTATION;
+    return Math.abs(normalized) < 1e-6 ? 0 : normalized;
+}
+
+function normalizeBoneDirectionAngle(value: number): number {
+    if (!Number.isFinite(value)) return 0;
+    const normalized = ((value + 180) % 360 + 360) % 360 - 180;
     return Math.abs(normalized) < 1e-6 ? 0 : normalized;
 }
 
@@ -162,6 +175,7 @@ function extractRenderableSceneItems(scene: SceneData): SceneRenderable[] {
         position: normalizeGridPosition(device.properties.position),
         source: "device",
         rotationZ: normalizeRotationAngle(device.properties.rotation?.z ?? device.properties.rotation?.y ?? 0),
+        boneDirectionX: normalizeBoneDirectionAngle(device.properties.bone_direction_x ?? 0),
     });
     const toRenderableFromDecoration = (decoration: SceneDecoration): SceneRenderable => ({
         id: `decoration:${decoration.id}`,
@@ -169,6 +183,7 @@ function extractRenderableSceneItems(scene: SceneData): SceneRenderable[] {
         position: normalizeGridPosition(decoration.properties.position),
         source: "decoration",
         rotationZ: 0,
+        boneDirectionX: 0,
     });
     return [
         ...scene.decorations.map(toRenderableFromDecoration),
@@ -540,7 +555,7 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
     }
 
     nonTrussItems.forEach((item) => {
-        const mountNormal = item.modelId === "PAR_LED_1"
+        const mountNormal = item.modelId === PAR_LED_1_MODEL_ID
             ? resolveMountNormalFromEntityMap(item.position, item.id, entityIdByKey)
             : null;
         instructions.push({
@@ -550,6 +565,9 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
                 position: { ...item.position },
                 rotation: item.source === "device" ? { z: item.rotationZ } : undefined,
                 mountNormal: mountNormal ? { ...mountNormal } : undefined,
+                boneDirectionX: item.modelId === PAR_LED_1_MODEL_ID && item.source === "device"
+                    ? item.boneDirectionX
+                    : undefined,
             },
         });
     });
@@ -618,6 +636,7 @@ export function Editor() {
     const editModeRef = useRef(editMode);
     const hoverPreviewGroupRef = useRef<THREE.Group | null>(null);
     const placementPreviewGroupRef = useRef<THREE.Group | null>(null);
+    const syncParLedBoneGizmoRef = useRef<(() => void) | null>(null);
     const clearPlacementPreviewRef = useRef<(() => void) | null>(null);
     const syncSelectedDeviceVisualsRef = useRef<(() => void) | null>(null);
     const mountRef = useRef<HTMLDivElement | null>(null);
@@ -646,6 +665,7 @@ export function Editor() {
             setBuildAxis(normalizedAxis);
         }
         clearPlacementPreviewRef.current?.();
+        syncParLedBoneGizmoRef.current?.();
     }, [building]);
 
     useEffect(() => {
@@ -671,6 +691,7 @@ export function Editor() {
     useEffect(() => {
         selectedDeviceIdsRef.current = new Set(selectedDevices.map((device) => device.id));
         syncSelectedDeviceVisualsRef.current?.();
+        syncParLedBoneGizmoRef.current?.();
     }, [selectedDevices]);
 
     useEffect(() => {
@@ -680,11 +701,13 @@ export function Editor() {
             hoverPreviewGroupRef.current.visible = false;
         }
         clearPlacementPreviewRef.current?.();
+        syncParLedBoneGizmoRef.current?.();
     }, [deleteMode]);
 
     useEffect(() => {
         latestSceneRef.current = sceneData;
         void syncSceneRenderRef.current?.();
+        syncParLedBoneGizmoRef.current?.();
     }, [sceneData]);
 
     useEffect(() => {
@@ -866,6 +889,54 @@ export function Editor() {
         placementPreviewGroup.visible = false;
         placementPreviewGroupRef.current = placementPreviewGroup;
         scene.add(placementPreviewGroup);
+        const parLedBoneGizmoGroup = new THREE.Group();
+        parLedBoneGizmoGroup.visible = false;
+        parLedBoneGizmoGroup.renderOrder = 1001;
+        scene.add(parLedBoneGizmoGroup);
+        const parLedBoneRingGeometry = new THREE.TorusGeometry(
+            PAR_LED_1_BONE_RING_RADIUS,
+            PAR_LED_1_BONE_RING_TUBE_RADIUS,
+            12,
+            72,
+        );
+        const parLedBoneRingHitGeometry = new THREE.TorusGeometry(
+            PAR_LED_1_BONE_RING_HIT_RADIUS,
+            PAR_LED_1_BONE_RING_HIT_TUBE_RADIUS,
+            12,
+            72,
+        );
+        const parLedBoneRingMaterial = new THREE.MeshBasicMaterial({
+            color: "#ff3b5d",
+            transparent: true,
+            opacity: 0.95,
+            depthTest: false,
+            depthWrite: false,
+        });
+        const parLedBoneRingHitMaterial = new THREE.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0,
+            depthTest: false,
+            depthWrite: false,
+        });
+        parLedBoneRingHitMaterial.colorWrite = false;
+        const parLedBoneRingHitArea = new THREE.Mesh(parLedBoneRingHitGeometry, parLedBoneRingHitMaterial);
+        parLedBoneRingHitArea.renderOrder = 1000;
+        parLedBoneGizmoGroup.add(parLedBoneRingHitArea);
+        const parLedBoneRing = new THREE.Mesh(parLedBoneRingGeometry, parLedBoneRingMaterial);
+        parLedBoneRing.renderOrder = 1001;
+        parLedBoneGizmoGroup.add(parLedBoneRing);
+        const parLedBoneLineMaterial = new THREE.LineBasicMaterial({
+            color: "#ffffff",
+            transparent: true,
+            opacity: 0.95,
+            depthTest: false,
+            depthWrite: false,
+        });
+        const parLedBoneLineGroup = new THREE.Group();
+        parLedBoneLineGroup.visible = false;
+        parLedBoneLineGroup.renderOrder = 1002;
+        parLedBoneGizmoGroup.add(parLedBoneLineGroup);
+        const parLedBoneLineEntries: { line: THREE.Line; positions: THREE.BufferAttribute }[] = [];
 
         let disposed = false;
         let renderRevision = 0;
@@ -936,28 +1007,260 @@ export function Editor() {
                 if (!entityId || !entityId.startsWith("device:")) return;
                 const deviceId = entityId.slice("device:".length);
                 if (!deviceId || !selectedIds.has(deviceId)) return;
+                const gridPosition = object.userData.gridPosition as GridPosition | undefined;
+                if (!gridPosition) return;
 
                 withDrawableMaterials(object, (material) => {
                     applySelectedMaterialState(material);
                 });
 
-                const bounds = new THREE.Box3().setFromObject(object);
-                if (bounds.isEmpty()) return;
-                const outline = new THREE.Box3Helper(bounds, new THREE.Color("#ffffff"));
-                outline.renderOrder = 998;
-                const outlineMaterial = Array.isArray(outline.material) ? outline.material : [outline.material];
-                outlineMaterial.forEach((material) => {
-                    material.depthTest = false;
-                    material.transparent = true;
-                    material.opacity = SELECTED_DEVICE_OUTLINE_OPACITY;
-                    material.needsUpdate = true;
+                const outlineGeometry = new THREE.EdgesGeometry(colliderGeometry);
+                const outlineMaterial = new THREE.LineBasicMaterial({
+                    color: "#ffffff",
+                    transparent: true,
+                    opacity: SELECTED_DEVICE_OUTLINE_OPACITY,
+                    depthTest: false,
                 });
+                const outline = new THREE.LineSegments(outlineGeometry, outlineMaterial);
+                outline.renderOrder = 998;
+                outline.position.set(
+                    gridPosition.x + BLOCK_SIZE / 2,
+                    gridPosition.y + BLOCK_SIZE / 2,
+                    gridPosition.z + BLOCK_SIZE / 2,
+                );
                 selectedDeviceOutlineGroup.add(outline);
             });
             selectedDeviceOutlineGroup.visible = selectedDeviceOutlineGroup.children.length > 0;
         };
 
         syncSelectedDeviceVisualsRef.current = syncSelectedDeviceVisuals;
+
+        const parLedBoneRingNormal = new THREE.Vector3(0, 0, 1);
+        const parLedBoneAxisBasis = new THREE.Vector3(1, 0, 0);
+        const parLedBoneAnchorWorld = new THREE.Vector3();
+        const parLedBoneAxisWorld = new THREE.Vector3();
+        const parLedBoneAimWorld = new THREE.Vector3();
+        const parLedBoneRayWorld = new THREE.Vector3();
+        const parLedBoneQuaternionWorld = new THREE.Quaternion();
+        const parLedBoneLineEnd = new THREE.Vector3();
+        const parLedBonePlaneHit = new THREE.Vector3();
+        const parLedBoneCross = new THREE.Vector3();
+        const parLedBoneRingQuaternion = new THREE.Quaternion();
+        type ParLedBonePreviewBase = {
+            anchorWorld: THREE.Vector3;
+            axisWorld: THREE.Vector3;
+            startRayDirectionWorld: THREE.Vector3;
+        };
+        let parLedBoneDragState: {
+            deviceIds: string[];
+            anchorWorld: THREE.Vector3;
+            axisWorld: THREE.Vector3;
+            plane: THREE.Plane;
+            startVectorWorld: THREE.Vector3;
+            startRayDirectionWorld: THREE.Vector3;
+            previewBases: ParLedBonePreviewBase[];
+            startBoneDirectionById: Map<string, number>;
+            deltaDegrees: number;
+        } | null = null;
+
+        const findParLedAimBone = (root: THREE.Object3D): THREE.Bone | null => {
+            let skeletonBone: THREE.Bone | null = null;
+            root.traverse((child) => {
+                if (skeletonBone || !(child instanceof THREE.SkinnedMesh)) return;
+                const candidate = child.skeleton.bones.find((bone) => !bone.name.toLowerCase().endsWith("_end"));
+                if (candidate) {
+                    skeletonBone = candidate;
+                }
+            });
+            if (skeletonBone) return skeletonBone;
+
+            let fallback: THREE.Bone | null = null;
+            root.traverse((child) => {
+                if (!(child instanceof THREE.Bone)) return;
+                if (child.name.toLowerCase().endsWith("_end")) return;
+                if (!fallback) fallback = child;
+            });
+            return fallback;
+        };
+
+        const getParLedBoneAimAxisLocal = (bone: THREE.Bone): THREE.Vector3 => {
+            const nextBone = bone.children.find((child) =>
+                child instanceof THREE.Bone && !child.name.toLowerCase().endsWith("_end"),
+            ) as THREE.Bone | undefined;
+            if (nextBone) {
+                const axis = nextBone.position.clone();
+                if (axis.lengthSq() > 1e-8) return axis.normalize();
+            }
+            const fallbackEnd = bone.children.find((child) => child instanceof THREE.Bone) as THREE.Bone | undefined;
+            if (fallbackEnd) {
+                const axis = fallbackEnd.position.clone();
+                if (axis.lengthSq() > 1e-8) return axis.normalize();
+            }
+            return new THREE.Vector3(0, 1, 0);
+        };
+
+        const ensureParLedBoneLineCount = (count: number) => {
+            while (parLedBoneLineEntries.length < count) {
+                const geometry = new THREE.BufferGeometry().setFromPoints([
+                    new THREE.Vector3(0, 0, 0),
+                    new THREE.Vector3(0, 0, PAR_LED_1_BONE_LINE_LENGTH),
+                ]);
+                const positions = geometry.getAttribute("position") as THREE.BufferAttribute;
+                const line = new THREE.Line(geometry, parLedBoneLineMaterial);
+                line.visible = false;
+                line.renderOrder = 1002;
+                parLedBoneLineEntries.push({ line, positions });
+                parLedBoneLineGroup.add(line);
+            }
+
+            while (parLedBoneLineEntries.length > count) {
+                const entry = parLedBoneLineEntries.pop();
+                if (!entry) break;
+                parLedBoneLineGroup.remove(entry.line);
+                entry.line.geometry.dispose();
+            }
+        };
+
+        const hideParLedBoneLines = () => {
+            parLedBoneLineGroup.visible = false;
+            parLedBoneLineEntries.forEach((entry) => {
+                entry.line.visible = false;
+            });
+        };
+
+        const setParLedBoneLine = (index: number, origin: THREE.Vector3, direction: THREE.Vector3): boolean => {
+            const entry = parLedBoneLineEntries[index];
+            if (!entry) return false;
+            if (direction.lengthSq() <= 1e-8) {
+                entry.line.visible = false;
+                return false;
+            }
+            parLedBoneLineEnd.copy(direction).normalize().multiplyScalar(PAR_LED_1_BONE_LINE_LENGTH).add(origin);
+            entry.positions.setXYZ(0, origin.x, origin.y, origin.z);
+            entry.positions.setXYZ(1, parLedBoneLineEnd.x, parLedBoneLineEnd.y, parLedBoneLineEnd.z);
+            entry.positions.needsUpdate = true;
+            entry.line.geometry.computeBoundingSphere();
+            entry.line.visible = true;
+            return true;
+        };
+
+        const setParLedBoneLines = (lines: readonly { origin: THREE.Vector3; direction: THREE.Vector3 }[]) => {
+            ensureParLedBoneLineCount(lines.length);
+            let visibleLineCount = 0;
+            lines.forEach((line, index) => {
+                if (setParLedBoneLine(index, line.origin, line.direction)) {
+                    visibleLineCount += 1;
+                }
+            });
+            parLedBoneLineGroup.visible = visibleLineCount > 0;
+        };
+
+        const hideParLedBoneGizmo = () => {
+            parLedBoneGizmoGroup.visible = false;
+            hideParLedBoneLines();
+        };
+
+        const getSelectedParLedDevices = (): SceneDevice[] | null => {
+            const currentScene = latestSceneRef.current;
+            if (!currentScene) return null;
+            const selectedIds = [...selectedDeviceIdsRef.current];
+            if (selectedIds.length === 0) return null;
+            const selectedDevices: SceneDevice[] = [];
+            for (const selectedId of selectedIds) {
+                const device = currentScene.devices.find((entry) => entry.id === selectedId);
+                if (!device) return null;
+                if (device.device_model !== PAR_LED_1_MODEL_ID) return null;
+                selectedDevices.push(device);
+            }
+            return selectedDevices;
+        };
+
+        const syncParLedBoneGizmo = () => {
+            if (parLedBoneDragState) return;
+            if (!editModeRef.current || deleteModeRef.current || !!buildingRef.current) {
+                hideParLedBoneGizmo();
+                return;
+            }
+
+            const selectedParLedDevices = getSelectedParLedDevices();
+            if (!selectedParLedDevices || selectedParLedDevices.length === 0) {
+                hideParLedBoneGizmo();
+                return;
+            }
+            const anchorDevice = selectedParLedDevices[0];
+            if (!anchorDevice) {
+                hideParLedBoneGizmo();
+                return;
+            }
+
+            const entityId = `device:${anchorDevice.id}`;
+            const selectedObject = placementGroup.children.find((node) => node.userData.entityId === entityId);
+            if (!selectedObject) {
+                hideParLedBoneGizmo();
+                return;
+            }
+
+            const aimBone = findParLedAimBone(selectedObject);
+            if (!aimBone) {
+                hideParLedBoneGizmo();
+                return;
+            }
+            aimBone.getWorldPosition(parLedBoneAnchorWorld);
+            aimBone.getWorldQuaternion(parLedBoneQuaternionWorld);
+            parLedBoneAxisWorld.copy(parLedBoneAxisBasis).applyQuaternion(parLedBoneQuaternionWorld).normalize();
+            if (parLedBoneAxisWorld.lengthSq() <= 1e-8) {
+                hideParLedBoneGizmo();
+                return;
+            }
+
+            parLedBoneGizmoGroup.visible = true;
+            hideParLedBoneLines();
+            parLedBoneRingHitArea.position.copy(parLedBoneAnchorWorld);
+            parLedBoneRing.position.copy(parLedBoneAnchorWorld);
+            parLedBoneRingQuaternion.setFromUnitVectors(parLedBoneRingNormal, parLedBoneAxisWorld);
+            parLedBoneRingHitArea.quaternion.copy(parLedBoneRingQuaternion);
+            parLedBoneRing.quaternion.copy(parLedBoneRingQuaternion);
+        };
+        syncParLedBoneGizmoRef.current = syncParLedBoneGizmo;
+
+        const queueUpdateParLedBoneDirectionXBatch = (updatesByDeviceId: Map<string, number>) => {
+            if (updatesByDeviceId.size === 0) return;
+            saveQueueRef.current = saveQueueRef.current
+                .then(async () => {
+                    const currentScene = latestSceneRef.current;
+                    if (!currentScene) return;
+
+                    let changed = false;
+                    const nextDevices = currentScene.devices.map((device) => {
+                        const rawNext = updatesByDeviceId.get(device.id);
+                        if (rawNext === undefined) return device;
+                        if (device.device_model !== PAR_LED_1_MODEL_ID) return device;
+                        const nextValue = normalizeBoneDirectionAngle(rawNext);
+                        const previousValue = normalizeBoneDirectionAngle(device.properties.bone_direction_x ?? 0);
+                        if (Math.abs(previousValue - nextValue) < 1e-4) return device;
+                        changed = true;
+                        return {
+                            ...device,
+                            properties: {
+                                ...device.properties,
+                                bone_direction_x: nextValue,
+                            },
+                        };
+                    });
+                    if (!changed) return;
+
+                    const nextScene: SceneData = {
+                        ...currentScene,
+                        devices: nextDevices,
+                    };
+                    latestSceneRef.current = nextScene;
+                    void syncSceneRenderRef.current?.();
+                    await saveSceneRef.current(nextScene);
+                })
+                .catch((error) => {
+                    console.warn("failed to queue PAR_LED_1 bone direction batch update", error);
+                });
+        };
 
         const clearSceneGroups = () => {
             clearSelectedDeviceOutlinePreview();
@@ -1173,6 +1476,7 @@ export function Editor() {
             nextObjects.forEach((object) => placementGroup.add(object));
             nextColliders.forEach((collider) => collisionGroup.add(collider));
             syncSelectedDeviceVisuals();
+            syncParLedBoneGizmo();
         };
 
         syncSceneRenderRef.current = syncSceneRender;
@@ -1469,6 +1773,158 @@ export function Editor() {
             setPointerByClientPosition(event.clientX, event.clientY);
         };
 
+        const updateParLedBoneDragFromPointer = () => {
+            const dragState = parLedBoneDragState;
+            if (!dragState) return false;
+            const hit = raycaster.ray.intersectPlane(dragState.plane, parLedBonePlaneHit);
+            if (!hit) return false;
+
+            parLedBoneAimWorld.copy(parLedBonePlaneHit).sub(dragState.anchorWorld);
+            const axisProjection = parLedBoneAimWorld.dot(dragState.axisWorld);
+            parLedBoneAimWorld.addScaledVector(dragState.axisWorld, -axisProjection);
+            if (parLedBoneAimWorld.lengthSq() <= 1e-8) return false;
+            parLedBoneAimWorld.normalize();
+
+            parLedBoneCross.crossVectors(dragState.startVectorWorld, parLedBoneAimWorld);
+            const signedRadians = Math.atan2(
+                dragState.axisWorld.dot(parLedBoneCross),
+                dragState.startVectorWorld.dot(parLedBoneAimWorld),
+            );
+            dragState.deltaDegrees = THREE.MathUtils.radToDeg(signedRadians);
+            ensureParLedBoneLineCount(dragState.previewBases.length);
+            let visibleLineCount = 0;
+            dragState.previewBases.forEach((base, index) => {
+                parLedBoneRayWorld
+                    .copy(base.startRayDirectionWorld)
+                    .applyAxisAngle(base.axisWorld, signedRadians)
+                    .normalize();
+                if (setParLedBoneLine(index, base.anchorWorld, parLedBoneRayWorld)) {
+                    visibleLineCount += 1;
+                }
+            });
+            parLedBoneLineGroup.visible = visibleLineCount > 0;
+            return true;
+        };
+
+        const tryStartParLedBoneDrag = () => {
+            if (!editModeRef.current || deleteModeRef.current || !!buildingRef.current) return false;
+            const selectedParLedDevices = getSelectedParLedDevices();
+            if (!selectedParLedDevices || selectedParLedDevices.length === 0) return false;
+            const anchorDevice = selectedParLedDevices[0];
+            if (!anchorDevice) return false;
+            const selectedIds = selectedParLedDevices.map((device) => device.id);
+
+            const ringHit = raycaster.intersectObject(parLedBoneRingHitArea, false)[0];
+            if (!ringHit) return false;
+
+            const selectedObject = placementGroup.children.find((node) => node.userData.entityId === `device:${anchorDevice.id}`);
+            if (!selectedObject) return false;
+            const aimBone = findParLedAimBone(selectedObject);
+            if (!aimBone) return false;
+
+            aimBone.getWorldPosition(parLedBoneAnchorWorld);
+            aimBone.getWorldQuaternion(parLedBoneQuaternionWorld);
+            parLedBoneAxisWorld.copy(parLedBoneAxisBasis).applyQuaternion(parLedBoneQuaternionWorld).normalize();
+            if (parLedBoneAxisWorld.lengthSq() <= 1e-8) return false;
+
+            const dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(parLedBoneAxisWorld, parLedBoneAnchorWorld);
+            const planeHit = raycaster.ray.intersectPlane(dragPlane, parLedBonePlaneHit);
+            if (!planeHit) return false;
+
+            parLedBoneAimWorld.copy(parLedBonePlaneHit).sub(parLedBoneAnchorWorld);
+            const axisProjection = parLedBoneAimWorld.dot(parLedBoneAxisWorld);
+            parLedBoneAimWorld.addScaledVector(parLedBoneAxisWorld, -axisProjection);
+            if (parLedBoneAimWorld.lengthSq() <= 1e-8) return false;
+            parLedBoneAimWorld.normalize();
+
+            parLedBoneRayWorld
+                .copy(getParLedBoneAimAxisLocal(aimBone))
+                .applyQuaternion(parLedBoneQuaternionWorld);
+            if (parLedBoneRayWorld.lengthSq() <= 1e-8) return false;
+            parLedBoneRayWorld.normalize();
+
+            const previewBases: ParLedBonePreviewBase[] = [{
+                anchorWorld: parLedBoneAnchorWorld.clone(),
+                axisWorld: parLedBoneAxisWorld.clone(),
+                startRayDirectionWorld: parLedBoneRayWorld.clone(),
+            }];
+            for (const device of selectedParLedDevices) {
+                if (device.id === anchorDevice.id) continue;
+                const object = placementGroup.children.find((node) => node.userData.entityId === `device:${device.id}`);
+                if (!object) return false;
+                const deviceAimBone = findParLedAimBone(object);
+                if (!deviceAimBone) return false;
+
+                const deviceAnchorWorld = new THREE.Vector3();
+                const deviceQuaternionWorld = new THREE.Quaternion();
+                const deviceAxisWorld = new THREE.Vector3();
+                const deviceRayDirectionWorld = new THREE.Vector3();
+                deviceAimBone.getWorldPosition(deviceAnchorWorld);
+                deviceAimBone.getWorldQuaternion(deviceQuaternionWorld);
+                deviceAxisWorld.copy(parLedBoneAxisBasis).applyQuaternion(deviceQuaternionWorld).normalize();
+                if (deviceAxisWorld.lengthSq() <= 1e-8) return false;
+
+                deviceRayDirectionWorld
+                    .copy(getParLedBoneAimAxisLocal(deviceAimBone))
+                    .applyQuaternion(deviceQuaternionWorld);
+                if (deviceRayDirectionWorld.lengthSq() <= 1e-8) return false;
+                deviceRayDirectionWorld.normalize();
+                previewBases.push({
+                    anchorWorld: deviceAnchorWorld,
+                    axisWorld: deviceAxisWorld,
+                    startRayDirectionWorld: deviceRayDirectionWorld,
+                });
+            }
+
+            parLedBoneDragState = {
+                deviceIds: selectedIds,
+                anchorWorld: parLedBoneAnchorWorld.clone(),
+                axisWorld: parLedBoneAxisWorld.clone(),
+                plane: dragPlane,
+                startVectorWorld: parLedBoneAimWorld.clone(),
+                startRayDirectionWorld: parLedBoneRayWorld.clone(),
+                previewBases,
+                startBoneDirectionById: new Map(
+                    selectedParLedDevices.map((device) => [
+                        device.id,
+                        normalizeBoneDirectionAngle(device.properties.bone_direction_x ?? 0),
+                    ]),
+                ),
+                deltaDegrees: 0,
+            };
+
+            parLedBoneGizmoGroup.visible = true;
+            parLedBoneRingHitArea.position.copy(parLedBoneAnchorWorld);
+            parLedBoneRing.position.copy(parLedBoneAnchorWorld);
+            parLedBoneRingQuaternion.setFromUnitVectors(parLedBoneRingNormal, parLedBoneAxisWorld);
+            parLedBoneRingHitArea.quaternion.copy(parLedBoneRingQuaternion);
+            parLedBoneRing.quaternion.copy(parLedBoneRingQuaternion);
+            setParLedBoneLines(previewBases.map((base) => ({
+                origin: base.anchorWorld,
+                direction: base.startRayDirectionWorld,
+            })));
+            controls.enabled = false;
+            return true;
+        };
+
+        const finishParLedBoneDrag = (commit: boolean) => {
+            const dragState = parLedBoneDragState;
+            if (!dragState) return;
+            if (commit) {
+                const updatesByDeviceId = new Map<string, number>();
+                dragState.deviceIds.forEach((deviceId) => {
+                    const startValue = dragState.startBoneDirectionById.get(deviceId);
+                    if (startValue === undefined) return;
+                    updatesByDeviceId.set(deviceId, normalizeBoneDirectionAngle(startValue + dragState.deltaDegrees));
+                });
+                queueUpdateParLedBoneDirectionXBatch(updatesByDeviceId);
+            }
+            parLedBoneDragState = null;
+            hideParLedBoneLines();
+            controls.enabled = true;
+            syncParLedBoneGizmo();
+        };
+
         const resolvePlacementTargetFromPointer = (): GridPosition | null => {
             const blockHits = raycaster.intersectObjects(collisionGroup.children, false);
             if (blockHits.length > 0) {
@@ -1604,7 +2060,7 @@ export function Editor() {
             try {
                 previewObjects = await Promise.all(
                     previewPositions.map((position) => {
-                        const mountNormal = selectedModel.id === "PAR_LED_1"
+                        const mountNormal = selectedModel.id === PAR_LED_1_MODEL_ID
                             ? resolveMountNormalFromOccupiedSet(position, occupiedKeysForMount)
                             : null;
                         return DeviceClass.render({
@@ -1784,6 +2240,15 @@ export function Editor() {
                 return;
             }
 
+            if (tryStartParLedBoneDrag()) {
+                dragStart = null;
+                dragCurrent = null;
+                dragModelId = null;
+                clearPlacementPreview();
+                clearDeleteHoverPreview();
+                return;
+            }
+
             if (deleteModeRef.current) {
                 const selection = resolveDeleteSelectionFromPointer();
                 if (!selection || !supportsDragSelectionForModel(selection.modelId)) {
@@ -1824,6 +2289,15 @@ export function Editor() {
                 if (dx + dy > 4) dragged = true;
             }
 
+            if (parLedBoneDragState) {
+                setPointer(event);
+                raycaster.setFromCamera(pointer, camera);
+                updateParLedBoneDragFromPointer();
+                clearPlacementPreview();
+                clearDeleteHoverPreview();
+                return;
+            }
+
             if (pointerPressed && dragStart && dragModelId) {
                 const canContinueDragSelection = deleteModeRef.current || buildingRef.current?.id === dragModelId;
                 if (canContinueDragSelection) {
@@ -1862,6 +2336,15 @@ export function Editor() {
 
             setPointer(event);
             raycaster.setFromCamera(pointer, camera);
+            if (parLedBoneDragState) {
+                updateParLedBoneDragFromPointer();
+                finishParLedBoneDrag(true);
+                pointerPressed = false;
+                dragStart = null;
+                dragCurrent = null;
+                dragModelId = null;
+                return;
+            }
             const toggleSelection = event.ctrlKey || event.metaKey;
             const appendSelection = event.shiftKey;
 
@@ -1948,6 +2431,9 @@ export function Editor() {
         };
 
         const handlePointerLeave = () => {
+            if (parLedBoneDragState) {
+                finishParLedBoneDrag(false);
+            }
             pointerPressed = false;
             clearDragSelectionState();
             clearPlacementPreview();
@@ -2069,15 +2555,25 @@ export function Editor() {
             clearSceneGroups();
             clearChunkGrids();
             clearPlacementPreview();
+            hideParLedBoneGizmo();
             clearDragSelectionState();
             scene.remove(placementGroup);
             scene.remove(selectedDeviceOutlineGroup);
             scene.remove(collisionGroup);
             scene.remove(chunkGridGroup);
             scene.remove(placementPreviewGroup);
+            scene.remove(parLedBoneGizmoGroup);
             scene.remove(hoverPreviewGroup);
             scene.remove(buildAxisGuideGroup);
             disposeObjectTree(buildAxisGuideGroup);
+            parLedBoneRingHitGeometry.dispose();
+            parLedBoneRingHitMaterial.dispose();
+            parLedBoneRingGeometry.dispose();
+            parLedBoneRingMaterial.dispose();
+            parLedBoneLineEntries.forEach((entry) => {
+                entry.line.geometry.dispose();
+            });
+            parLedBoneLineMaterial.dispose();
             colliderGeometry.dispose();
             disposeMaterial(colliderMaterial);
             hoverBoxGeometry.dispose();
@@ -2085,6 +2581,7 @@ export function Editor() {
             hoverPreviewGroupRef.current = null;
             placementPreviewGroupRef.current = null;
             clearPlacementPreviewRef.current = null;
+            syncParLedBoneGizmoRef.current = null;
 
             placementPlane.geometry.dispose();
             disposeMaterial(placementPlane.material);
@@ -2122,6 +2619,7 @@ export function Editor() {
         if (!editMode && buildAxisGuideGroupRef.current) {
             buildAxisGuideGroupRef.current.visible = false;
         }
+        syncParLedBoneGizmoRef.current?.();
     }, [editMode]);
 
     const handleGizmoPivotClick = (pivot: GizmoPivotKey) => {

@@ -24,6 +24,7 @@ export type DeviceRenderContext = {
         y: number;
         z: number;
     };
+    boneDirectionX?: number;
     variant?: "default" | "hub" | "large";
     axis?: "x" | "y" | "z";
 };

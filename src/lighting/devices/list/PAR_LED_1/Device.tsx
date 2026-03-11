@@ -20,7 +20,11 @@ export default class extends DeviceModel {
     private static readonly FIT_SIZE = 0.92;
     private static readonly BASE_AXIS_LOCAL = new THREE.Vector3(0, -1, 0);
     private static readonly DEFAULT_MOUNT_NORMAL = new THREE.Vector3(0, -1, 0);
+    private static readonly BONE_ROTATION_AXIS_LOCAL_X = new THREE.Vector3(1, 0, 0);
+    private static readonly ATTACH_CELL_HALF_EXTENT = 0.5;
+    private static readonly ATTACH_EPSILON = 0.001;
     private static readonly BONE_DIRECTION_X = 0;
+    private static readonly BONE_DIRECTION_X_OFFSET = -0;
 
     private static async loadModel(): Promise<THREE.Object3D> {
         if (this.modelPromise) return this.modelPromise;
@@ -76,7 +80,15 @@ export default class extends DeviceModel {
         let skeletonBone: THREE.Bone | null = null;
         root.traverse((child) => {
             if (skeletonBone || !(child instanceof THREE.SkinnedMesh)) return;
-            const candidate = child.skeleton.bones.find((bone) => !bone.name.toLowerCase().endsWith("_end"));
+            const candidate = child.skeleton.bones.find((bone) => {
+                const boneName = bone.name.toLowerCase();
+                if (boneName.endsWith("_end")) return false;
+                const hasParentBone = bone.parent instanceof THREE.Bone;
+                const hasChildBone = bone.children.some((node) =>
+                    node instanceof THREE.Bone && !node.name.toLowerCase().endsWith("_end"),
+                );
+                return hasParentBone || hasChildBone;
+            }) ?? child.skeleton.bones.find((bone) => !bone.name.toLowerCase().endsWith("_end"));
             if (candidate) {
                 skeletonBone = candidate;
             }
@@ -126,25 +138,88 @@ export default class extends DeviceModel {
         root.quaternion.copy(spinQuaternion.multiply(mountQuaternion));
     }
 
-    private static alignBoneToDeviceDirection(root: THREE.Object3D) {
+    private static placeAttachedToCell(
+        root: THREE.Object3D,
+        cellCenter: THREE.Vector3,
+        normal: THREE.Vector3,
+    ) {
+        if (normal.lengthSq() <= 1e-8) {
+            root.position.copy(cellCenter);
+            root.updateMatrixWorld(true);
+            return;
+        }
+
+        root.position.set(0, 0, 0);
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        if (box.isEmpty()) {
+            root.position.copy(cellCenter);
+            root.updateMatrixWorld(true);
+            return;
+        }
+
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+
+        const { min, max } = box;
+        const corners = [
+            new THREE.Vector3(min.x, min.y, min.z),
+            new THREE.Vector3(min.x, min.y, max.z),
+            new THREE.Vector3(min.x, max.y, min.z),
+            new THREE.Vector3(min.x, max.y, max.z),
+            new THREE.Vector3(max.x, min.y, min.z),
+            new THREE.Vector3(max.x, min.y, max.z),
+            new THREE.Vector3(max.x, max.y, min.z),
+            new THREE.Vector3(max.x, max.y, max.z),
+        ];
+        let support = -Infinity;
+        corners.forEach((corner) => {
+            support = Math.max(support, corner.dot(normal));
+        });
+        if (!Number.isFinite(support)) {
+            root.position.copy(cellCenter);
+            root.updateMatrixWorld(true);
+            return;
+        }
+
+        // Keep the model centered on the two axes orthogonal to the mount normal,
+        // then shift only along the mount normal until it touches the neighbor cell.
+        const translation = cellCenter.clone().sub(center);
+        const normalShift = this.ATTACH_CELL_HALF_EXTENT - support + center.dot(normal) + this.ATTACH_EPSILON;
+        translation.addScaledVector(normal, normalShift);
+        root.position.copy(translation);
+        root.updateMatrixWorld(true);
+    }
+
+    private static alignBoneToDeviceDirection(root: THREE.Object3D, boneDirectionXDegrees: number) {
         const bone = this.findAimBone(root);
         if (!bone) return;
 
-        // Apply a direct local Z rotation to the bone using degrees.
-        bone.rotateX(THREE.MathUtils.degToRad(this.BONE_DIRECTION_X));
+        const baseQuaternion = bone.quaternion.clone();
+        const baseScale = bone.scale.clone();
+        const xRotation = new THREE.Quaternion().setFromAxisAngle(
+            this.BONE_ROTATION_AXIS_LOCAL_X,
+            THREE.MathUtils.degToRad(boneDirectionXDegrees + this.BONE_DIRECTION_X_OFFSET),
+        );
+        bone.quaternion.copy(baseQuaternion).multiply(xRotation);
+        bone.scale.copy(baseScale);
         bone.updateMatrixWorld(true);
     }
 
-    public static async render({ position, rotation, mountNormal }: DeviceRenderContext): Promise<THREE.Object3D> {
+    public static async render({ position, rotation, mountNormal, boneDirectionX }: DeviceRenderContext): Promise<THREE.Object3D> {
         const template = await this.loadModel();
         const root = this.cloneTemplate(template);
         const spinRadians = rotation?.z ?? rotation?.y ?? 0;
-        const resolvedMountNormal = mountNormal
+        const mountNormalInput = mountNormal
             ? new THREE.Vector3(mountNormal.x, mountNormal.y, mountNormal.z)
             : this.DEFAULT_MOUNT_NORMAL.clone();
+        const resolvedMountNormal = mountNormalInput.lengthSq() > 1e-8
+            ? mountNormalInput.normalize()
+            : this.DEFAULT_MOUNT_NORMAL.clone();
         this.applyMountOrientation(root, resolvedMountNormal, spinRadians);
-        root.position.set(position.x + 0.5, position.y + 0.5, position.z + 0.5);
-        this.alignBoneToDeviceDirection(root);
+        this.alignBoneToDeviceDirection(root, boneDirectionX ?? this.BONE_DIRECTION_X);
+        const cellCenter = new THREE.Vector3(position.x + 0.5, position.y + 0.5, position.z + 0.5);
+        this.placeAttachedToCell(root, cellCenter, resolvedMountNormal);
 
         return root;
     }

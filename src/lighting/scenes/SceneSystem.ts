@@ -5,6 +5,7 @@ export type DeviceProperties = {
     width?: number;
     height?: number;
   };
+  bone_direction_x?: number;
   rotation?: {
     x?: number;
     y?: number;
@@ -96,6 +97,9 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
     rotation.y !== undefined ||
     rotation.z !== undefined
   );
+  const boneDirectionX = Number.isFinite(propsRaw.bone_direction_x)
+    ? Number(propsRaw.bone_direction_x)
+    : undefined;
 
   const folderId = typeof raw.folderId === "string"
     ? raw.folderId
@@ -106,6 +110,7 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
   const properties: DeviceProperties = {
     position,
     ...(size ? { size } : {}),
+    ...(boneDirectionX !== undefined ? { bone_direction_x: boneDirectionX } : {}),
     ...(hasRotation ? { rotation } : {}),
   };
 
