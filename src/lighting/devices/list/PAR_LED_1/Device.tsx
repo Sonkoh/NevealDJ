@@ -20,7 +20,7 @@ export default class extends DeviceModel {
     private static readonly FIT_SIZE = 0.92;
     private static readonly BASE_AXIS_LOCAL = new THREE.Vector3(0, -1, 0);
     private static readonly DEFAULT_MOUNT_NORMAL = new THREE.Vector3(0, -1, 0);
-    private static readonly BONE_DIRECTION_Z = 90;
+    private static readonly BONE_DIRECTION_X = 0;
 
     private static async loadModel(): Promise<THREE.Object3D> {
         if (this.modelPromise) return this.modelPromise;
@@ -73,6 +73,16 @@ export default class extends DeviceModel {
     }
 
     private static findAimBone(root: THREE.Object3D): THREE.Bone | null {
+        let skeletonBone: THREE.Bone | null = null;
+        root.traverse((child) => {
+            if (skeletonBone || !(child instanceof THREE.SkinnedMesh)) return;
+            const candidate = child.skeleton.bones.find((bone) => !bone.name.toLowerCase().endsWith("_end"));
+            if (candidate) {
+                skeletonBone = candidate;
+            }
+        });
+        if (skeletonBone) return skeletonBone;
+
         let fallback: THREE.Bone | null = null;
         let preferred: THREE.Bone | null = null;
         root.traverse((child) => {
@@ -88,22 +98,6 @@ export default class extends DeviceModel {
             }
         });
         return preferred ?? fallback;
-    }
-
-    private static getBoneAimAxisLocal(bone: THREE.Bone): THREE.Vector3 {
-        const nextBone = bone.children.find((child) =>
-            child instanceof THREE.Bone && !child.name.toLowerCase().endsWith("_end"),
-        ) as THREE.Bone | undefined;
-        if (nextBone) {
-            const axis = nextBone.position.clone();
-            if (axis.lengthSq() > 1e-8) return axis.normalize();
-        }
-        const fallbackEnd = bone.children.find((child) => child instanceof THREE.Bone) as THREE.Bone | undefined;
-        if (fallbackEnd) {
-            const axis = fallbackEnd.position.clone();
-            if (axis.lengthSq() > 1e-8) return axis.normalize();
-        }
-        return new THREE.Vector3(0, 1, 0);
     }
 
     private static setFromUnitVectorsStable(from: THREE.Vector3, to: THREE.Vector3): THREE.Quaternion {
@@ -136,18 +130,8 @@ export default class extends DeviceModel {
         const bone = this.findAimBone(root);
         if (!bone) return;
 
-        root.updateMatrixWorld(true);
-        const desiredDirectionParent = new THREE.Vector3(0, 0, this.BONE_DIRECTION_Z);
-        if (desiredDirectionParent.lengthSq() <= 1e-8) return;
-        desiredDirectionParent.normalize();
-
-        const restAimLocal = this.getBoneAimAxisLocal(bone);
-        const restAimParent = restAimLocal.clone().applyQuaternion(bone.quaternion);
-        if (restAimParent.lengthSq() <= 1e-8) return;
-        restAimParent.normalize();
-
-        const deltaParent = this.setFromUnitVectorsStable(restAimParent, desiredDirectionParent);
-        bone.quaternion.copy(deltaParent.multiply(bone.quaternion));
+        // Apply a direct local Z rotation to the bone using degrees.
+        bone.rotateX(THREE.MathUtils.degToRad(this.BONE_DIRECTION_X));
         bone.updateMatrixWorld(true);
     }
 
