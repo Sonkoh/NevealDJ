@@ -20,6 +20,7 @@ export default class extends DeviceModel {
         Channels.Green,
         Channels.Blue
     ];
+    public static PRESERVE_PLACEMENT_PREVIEW_OPACITY = true;
 
     private static modelPromise: Promise<THREE.Object3D> | null = null;
     private static readonly FIT_SIZE = 0.92;

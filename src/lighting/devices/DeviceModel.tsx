@@ -77,9 +77,14 @@ export class DeviceModel {
     public static CATEGORY: CategoryClass = Category;
     public static CHANNELS: readonly ChannelType[] = [];
     public static IMAGE = "";
+    public static PRESERVE_PLACEMENT_PREVIEW_OPACITY = false;
     private static readonly MIN_CHANNEL_INDEX = 1;
     private static readonly MAX_CHANNEL_INDEX = 512;
     private static readonly DEFAULT_CHANNEL_GROUP = "A";
+
+    public static preservePlacementPreviewOpacity(): boolean {
+        return this.PRESERVE_PLACEMENT_PREVIEW_OPACITY;
+    }
 
     private static resolveChannelGroup(rawGroup: string | undefined): string {
         const candidate = (rawGroup ?? this.DEFAULT_CHANNEL_GROUP).trim().toUpperCase().slice(0, 1);
