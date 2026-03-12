@@ -52,6 +52,8 @@ export type SceneData = {
 export type SceneRaw = Record<string, unknown>;
 
 const DEFAULT_POSITION = { x: 0, y: 0 };
+const MIN_DEVICE_CHANNEL = 1;
+const MAX_DEVICE_CHANNEL = 512;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
@@ -61,12 +63,17 @@ function toNumber(value: unknown, fallback: number): number {
   return Number.isFinite(value) ? Number(value) : fallback;
 }
 
+function normalizeDeviceChannel(value: unknown): number {
+  const parsed = Number.isFinite(value) ? Math.trunc(Number(value)) : MIN_DEVICE_CHANNEL;
+  return Math.max(MIN_DEVICE_CHANNEL, Math.min(MAX_DEVICE_CHANNEL, parsed));
+}
+
 function normalizeDevice(raw: unknown): SceneDevice | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === "string" ? raw.id : "";
   if (!id) return null;
   const label = typeof raw.label === "string" ? raw.label : id;
-  const channel = toNumber(raw.channel, 0);
+  const channel = normalizeDeviceChannel(raw.channel);
   const channelsGroup = isDMXGroup(raw.channels_group) ? raw.channels_group : DMXGroup.A;
   const deviceModel = typeof raw.device_model === "string" ? raw.device_model : "";
 

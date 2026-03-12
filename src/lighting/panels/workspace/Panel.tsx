@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import AddSceneWindow from "./AddSceneWindow";
 import { Editor } from "./Editor";
 import { useI18n } from "@/i18n";
+import Fader from "@/components/Fader";
 
 export function WorkspacePanel() {
     const { t } = useI18n();
@@ -22,6 +23,7 @@ export function WorkspacePanel() {
     const NONE_VALUE = "__none__";
     const ADD_VALUE = "__add_scene__";
     const [addSceneOpen, setAddSceneOpen] = useState(false);
+    const [editorLightLevel, setEditorLightLevel] = useState(255);
     const lastValidSelectionRef = useRef<string | null>(selectedScenePath ?? null);
     const items = useMemo(
         () => {
@@ -102,6 +104,17 @@ export function WorkspacePanel() {
                         items={items}
                     />
                 </div>
+                <div className="w-20 px-2 flex items-center">
+                    <Fader
+                        orientation="horizontal"
+                        className="w-full! max-w-full!"
+                        max={255}
+                        min={0}
+                        value={editorLightLevel}
+                        onChange={(next) => setEditorLightLevel(Math.round(next))}
+                        title={`Editor light ${editorLightLevel}`}
+                    />
+                </div>
                 <button
                     type="button"
                     onClick={() => setEditMode(!editMode)}
@@ -121,7 +134,7 @@ export function WorkspacePanel() {
             </main>
             <div className="flex-1">
                 {selectedScenePath != null ?
-                    <Editor/>
+                    <Editor editorLightLevel={editorLightLevel} />
                     : <div className="flex items-center justify-center text-gray-400 h-full">
                         {t("workspace.no_scene_loaded")}
                     </div>}

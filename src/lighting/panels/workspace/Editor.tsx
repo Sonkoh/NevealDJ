@@ -7,7 +7,7 @@ import { DeviceModelEntry } from "../devices/DeviceModelWindow";
 import { DMXGroup } from "@/lighting/Channels";
 import { getDeviceModelById } from "@/lighting/devices/List";
 import type { SceneData, SceneDecoration, SceneDevice } from "@/lighting/scenes/SceneSystem";
-import type { DeviceRenderContext } from "@/lighting/devices/DeviceModel";
+import { type DeviceController, type DeviceRenderContext } from "@/lighting/devices/DeviceModel";
 import { useI18n } from "@/i18n";
 
 type GridPosition = {
@@ -62,6 +62,11 @@ const PAR_LED_1_BONE_RING_RADIUS = 0.95;
 const PAR_LED_1_BONE_RING_TUBE_RADIUS = 0.03;
 const PAR_LED_1_BONE_RING_HIT_RADIUS = 1;
 const PAR_LED_1_BONE_RING_HIT_TUBE_RADIUS = 0.18;
+const EDITOR_LIGHT_MIN = 0;
+const EDITOR_LIGHT_MAX = 255;
+const AMBIENT_BASE_INTENSITY = 0.8;
+const KEY_LIGHT_BASE_INTENSITY = 1.7;
+const FILL_LIGHT_BASE_INTENSITY = 0.55;
 type GizmoNodeKey = "origin" | "posX" | "negX" | "posY" | "negY" | "posZ" | "negZ";
 type GizmoPivotKey = Exclude<GizmoNodeKey, "origin">;
 const AXIS_MODEL_AXES: Record<string, readonly BuildAxis[]> = {
@@ -103,6 +108,8 @@ type SceneRenderable = {
     source: "device" | "decoration";
     rotationZ: number;
     boneDirectionX: number;
+    channel: number | null;
+    channelsGroup: DMXGroup | null;
 };
 
 type SceneRenderInstruction = {
@@ -176,6 +183,8 @@ function extractRenderableSceneItems(scene: SceneData): SceneRenderable[] {
         source: "device",
         rotationZ: normalizeRotationAngle(device.properties.rotation?.z ?? device.properties.rotation?.y ?? 0),
         boneDirectionX: normalizeBoneDirectionAngle(device.properties.bone_direction_x ?? 0),
+        channel: Math.trunc(device.channel),
+        channelsGroup: device.channels_group,
     });
     const toRenderableFromDecoration = (decoration: SceneDecoration): SceneRenderable => ({
         id: `decoration:${decoration.id}`,
@@ -184,6 +193,8 @@ function extractRenderableSceneItems(scene: SceneData): SceneRenderable[] {
         source: "decoration",
         rotationZ: 0,
         boneDirectionX: 0,
+        channel: null,
+        channelsGroup: null,
     });
     return [
         ...scene.decorations.map(toRenderableFromDecoration),
@@ -568,6 +579,8 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
                 boneDirectionX: item.modelId === PAR_LED_1_MODEL_ID && item.source === "device"
                     ? item.boneDirectionX
                     : undefined,
+                channel: item.source === "device" ? item.channel ?? undefined : undefined,
+                channelsGroup: item.source === "device" ? item.channelsGroup ?? undefined : undefined,
             },
         });
     });
@@ -612,7 +625,16 @@ function setGridOpacity(grid: THREE.GridHelper, opacity: number) {
     });
 }
 
-export function Editor() {
+function normalizeEditorLightLevel(value: number): number {
+    if (!Number.isFinite(value)) return EDITOR_LIGHT_MAX;
+    return Math.max(EDITOR_LIGHT_MIN, Math.min(EDITOR_LIGHT_MAX, Math.round(value)));
+}
+
+function getEditorLightFactor(level: number): number {
+    return normalizeEditorLightLevel(level) / EDITOR_LIGHT_MAX;
+}
+
+export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const { editMode, sceneData, saveScene } = useLighting();
     const deviceSelection = useDeviceSelectionActions();
     const selectedDevices = useSelectedDevices();
@@ -647,6 +669,7 @@ export function Editor() {
     const buildAxisGuideGroupRef = useRef<THREE.Group | null>(null);
     const focusCameraByPivotRef = useRef<((pivot: GizmoPivotKey) => void) | null>(null);
     const suppressPlacementRef = useRef(false);
+    const applyEditorLightsRef = useRef<((level: number) => void) | null>(null);
     const gizmoNodesRef = useRef<Record<GizmoNodeKey, HTMLDivElement | null>>({
         origin: null,
         posX: null,
@@ -715,6 +738,10 @@ export function Editor() {
     }, [saveScene]);
 
     useEffect(() => {
+        applyEditorLightsRef.current?.(editorLightLevel);
+    }, [editorLightLevel]);
+
+    useEffect(() => {
         const mount = mountRef.current;
         if (!mount) return;
         const gizmo = gizmoRef.current;
@@ -744,17 +771,25 @@ export function Editor() {
         controls.maxPolarAngle = Math.PI - 0.01;
         controls.update();
 
-        const ambient = new THREE.AmbientLight("#9cbbe1", 0.8);
+        const ambient = new THREE.AmbientLight("#9cbbe1", AMBIENT_BASE_INTENSITY);
         scene.add(ambient);
 
-        const keyLight = new THREE.DirectionalLight("#ffffff", 1.7);
+        const keyLight = new THREE.DirectionalLight("#ffffff", KEY_LIGHT_BASE_INTENSITY);
         keyLight.position.set(15, 20, 8);
         scene.add(keyLight);
 
-        const fillLight = new THREE.DirectionalLight("#4f7eff", 0.55);
+        const fillLight = new THREE.DirectionalLight("#4f7eff", FILL_LIGHT_BASE_INTENSITY);
         fillLight.position.set(-10, 8, -14);
         scene.add(fillLight);
 
+        const applyEditorLights = (level: number) => {
+            const factor = getEditorLightFactor(level);
+            ambient.intensity = AMBIENT_BASE_INTENSITY * factor;
+            keyLight.intensity = KEY_LIGHT_BASE_INTENSITY * factor;
+            fillLight.intensity = FILL_LIGHT_BASE_INTENSITY * factor;
+        };
+        applyEditorLightsRef.current = applyEditorLights;
+        applyEditorLights(editorLightLevel);
         const worldGrid = new THREE.GridHelper(
             WORLD_GRID_SIZE,
             WORLD_GRID_DIVISIONS,
@@ -942,6 +977,19 @@ export function Editor() {
         let renderRevision = 0;
         let placementPreviewRevision = 0;
         let placementPreviewKey: string | null = null;
+        const activeDeviceControllers: DeviceController[] = [];
+
+        const disposeActiveDeviceControllers = () => {
+            while (activeDeviceControllers.length > 0) {
+                const controller = activeDeviceControllers.pop();
+                if (!controller) continue;
+                try {
+                    controller.dispose();
+                } catch (error) {
+                    console.warn("failed to dispose device controller", error);
+                }
+            }
+        };
 
         const clearSelectedDeviceOutlinePreview = () => {
             const outlines = [...selectedDeviceOutlineGroup.children];
@@ -1263,6 +1311,7 @@ export function Editor() {
         };
 
         const clearSceneGroups = () => {
+            disposeActiveDeviceControllers();
             clearSelectedDeviceOutlinePreview();
             const renderedObjects = [...placementGroup.children];
             renderedObjects.forEach((child) => {
@@ -1376,18 +1425,41 @@ export function Editor() {
         };
         clearPlacementPreviewRef.current = clearPlacementPreview;
 
-        const applyPlacementPreviewOpacity = (root: THREE.Object3D) => {
+        const applyPlacementPreviewOpacity = (
+            root: THREE.Object3D,
+            options?: { preserveOpacity?: boolean },
+        ) => {
+            const preserveOpacity = options?.preserveOpacity === true;
             root.traverse((node) => {
                 const isDrawableNode =
                     node instanceof THREE.Mesh ||
                     node instanceof THREE.Line ||
                     node instanceof THREE.Points;
                 if (!isDrawableNode) return;
+                node.frustumCulled = false;
                 const materials = Array.isArray(node.material) ? node.material : [node.material];
                 materials.forEach((material) => {
-                    material.transparent = true;
-                    material.opacity = Math.min(material.opacity, PREVIEW_OPACITY);
+                    const sourceOpacity = Number.isFinite(material.opacity) ? material.opacity : 1;
+                    const baseOpacity = sourceOpacity <= 1e-4 ? 1 : sourceOpacity;
+                    const previewMaterial = material as THREE.Material & {
+                        alphaMap?: THREE.Texture | null;
+                        alphaTest?: number;
+                        side?: THREE.Side;
+                    };
+                    if ("alphaMap" in previewMaterial) {
+                        previewMaterial.alphaMap = null;
+                    }
+                    if ("alphaTest" in previewMaterial) {
+                        previewMaterial.alphaTest = 0;
+                    }
+                    const previewOpacity = preserveOpacity ? baseOpacity : Math.min(baseOpacity, PREVIEW_OPACITY);
+                    material.transparent = preserveOpacity ? previewOpacity < 1 : true;
+                    material.opacity = previewOpacity;
                     material.depthWrite = false;
+                    material.depthTest = false;
+                    if ("side" in previewMaterial) {
+                        previewMaterial.side = THREE.DoubleSide;
+                    }
                     material.needsUpdate = true;
                 });
             });
@@ -1440,6 +1512,7 @@ export function Editor() {
             const renderInstructions = buildSceneRenderInstructions(renderables);
             const nextObjects: THREE.Object3D[] = [];
             const nextColliders: THREE.Mesh[] = [];
+            const nextControllers: DeviceController[] = [];
 
             for (const entity of renderables) {
                 const collider = new THREE.Mesh(colliderGeometry, colliderMaterial);
@@ -1461,6 +1534,32 @@ export function Editor() {
                     object.userData.gridPosition = { ...instruction.context.position };
                     object.userData.entityId = instruction.id;
                     nextObjects.push(object);
+
+                    const controllerContext = DeviceClass.createControllerContext(
+                        object,
+                        instruction.modelId,
+                        instruction.id,
+                        instruction.context,
+                    );
+                    try {
+                        const controller = DeviceClass.controller(controllerContext);
+                        if (controller) {
+                            nextControllers.push({
+                                dispose: () => {
+                                    try {
+                                        controller.dispose();
+                                    } finally {
+                                        controllerContext.channels.dispose();
+                                    }
+                                },
+                            });
+                        } else {
+                            controllerContext.channels.dispose();
+                        }
+                    } catch (error) {
+                        controllerContext.channels.dispose();
+                        console.warn("failed to initialize device controller", instruction.modelId, error);
+                    }
                 } catch (error) {
                     console.warn("failed to render scene item", instruction.modelId, error);
                 }
@@ -1469,12 +1568,20 @@ export function Editor() {
             if (disposed || revision !== renderRevision) {
                 nextObjects.forEach((object) => disposeObjectTree(object));
                 nextColliders.length = 0;
+                nextControllers.forEach((controller) => {
+                    try {
+                        controller.dispose();
+                    } catch (error) {
+                        console.warn("failed to dispose staged controller", error);
+                    }
+                });
                 return;
             }
 
             clearSceneGroups();
             nextObjects.forEach((object) => placementGroup.add(object));
             nextColliders.forEach((collider) => collisionGroup.add(collider));
+            nextControllers.forEach((controller) => activeDeviceControllers.push(controller));
             syncSelectedDeviceVisuals();
             syncParLedBoneGizmo();
         };
@@ -1531,7 +1638,7 @@ export function Editor() {
                         nextDevices.push({
                             id,
                             label: activeModel.label,
-                            channel: 0,
+                            channel: 1,
                             channels_group: DMXGroup.A,
                             device_model: activeModel.id,
                             properties: hasDeviceRotation
@@ -1620,7 +1727,8 @@ export function Editor() {
         const rightVector = new THREE.Vector3();
         const moveVector = new THREE.Vector3();
         const worldUp = new THREE.Vector3(0, 1, 0);
-        const frameClock = new THREE.Clock();
+        const frameTimer = new THREE.Timer();
+        frameTimer.connect(document);
 
         const clearDragSelectionState = () => {
             dragStart = null;
@@ -2059,15 +2167,25 @@ export function Editor() {
             const occupiedKeysForMount = buildOccupiedKeySet(currentScene);
             try {
                 previewObjects = await Promise.all(
-                    previewPositions.map((position) => {
+                    previewPositions.map(async (position) => {
                         const mountNormal = selectedModel.id === PAR_LED_1_MODEL_ID
                             ? resolveMountNormalFromOccupiedSet(position, occupiedKeysForMount)
                             : null;
-                        return DeviceClass.render({
+                        const renderContext: DeviceRenderContext = {
                             position: { ...position },
                             rotation: selectedModel.categoryId === "DECORATION" ? undefined : { z: previewRotationZ },
                             mountNormal: mountNormal ? { ...mountNormal } : undefined,
-                        });
+                        };
+                        try {
+                            return await DeviceClass.render(renderContext);
+                        } catch (error) {
+                            if (selectedModel.id !== PAR_LED_1_MODEL_ID) throw error;
+                            const fallbackContext: DeviceRenderContext = {
+                                position: { ...position },
+                                rotation: selectedModel.categoryId === "DECORATION" ? undefined : { z: previewRotationZ },
+                            };
+                            return await DeviceClass.render(fallbackContext);
+                        }
                     }),
                 );
             } catch (error) {
@@ -2082,7 +2200,8 @@ export function Editor() {
                 return;
             }
 
-            previewObjects.forEach((object) => applyPlacementPreviewOpacity(object));
+            const preserveOpacity = selectedModel.id === PAR_LED_1_MODEL_ID;
+            previewObjects.forEach((object) => applyPlacementPreviewOpacity(object, { preserveOpacity }));
             const staleChildren = [...placementPreviewGroup.children];
             staleChildren.forEach((child) => {
                 placementPreviewGroup.remove(child);
@@ -2515,8 +2634,9 @@ export function Editor() {
         };
 
         let rafId = 0;
-        const render = () => {
-            const delta = Math.min(frameClock.getDelta(), 0.1);
+        const render = (timestamp?: number) => {
+            frameTimer.update(timestamp);
+            const delta = Math.min(frameTimer.getDelta(), 0.1);
             updateKeyboardMovement(delta);
             controls.update();
             renderer.render(scene, camera);
@@ -2546,6 +2666,7 @@ export function Editor() {
             window.removeEventListener("blur", clearMoveKeys);
 
             controls.dispose();
+            frameTimer.dispose();
 
             axisXGeometry.dispose();
             axisZGeometry.dispose();
@@ -2588,6 +2709,8 @@ export function Editor() {
 
             worldGrid.geometry.dispose();
             disposeMaterial(worldGrid.material);
+
+            applyEditorLightsRef.current = null;
 
             renderer.dispose();
             mount.removeChild(renderer.domElement);

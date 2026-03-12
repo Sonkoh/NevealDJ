@@ -596,7 +596,7 @@ export function Tree() {
         const device: SceneDevice = {
             id,
             label: "New Device",
-            channel: 0,
+            channel: 1,
             channels_group: DMXGroup.A,
             device_model: "",
             properties: { position: { x: 0, y: 0, z: 0 } },
@@ -742,7 +742,7 @@ export function Tree() {
                                                 type="text"
                                                 inputMode="numeric"
                                                 pattern="[A-P][0-9]{3}"
-                                                value={`${node.channels_group ?? DMXGroup.A}${String(node.channel ?? 0).padStart(3, "0").slice(-3)}`}
+                                                value={`${node.channels_group ?? DMXGroup.A}${String(node.channel ?? 1).padStart(3, "0").slice(-3)}`}
                                                 readOnly
                                                 tabIndex={-1}
                                                 className="border-0 bg-transparent w-[4.3ch] sevenseg appearance-none outline-none text-[.8em] text-gray-300 text-center pointer-events-none select-none"

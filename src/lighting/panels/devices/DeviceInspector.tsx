@@ -5,8 +5,11 @@ import type { SceneData, SceneDevice } from "@/lighting/scenes/SceneSystem";
 import { NavSelect } from "@/components/NavSelect";
 import DeviceModelWindow, { listDeviceModels } from "./DeviceModelWindow";
 
+const MIN_CHANNEL = 1;
+const MAX_CHANNEL = 512;
+
 function toAddressDigits(channel: number): string {
-    const normalized = Math.max(0, Math.min(999, Math.trunc(channel)));
+    const normalized = Math.max(0, Math.min(MAX_CHANNEL, Math.trunc(channel)));
     return normalized.toString();
 }
 
@@ -14,7 +17,12 @@ function toChannelNumber(digits: string): number {
     if (!digits) return 0;
     const parsed = Number.parseInt(digits, 10);
     if (!Number.isFinite(parsed)) return 0;
-    return Math.max(0, Math.min(999, parsed));
+    return Math.max(0, Math.min(MAX_CHANNEL, parsed));
+}
+
+function normalizeAddressDigits(digits: string): string {
+    const normalized = toChannelNumber(digits);
+    return normalized === 0 ? "0" : normalized.toString();
 }
 
 export function DeviceInspector({ device }: { device: SceneDevice }) {
@@ -69,6 +77,11 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
                 console.warn("failed to queue device patch", error);
             });
     }, [saveScene, sceneDevice.id]);
+
+    const commitChannelIfValid = useCallback((channelCandidate: number) => {
+        if (channelCandidate < MIN_CHANNEL || channelCandidate > MAX_CHANNEL) return;
+        persistDevicePatch({ channel: channelCandidate });
+    }, [persistDevicePatch]);
     
     return (
         <main className="h-full flex flex-col gap-px">
@@ -87,9 +100,11 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
                         if (e.key === "Backspace" || e.key === "Delete") {
                             e.preventDefault();
                             setAddressDigits((prev) => {
-                                const next = prev.slice(0, -1);
-                                persistDevicePatch({ channel: toChannelNumber(next) });
-                                return next;
+                                const nextRaw = prev === "0" ? "0" : prev.slice(0, -1);
+                                const nextDigits = normalizeAddressDigits(nextRaw);
+                                const nextChannel = toChannelNumber(nextDigits);
+                                commitChannelIfValid(nextChannel);
+                                return nextDigits;
                             });
                             return;
                         }
@@ -108,10 +123,13 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
                         if (isDigit) {
                             e.preventDefault();
                             setAddressDigits((prev) => {
-                                if (prev.length >= 3) return prev;
-                                const next = prev + e.key;
-                                persistDevicePatch({ channel: toChannelNumber(next) });
-                                return next;
+                                const base = prev === "0" ? "" : prev;
+                                if (base.length >= 3) return prev;
+                                const nextRaw = base + e.key;
+                                const nextDigits = normalizeAddressDigits(nextRaw);
+                                const nextChannel = toChannelNumber(nextDigits);
+                                commitChannelIfValid(nextChannel);
+                                return nextDigits;
                             });
                             return;
                         }

@@ -11,7 +11,8 @@ type ChannelsChangedPayload = {
 };
 
 const CHANNELS_CHANGED_EVENT = "lighting_channels_changed";
-const MAX_CHANNEL_INDEX = 511;
+const MIN_CHANNEL_INDEX = 1;
+const MAX_CHANNEL_INDEX = 512;
 
 export class ChannelId {
     readonly group: string;
@@ -36,7 +37,7 @@ export class ChannelId {
         if (!/^[0-9]+$/.test(rest)) return null;
 
         const index = Number(rest);
-        if (!Number.isFinite(index) || index < 0 || index > MAX_CHANNEL_INDEX) return null;
+        if (!Number.isFinite(index) || index < MIN_CHANNEL_INDEX || index > MAX_CHANNEL_INDEX) return null;
 
         return new ChannelId(group, index);
     }

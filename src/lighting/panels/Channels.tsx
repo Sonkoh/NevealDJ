@@ -139,6 +139,7 @@ function VirtualChannelGrid<T>({ items, renderItem, itemKey }: VirtualChannelGri
                     return (
                         <div
                             key={column.key}
+                            data-index={column.index}
                             ref={columnVirtualizer.measureElement}
                             className="absolute top-0 h-full inline-flex pr-px"
                             style={{ transform: `translateX(${column.start}px)`, width: COLUMN_PITCH }}
@@ -163,7 +164,7 @@ function ChannelsView() {
 
 function DMXView({ group }: { group: DMXGroup }) {
     const items = Array.from({ length: 512 }, (_, index) => {
-        const id = `${group}${index.toString().padStart(3, "0").slice(-3)}`;
+        const id = `${group}${(index+1).toString().padStart(3, "0").slice(-3)}`;
         return { id, label: `CH_${id}` };
     });
     return (

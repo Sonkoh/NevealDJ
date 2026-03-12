@@ -1,6 +1,7 @@
 import { Category } from "./Categories";
 import type { CategoryClass } from "./Categories";
 import type { ChannelType } from "./Channel";
+import { ChannelController } from "@/lighting/channels/ChannelSystem";
 import * as THREE from "three";
 
 export type DeviceRenderContext = {
@@ -25,8 +26,31 @@ export type DeviceRenderContext = {
         z: number;
     };
     boneDirectionX?: number;
+    channel?: number;
+    channelsGroup?: string;
     variant?: "default" | "hub" | "large";
     axis?: "x" | "y" | "z";
+};
+
+export type DeviceChannelBinding = {
+    readonly ids: readonly (string | null)[];
+    readonly values: readonly number[];
+    getByIndex: (index: number) => number;
+    getByType: (channel: ChannelType) => number;
+    subscribe: (listener: () => void) => () => void;
+    dispose: () => void;
+};
+
+export type DeviceControllerContext = {
+    object: THREE.Object3D;
+    modelId: string;
+    entityId: string;
+    renderContext: DeviceRenderContext;
+    channels: DeviceChannelBinding;
+};
+
+export type DeviceController = {
+    dispose: () => void;
 };
 
 const imageModules = import.meta.glob("./**/image.png", {
@@ -53,6 +77,96 @@ export class DeviceModel {
     public static CATEGORY: CategoryClass = Category;
     public static CHANNELS: readonly ChannelType[] = [];
     public static IMAGE = "";
+    private static readonly MIN_CHANNEL_INDEX = 1;
+    private static readonly MAX_CHANNEL_INDEX = 512;
+    private static readonly DEFAULT_CHANNEL_GROUP = "A";
+
+    private static resolveChannelGroup(rawGroup: string | undefined): string {
+        const candidate = (rawGroup ?? this.DEFAULT_CHANNEL_GROUP).trim().toUpperCase().slice(0, 1);
+        if (candidate >= "A" && candidate <= "P") return candidate;
+        return this.DEFAULT_CHANNEL_GROUP;
+    }
+
+    private static resolveChannelBase(rawChannel: number | undefined): number {
+        if (!Number.isFinite(rawChannel)) return this.MIN_CHANNEL_INDEX;
+        const normalized = Math.trunc(Number(rawChannel));
+        return Math.max(this.MIN_CHANNEL_INDEX, Math.min(this.MAX_CHANNEL_INDEX, normalized));
+    }
+
+    private static resolveChannelIds(context: DeviceRenderContext): Array<string | null> {
+        const channelCount = this.CHANNELS.length;
+        if (channelCount === 0) return [];
+        const baseChannel = this.resolveChannelBase(context.channel);
+        const group = this.resolveChannelGroup(context.channelsGroup);
+        return this.CHANNELS.map((_, channelOffset) => {
+            const absoluteIndex = baseChannel + channelOffset;
+            if (absoluteIndex < this.MIN_CHANNEL_INDEX || absoluteIndex > this.MAX_CHANNEL_INDEX) return null;
+            return `${group}${absoluteIndex.toString().padStart(3, "0")}`;
+        });
+    }
+
+    private static createChannelBinding(context: DeviceRenderContext): DeviceChannelBinding {
+        const ids = this.resolveChannelIds(context);
+        const values = new Array<number>(ids.length).fill(0);
+        const idSet = new Set(ids.filter((id): id is string => typeof id === "string"));
+        const channelIndexByTypeId = new Map<string, number>();
+        this.CHANNELS.forEach((channelType, index) => {
+            channelIndexByTypeId.set(channelType.id, index);
+        });
+        const controller = ChannelController.getInstance();
+
+        const refresh = () => {
+            ids.forEach((id, index) => {
+                values[index] = id ? controller.getValue(id) : 0;
+            });
+        };
+        if (idSet.size > 0) {
+            controller.ensure([...idSet]);
+            refresh();
+        }
+
+        const getByIndex = (index: number): number => {
+            if (!Number.isInteger(index) || index < 0 || index >= values.length) return 0;
+            return values[index];
+        };
+        const getByType = (channel: ChannelType): number => {
+            const index = channelIndexByTypeId.get(channel.id);
+            if (index === undefined) return 0;
+            return values[index] ?? 0;
+        };
+        const subscribe = (listener: () => void): (() => void) => {
+            if (idSet.size === 0) return () => {};
+            return controller.subscribe((changedIds) => {
+                if (!changedIds.some((id) => idSet.has(id))) return;
+                refresh();
+                listener();
+            });
+        };
+
+        return {
+            ids,
+            values,
+            getByIndex,
+            getByType,
+            subscribe,
+            dispose: () => {},
+        };
+    }
+
+    public static createControllerContext(
+        object: THREE.Object3D,
+        modelId: string,
+        entityId: string,
+        renderContext: DeviceRenderContext,
+    ): DeviceControllerContext {
+        return {
+            object,
+            modelId,
+            entityId,
+            renderContext,
+            channels: this.createChannelBinding(renderContext),
+        };
+    }
 
     public static async render({ position, rotation }: DeviceRenderContext): Promise<THREE.Object3D> {
         const group = new THREE.Group();
@@ -79,6 +193,10 @@ export class DeviceModel {
         group.add(mesh);
 
         return group;
+    }
+
+    public static controller(_context: DeviceControllerContext): DeviceController | null {
+        return null;
     }
 
     public static get image(): string {

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-const MAX_CHANNEL_INDEX: u16 = 511;
+const MAX_CHANNEL_INDEX: u16 = 512;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChannelUpdate {
