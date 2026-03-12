@@ -2,13 +2,14 @@ import { useDeviceSelectionActions, useLighting, useSelectedDevices } from "@/li
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Palette } from "./Palette";
+import { Palette, type WorkspaceTool } from "./Palette";
 import { DeviceModelEntry } from "../devices/DeviceModelWindow";
 import { DMXGroup } from "@/lighting/Channels";
 import { getDeviceModelById } from "@/lighting/devices/List";
 import type { SceneData, SceneDecoration, SceneDevice } from "@/lighting/scenes/SceneSystem";
 import { type DeviceController, type DeviceRenderContext } from "@/lighting/devices/DeviceModel";
 import { useI18n } from "@/i18n";
+import { InputWindow } from "@/components/ui/InputWindow";
 
 type GridPosition = {
     x: number;
@@ -121,6 +122,12 @@ type SelectedDeviceMaterialState = {
     transparent: boolean;
     opacity: number;
     depthWrite: boolean;
+};
+
+type PendingDeleteConfirmation = {
+    entityIds: string[];
+    deviceCount: number;
+    totalCount: number;
 };
 
 function normalizeGridPosition(position: { x: number; y: number; z?: number }): GridPosition {
@@ -323,6 +330,7 @@ function buildDragSelectionPositions(
 function buildControlHints(
     editMode: boolean,
     deleteMode: boolean,
+    buildMode: boolean,
     building: DeviceModelEntry | null,
     buildAxis: BuildAxis,
     buildRotationZ: number,
@@ -373,7 +381,7 @@ function buildControlHints(
         return hints;
     }
 
-    if (!building) {
+    if (!buildMode || !building) {
         hints.push({
             id: "build-select",
             key: t("workspace.controls.key.palette"),
@@ -646,14 +654,17 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const selectedDevices = useSelectedDevices();
     const { t } = useI18n();
     const [building, setBuilding] = useState<DeviceModelEntry | null>(null);
+    const [activeTool, setActiveTool] = useState<WorkspaceTool>("select");
+    const deleteMode = activeTool === "delete";
+    const buildMode = activeTool === "build";
     const [buildAxis, setBuildAxis] = useState<BuildAxis>("x");
     const [buildRotationZ, setBuildRotationZ] = useState(0);
-    const [deleteMode, setDeleteMode] = useState(false);
     const [controls, setControls] = useState<Control[]>([]);
+    const [pendingDeleteConfirmation, setPendingDeleteConfirmation] = useState<PendingDeleteConfirmation | null>(null);
     const buildingRef = useRef<DeviceModelEntry | null>(building);
+    const activeToolRef = useRef<WorkspaceTool>(activeTool);
     const buildAxisRef = useRef<BuildAxis>(buildAxis);
     const buildRotationZRef = useRef<number>(buildRotationZ);
-    const deleteModeRef = useRef(deleteMode);
     const controlsRef = useRef<Control[]>(controls);
     const deviceSelectionRef = useRef(deviceSelection);
     const selectedDeviceIdsRef = useRef(new Set(selectedDevices.map((device) => device.id)));
@@ -668,6 +679,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const clearPlacementPreviewRef = useRef<(() => void) | null>(null);
     const syncSelectedDeviceVisualsRef = useRef<(() => void) | null>(null);
     const mountRef = useRef<HTMLDivElement | null>(null);
+    const marqueeSelectionBoxRef = useRef<HTMLDivElement | null>(null);
     const gizmoRef = useRef<HTMLDivElement | null>(null);
     const worldGridRef = useRef<THREE.GridHelper | null>(null);
     const chunkGridGroupRef = useRef<THREE.Group | null>(null);
@@ -676,6 +688,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const focusCameraByPivotRef = useRef<((pivot: GizmoPivotKey) => void) | null>(null);
     const suppressPlacementRef = useRef(false);
     const applyEditorLightsRef = useRef<((level: number) => void) | null>(null);
+    const executeDeleteSceneItemsRef = useRef<(entityIds: Set<string>) => void>(() => {});
     const gizmoNodesRef = useRef<Record<GizmoNodeKey, HTMLDivElement | null>>({
         origin: null,
         posX: null,
@@ -698,12 +711,18 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     }, [building]);
 
     useEffect(() => {
+        if (activeTool !== "build") return;
+        if (building) return;
+        setActiveTool("select");
+    }, [activeTool, building]);
+
+    useEffect(() => {
         buildAxisRef.current = buildAxis;
     }, [buildAxis]);
 
     useEffect(() => {
-        setControls(buildControlHints(editMode, deleteMode, building, buildAxis, buildRotationZ, t));
-    }, [editMode, deleteMode, building, buildAxis, buildRotationZ, t]);
+        setControls(buildControlHints(editMode, deleteMode, buildMode, building, buildAxis, buildRotationZ, t));
+    }, [editMode, deleteMode, buildMode, building, buildAxis, buildRotationZ, t]);
 
     useEffect(() => {
         buildRotationZRef.current = buildRotationZ;
@@ -724,14 +743,21 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     }, [selectedDevices]);
 
     useEffect(() => {
-        deleteModeRef.current = deleteMode;
-        if (!deleteMode && hoverPreviewGroupRef.current) {
+        activeToolRef.current = activeTool;
+        if (activeTool !== "delete" && hoverPreviewGroupRef.current) {
             hoverPreviewGroupRef.current.clear();
             hoverPreviewGroupRef.current.visible = false;
         }
-        clearPlacementPreviewRef.current?.();
+        if (activeTool !== "build") {
+            clearPlacementPreviewRef.current?.();
+        }
         syncBoneDirectionGizmoRef.current?.();
-    }, [deleteMode]);
+    }, [activeTool]);
+
+    useEffect(() => {
+        if (activeTool === "delete") return;
+        setPendingDeleteConfirmation(null);
+    }, [activeTool]);
 
     useEffect(() => {
         latestSceneRef.current = sceneData;
@@ -1230,7 +1256,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
 
         const syncBoneDirectionGizmo = () => {
             if (boneDirectionDragState) return;
-            if (!editModeRef.current || deleteModeRef.current || !!buildingRef.current) {
+            if (!editModeRef.current || activeToolRef.current !== "select") {
                 hideBoneDirectionGizmo();
                 return;
             }
@@ -1670,19 +1696,25 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             queuePlaceSceneItems([position]);
         };
 
-        const queueDeleteSceneItems = (entityIds: Set<string>) => {
+        const resolveCascadeDeletion = (scene: SceneData, entityIds: Set<string>) => {
+            const cascadeIds = new Set<string>();
+            entityIds.forEach((entityId) => {
+                collectDeleteCascadeEntityIds(scene, entityId).forEach((cascadeId) => {
+                    cascadeIds.add(cascadeId);
+                });
+            });
+            const deviceCount = [...cascadeIds].filter((id) => id.startsWith("device:")).length;
+            return { cascadeIds, deviceCount };
+        };
+
+        const executeDeleteSceneItems = (entityIds: Set<string>) => {
             if (entityIds.size === 0) return;
             saveQueueRef.current = saveQueueRef.current
                 .then(async () => {
                     const currentScene = latestSceneRef.current;
                     if (!currentScene) return;
 
-                    const cascadeIds = new Set<string>();
-                    entityIds.forEach((entityId) => {
-                        collectDeleteCascadeEntityIds(currentScene, entityId).forEach((cascadeId) => {
-                            cascadeIds.add(cascadeId);
-                        });
-                    });
+                    const { cascadeIds } = resolveCascadeDeletion(currentScene, entityIds);
                     if (cascadeIds.size === 0) return;
                     const nextDevices = currentScene.devices.filter((device) => !cascadeIds.has(`device:${device.id}`));
                     const nextDecorations = currentScene.decorations.filter((decoration) => !cascadeIds.has(`decoration:${decoration.id}`));
@@ -1705,9 +1737,28 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 });
         };
 
-        const queueDeleteSceneItem = (entityId: string | undefined) => {
+        executeDeleteSceneItemsRef.current = executeDeleteSceneItems;
+
+        const requestDeleteSceneItems = (entityIds: Set<string>) => {
+            if (entityIds.size === 0) return;
+            const currentScene = latestSceneRef.current;
+            if (!currentScene) return;
+            const { cascadeIds, deviceCount } = resolveCascadeDeletion(currentScene, entityIds);
+            if (cascadeIds.size === 0) return;
+            if (deviceCount > 0) {
+                setPendingDeleteConfirmation({
+                    entityIds: [...entityIds],
+                    deviceCount,
+                    totalCount: cascadeIds.size,
+                });
+                return;
+            }
+            executeDeleteSceneItems(entityIds);
+        };
+
+        const requestDeleteSceneItem = (entityId: string | undefined) => {
             if (!entityId) return;
-            queueDeleteSceneItems(new Set([entityId]));
+            requestDeleteSceneItems(new Set([entityId]));
         };
 
         const raycaster = new THREE.Raycaster();
@@ -1720,6 +1771,12 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         let dragStart: GridPosition | null = null;
         let dragCurrent: GridPosition | null = null;
         let dragModelId: string | null = null;
+        let marqueeSelectionState: {
+            startClientX: number;
+            startClientY: number;
+            currentClientX: number;
+            currentClientY: number;
+        } | null = null;
         const moveKeys = {
             forward: false,
             backward: false,
@@ -1739,6 +1796,131 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             dragCurrent = null;
             dragModelId = null;
             controls.enabled = true;
+        };
+
+        const hideMarqueeSelectionBox = () => {
+            const box = marqueeSelectionBoxRef.current;
+            if (!box) return;
+            box.style.display = "none";
+            box.style.width = "0px";
+            box.style.height = "0px";
+        };
+
+        const updateMarqueeSelectionBox = () => {
+            if (!marqueeSelectionState) return;
+            const box = marqueeSelectionBoxRef.current;
+            if (!box) return;
+            const containerRect = mount.getBoundingClientRect();
+            const left = Math.min(marqueeSelectionState.startClientX, marqueeSelectionState.currentClientX);
+            const top = Math.min(marqueeSelectionState.startClientY, marqueeSelectionState.currentClientY);
+            const width = Math.abs(marqueeSelectionState.currentClientX - marqueeSelectionState.startClientX);
+            const height = Math.abs(marqueeSelectionState.currentClientY - marqueeSelectionState.startClientY);
+            box.style.display = "block";
+            box.style.left = `${left - containerRect.left}px`;
+            box.style.top = `${top - containerRect.top}px`;
+            box.style.width = `${width}px`;
+            box.style.height = `${height}px`;
+        };
+
+        const applyMarqueeSelection = (event: PointerEvent) => {
+            if (!marqueeSelectionState) return;
+            const currentScene = latestSceneRef.current;
+            if (!currentScene) {
+                if (!event.ctrlKey && !event.metaKey) {
+                    deviceSelectionRef.current.clear();
+                }
+                return;
+            }
+
+            const minClientX = Math.min(marqueeSelectionState.startClientX, marqueeSelectionState.currentClientX);
+            const maxClientX = Math.max(marqueeSelectionState.startClientX, marqueeSelectionState.currentClientX);
+            const minClientY = Math.min(marqueeSelectionState.startClientY, marqueeSelectionState.currentClientY);
+            const maxClientY = Math.max(marqueeSelectionState.startClientY, marqueeSelectionState.currentClientY);
+            const rect = renderer.domElement.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return;
+
+            const deviceById = new Map(currentScene.devices.map((device) => [device.id, device]));
+            const worldCenter = new THREE.Vector3();
+            const ndcPosition = new THREE.Vector3();
+            const selectedByArea: SceneDevice[] = [];
+
+            placementGroup.children.forEach((node) => {
+                const entityId = node.userData.entityId as string | undefined;
+                if (!entityId || !entityId.startsWith("device:")) return;
+                const deviceId = entityId.slice("device:".length);
+                if (!deviceId) return;
+                const device = deviceById.get(deviceId);
+                if (!device) return;
+
+                const gridPosition = node.userData.gridPosition as GridPosition | undefined;
+                if (gridPosition) {
+                    worldCenter.set(gridPosition.x + 0.5, gridPosition.y + 0.5, gridPosition.z + 0.5);
+                } else {
+                    node.getWorldPosition(worldCenter);
+                }
+
+                ndcPosition.copy(worldCenter).project(camera);
+                if (ndcPosition.z < -1 || ndcPosition.z > 1) return;
+
+                const clientX = rect.left + ((ndcPosition.x + 1) * 0.5 * rect.width);
+                const clientY = rect.top + (((-ndcPosition.y) + 1) * 0.5 * rect.height);
+                if (clientX < minClientX || clientX > maxClientX || clientY < minClientY || clientY > maxClientY) return;
+                selectedByArea.push(device);
+            });
+
+            if (event.ctrlKey || event.metaKey) {
+                selectedByArea.forEach((device) => {
+                    deviceSelectionRef.current.toggle(device);
+                });
+                return;
+            }
+
+            deviceSelectionRef.current.setSelection(selectedByArea);
+        };
+
+        const startMarqueeSelection = (event: PointerEvent) => {
+            marqueeSelectionState = {
+                startClientX: event.clientX,
+                startClientY: event.clientY,
+                currentClientX: event.clientX,
+                currentClientY: event.clientY,
+            };
+            dragStart = null;
+            dragCurrent = null;
+            dragModelId = null;
+            controls.enabled = false;
+            clearPlacementPreview();
+            clearDeleteHoverPreview();
+            clearBuildAxisGuidePreview();
+            updateMarqueeSelectionBox();
+        };
+
+        const moveMarqueeSelection = (event: PointerEvent) => {
+            if (!marqueeSelectionState) return;
+            marqueeSelectionState.currentClientX = event.clientX;
+            marqueeSelectionState.currentClientY = event.clientY;
+            updateMarqueeSelectionBox();
+        };
+
+        const finishMarqueeSelection = (event: PointerEvent) => {
+            if (!marqueeSelectionState) return false;
+            applyMarqueeSelection(event);
+            marqueeSelectionState = null;
+            hideMarqueeSelectionBox();
+            controls.enabled = true;
+            pointerPressed = false;
+            clearDragSelectionState();
+            return true;
+        };
+
+        const cancelMarqueeSelection = () => {
+            if (!marqueeSelectionState) return false;
+            marqueeSelectionState = null;
+            hideMarqueeSelectionBox();
+            controls.enabled = true;
+            pointerPressed = false;
+            clearDragSelectionState();
+            return true;
         };
 
         const isEditableTarget = (target: EventTarget | null) => {
@@ -1763,8 +1945,11 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const toggleBuildAxisFromKey = () => {
-            let selectedModelId = buildingRef.current?.id;
-            if (deleteModeRef.current) {
+            const currentTool = activeToolRef.current;
+            if (currentTool !== "delete" && currentTool !== "build") return;
+
+            let selectedModelId = currentTool === "build" ? buildingRef.current?.id : undefined;
+            if (currentTool === "delete") {
                 selectedModelId = dragModelId ?? undefined;
                 if (!selectedModelId && hasPointerClientPosition) {
                     setPointerByClientPosition(pointerClientPosition.x, pointerClientPosition.y);
@@ -1777,7 +1962,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             buildAxisRef.current = nextAxis;
             setBuildAxis(nextAxis);
             clearPlacementPreview();
-            if (deleteModeRef.current) {
+            if (currentTool === "delete") {
                 updateDeleteHover();
             } else {
                 void updatePlacementPreview();
@@ -1785,6 +1970,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const toggleBuildRotationFromKey = () => {
+            if (activeToolRef.current !== "build") return;
             const selectedModel = buildingRef.current;
             if (!selectedModel || selectedModel.categoryId === "DECORATION") return;
             const nextRotationZ = normalizeRotationAngle(buildRotationZRef.current + DEVICE_ROTATION_STEP);
@@ -1919,7 +2105,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const tryStartBoneDirectionDrag = () => {
-            if (!editModeRef.current || deleteModeRef.current || !!buildingRef.current) return false;
+            if (!editModeRef.current || activeToolRef.current !== "select") return false;
             const selectedBoneDirectionDevices = getSelectedBoneDirectionDevices();
             if (!selectedBoneDirectionDevices || selectedBoneDirectionDevices.length === 0) return false;
             const anchorDevice = selectedBoneDirectionDevices[0];
@@ -2095,7 +2281,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const updatePlacementPreview = async (event?: PointerEvent) => {
-            if (!editModeRef.current || deleteModeRef.current) {
+            if (!editModeRef.current || activeToolRef.current !== "build") {
                 clearPlacementPreview();
                 return;
             }
@@ -2293,7 +2479,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const updateDeleteHover = (event?: PointerEvent) => {
-            if (!editModeRef.current || !deleteModeRef.current) {
+            if (!editModeRef.current || activeToolRef.current !== "delete") {
                 clearDeleteHoverPreview();
                 clearBuildAxisGuidePreview();
                 return;
@@ -2355,8 +2541,22 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             setPointer(event);
             raycaster.setFromCamera(pointer, camera);
 
+            if (event.shiftKey) {
+                startMarqueeSelection(event);
+                return;
+            }
+
             if (!editModeRef.current) {
                 clearDragSelectionState();
+                return;
+            }
+
+            const activeTool = activeToolRef.current;
+            if (activeTool === "pan") {
+                pointerPressed = false;
+                clearDragSelectionState();
+                clearPlacementPreview();
+                clearDeleteHoverPreview();
                 return;
             }
 
@@ -2369,7 +2569,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 return;
             }
 
-            if (deleteModeRef.current) {
+            if (activeTool === "delete") {
                 const selection = resolveDeleteSelectionFromPointer();
                 if (!selection || !supportsDragSelectionForModel(selection.modelId)) {
                     clearDragSelectionState();
@@ -2381,6 +2581,11 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 dragModelId = selection.modelId;
                 controls.enabled = false;
                 updateDeleteHover(event);
+                return;
+            }
+
+            if (activeTool !== "build") {
+                clearDragSelectionState();
                 return;
             }
 
@@ -2409,6 +2614,19 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 if (dx + dy > 4) dragged = true;
             }
 
+            if (marqueeSelectionState) {
+                moveMarqueeSelection(event);
+                return;
+            }
+
+            const activeTool = activeToolRef.current;
+            if (activeTool === "pan") {
+                clearPlacementPreview();
+                clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
+                return;
+            }
+
             if (boneDirectionDragState) {
                 setPointer(event);
                 raycaster.setFromCamera(pointer, camera);
@@ -2419,13 +2637,17 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             }
 
             if (pointerPressed && dragStart && dragModelId) {
-                const canContinueDragSelection = deleteModeRef.current || buildingRef.current?.id === dragModelId;
+                const canContinueDragSelection = activeTool === "delete" || (
+                    activeTool === "build" && buildingRef.current?.id === dragModelId
+                );
                 if (canContinueDragSelection) {
                     setPointer(event);
                     raycaster.setFromCamera(pointer, camera);
-                    const current = deleteModeRef.current
+                    const current = activeTool === "delete"
                         ? resolveDeleteTargetForModel(dragModelId)
-                        : resolvePlacementTargetForModel(dragModelId);
+                        : activeTool === "build"
+                            ? resolvePlacementTargetForModel(dragModelId)
+                            : null;
                     if (current) {
                         if (isAreaDragModel(dragModelId)) {
                             dragCurrent = { ...current };
@@ -2437,12 +2659,17 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 }
             }
 
-            if (!deleteModeRef.current) {
+            if (activeTool === "build") {
                 void updatePlacementPreview(event);
             } else {
                 clearPlacementPreview();
             }
-            updateDeleteHover(event);
+            if (activeTool === "delete") {
+                updateDeleteHover(event);
+            } else {
+                clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
+            }
         };
 
         const handlePointerUp = (event: PointerEvent) => {
@@ -2451,6 +2678,10 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 suppressPlacementRef.current = false;
                 pointerPressed = false;
                 clearDragSelectionState();
+                return;
+            }
+
+            if (finishMarqueeSelection(event)) {
                 return;
             }
 
@@ -2477,14 +2708,24 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 return;
             }
 
-            if (deleteModeRef.current) {
+            const activeTool = activeToolRef.current;
+            if (activeTool === "pan") {
+                pointerPressed = false;
+                clearDragSelectionState();
+                clearPlacementPreview();
+                clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
+                return;
+            }
+
+            if (activeTool === "delete") {
                 const currentScene = latestSceneRef.current;
                 if (pointerPressed && dragStart && dragModelId && supportsDragSelectionForModel(dragModelId) && currentScene) {
                     const activeAxis = coerceBuildAxis(dragModelId, buildAxisRef.current);
                     const end = resolveDeleteTargetForModel(dragModelId) ?? dragCurrent ?? dragStart;
                     const dragPositions = buildDragSelectionPositions(dragStart, end, dragModelId, activeAxis);
                     const rootEntityIds = collectRootEntityIdsByPositions(currentScene, dragPositions);
-                    queueDeleteSceneItems(rootEntityIds);
+                    requestDeleteSceneItems(rootEntityIds);
                     clearDeleteHoverPreview();
                     pointerPressed = false;
                     clearDragSelectionState();
@@ -2498,10 +2739,20 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 }
 
                 const selection = resolveDeleteSelectionFromPointer();
-                queueDeleteSceneItem(selection?.entityId);
+                requestDeleteSceneItem(selection?.entityId);
                 clearDeleteHoverPreview();
                 pointerPressed = false;
                 clearDragSelectionState();
+                return;
+            }
+
+            if (activeTool !== "build") {
+                if (!dragged) {
+                    applyDeviceSelectionFromPointer(appendSelection, toggleSelection);
+                }
+                pointerPressed = false;
+                clearDragSelectionState();
+                clearPlacementPreview();
                 return;
             }
 
@@ -2551,6 +2802,12 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const handlePointerLeave = () => {
+            if (cancelMarqueeSelection()) {
+                clearPlacementPreview();
+                clearDeleteHoverPreview();
+                clearBuildAxisGuidePreview();
+                return;
+            }
             if (boneDirectionDragState) {
                 finishBoneDirectionDrag(false);
             }
@@ -2712,6 +2969,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             disposeMaterial(worldGrid.material);
 
             applyEditorLightsRef.current = null;
+            executeDeleteSceneItemsRef.current = () => {};
 
             renderer.dispose();
             mount.removeChild(renderer.domElement);
@@ -2756,6 +3014,17 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         suppressPlacementRef.current = true;
     };
 
+    const handleDeleteConfirmationClose = () => {
+        setPendingDeleteConfirmation(null);
+    };
+
+    const handleDeleteConfirmationConfirm = () => {
+        const pending = pendingDeleteConfirmation;
+        if (!pending) return;
+        setPendingDeleteConfirmation(null);
+        executeDeleteSceneItemsRef.current(new Set(pending.entityIds));
+    };
+
     return (
         <div
             className="relative size-full overflow-hidden"
@@ -2769,7 +3038,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         >
             <div className="flex absolute flex-col h-full left-2 py-2">
                 <div className="flex flex-1">
-                    {editMode ? <Palette device={building} setDevice={setBuilding} deleteMode={deleteMode} setDeleteMode={setDeleteMode} /> : <></>}
+                    {editMode ? <Palette device={building} setDevice={setBuilding} activeTool={activeTool} setActiveTool={setActiveTool} /> : <></>}
                 </div>
                 <div className="flex flex-col gap-1">
                     {controls.map((control) => (
@@ -2783,6 +3052,12 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 </div>
             </div>
             <div ref={mountRef} className="size-full" />
+            <div className="pointer-events-none absolute inset-0">
+                <div
+                    ref={marqueeSelectionBoxRef}
+                    className="absolute hidden border border-emerald-300/85 bg-emerald-400/15"
+                />
+            </div>
             <div ref={gizmoRef} className="pointer-events-none absolute right-2 bottom-2 size-20">
                 <div
                     ref={(node) => { gizmoNodesRef.current.origin = node; }}
@@ -2837,6 +3112,19 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                     onClick={() => handleGizmoPivotClick("negZ")}
                 />
             </div>
+            <InputWindow
+                open={pendingDeleteConfirmation != null}
+                title={t("workspace.delete.confirm_title", "Confirm deletion")}
+                onClose={handleDeleteConfirmationClose}
+                onConfirm={handleDeleteConfirmationConfirm}
+            >
+                {pendingDeleteConfirmation
+                    ? t(
+                        "workspace.delete.confirm_non_decoration",
+                        `This action will delete ${pendingDeleteConfirmation.deviceCount} device(s) and ${pendingDeleteConfirmation.totalCount} item(s) in total. Continue?`,
+                    )
+                    : ""}
+            </InputWindow>
         </div>
     );
 }
