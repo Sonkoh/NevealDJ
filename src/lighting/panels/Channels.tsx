@@ -3,6 +3,9 @@ import { NavSelect } from "@/components/NavSelect";
 import { useI18n } from "@/i18n";
 import { DMXGroup, DMX_GROUP_VALUES } from "@/lighting/Channels";
 import { ChannelController, ChannelSubscription } from "@/lighting/channels/ChannelSystem";
+import { useSelectedDevices } from "@/lighting/Context";
+import { getDeviceModelById } from "@/lighting/devices/List";
+import type { ChannelType } from "@/lighting/devices/Channel";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -73,6 +76,8 @@ const ROW_SPLIT_MIN_HEIGHT = 400;
 const CHANNEL_WIDTH = 66;
 const CHANNEL_GAP = 1;
 const COLUMN_PITCH = CHANNEL_WIDTH + CHANNEL_GAP;
+const MIN_CHANNEL_INDEX = 1;
+const MAX_CHANNEL_INDEX = 512;
 
 function useContainerRows(ref: React.RefObject<HTMLElement>, minHeight = ROW_SPLIT_MIN_HEIGHT) {
     const [rows, setRows] = useState(1);
@@ -99,13 +104,15 @@ type VirtualChannelGridProps<T> = {
     items: T[];
     renderItem: (item: T, index: number) => ReactNode;
     itemKey?: (item: T, index: number) => string | number;
+    allowTwoRows?: boolean;
 };
 
-function VirtualChannelGrid<T>({ items, renderItem, itemKey }: VirtualChannelGridProps<T>) {
+function VirtualChannelGrid<T>({ items, renderItem, itemKey, allowTwoRows = true }: VirtualChannelGridProps<T>) {
     const scrollRef = useRef<HTMLDivElement | null>(null);
     const rows = useContainerRows(scrollRef);
+    const effectiveRows = allowTwoRows ? rows : 1;
     const count = items.length;
-    const columns = Math.ceil(count / rows);
+    const columns = Math.ceil(count / effectiveRows);
 
     const columnVirtualizer = useVirtualizer({
         count: columns,
@@ -122,8 +129,8 @@ function VirtualChannelGrid<T>({ items, renderItem, itemKey }: VirtualChannelGri
         <div ref={scrollRef} className="h-full w-full overflow-x-auto overflow-y-hidden">
             <main className="relative h-full" style={{ width: totalSize }}>
                 {virtualColumns.map((column) => {
-                    const startIndex = column.index * rows;
-                    const endIndex = Math.min(startIndex + rows, count);
+                    const startIndex = column.index * effectiveRows;
+                    const endIndex = Math.min(startIndex + effectiveRows, count);
                     const columnItems = [] as ReactNode[];
                     for (let index = startIndex; index < endIndex; index += 1) {
                         const item = items[index];
@@ -145,7 +152,7 @@ function VirtualChannelGrid<T>({ items, renderItem, itemKey }: VirtualChannelGri
                             style={{ transform: `translateX(${column.start}px)`, width: COLUMN_PITCH }}
                         >
                             <main
-                                className={`grid h-full gap-px ${rows === 2 ? "grid-rows-2" : "grid-rows-1"}`}
+                                className={`grid h-full gap-px ${effectiveRows === 2 ? "grid-rows-2" : "grid-rows-1"}`}
                                 style={{ width: CHANNEL_WIDTH }}
                             >
                                 {columnItems}
@@ -159,7 +166,60 @@ function VirtualChannelGrid<T>({ items, renderItem, itemKey }: VirtualChannelGri
 }
 
 function ChannelsView() {
-    return null;
+    const { t } = useI18n();
+    const selectedDevices = useSelectedDevices();
+
+    const items = useMemo(() => {
+        const merged = new Map<string, { type: ChannelType; ids: Set<string> }>();
+        selectedDevices.forEach((device) => {
+            const DeviceClass = getDeviceModelById(device.device_model);
+            if (!DeviceClass || DeviceClass.CHANNELS.length === 0) return;
+
+            const baseChannelRaw = Number.isFinite(device.channel) ? Math.trunc(Number(device.channel)) : MIN_CHANNEL_INDEX;
+            const baseChannel = Math.max(MIN_CHANNEL_INDEX, Math.min(MAX_CHANNEL_INDEX, baseChannelRaw));
+            const group = device.channels_group ?? DMXGroup.A;
+
+            DeviceClass.CHANNELS.forEach((channelType, index) => {
+                if (channelType.id === "CH_NONE") return;
+                const absoluteChannel = baseChannel + index;
+                if (absoluteChannel < MIN_CHANNEL_INDEX || absoluteChannel > MAX_CHANNEL_INDEX) return;
+                const channelId = `${group}${absoluteChannel.toString().padStart(3, "0")}`;
+
+                const mergedEntry = merged.get(channelType.id);
+                if (!mergedEntry) {
+                    merged.set(channelType.id, {
+                        type: channelType,
+                        ids: new Set([channelId]),
+                    });
+                    return;
+                }
+                mergedEntry.ids.add(channelId);
+            });
+        });
+
+        return Array.from(merged.entries()).map(([key, entry]) => ({
+            key,
+            title: t(entry.type.name, entry.type.id),
+            subscriptions: Array.from(entry.ids).sort((a, b) => a.localeCompare(b)),
+        }));
+    }, [selectedDevices, t]);
+
+    if (items.length === 0) {
+        return (
+            <div className="h-full w-full flex items-center justify-center text-xs text-gray-500">
+                {t("lighting.channels.no_selected_device_channels", "Select one or more devices to view channel controls")}
+            </div>
+        );
+    }
+
+    return (
+        <VirtualChannelGrid
+            items={items}
+            itemKey={(item) => item.key}
+            allowTwoRows={false}
+            renderItem={(item) => <Channel title={item.title} suscriptions={item.subscriptions} />}
+        />
+    );
 }
 
 function DMXView({ group }: { group: DMXGroup }) {

@@ -118,5 +118,6 @@
   "workspace.device_model.brand": "Brand",
   "workspace.device_model.model": "Model",
   "workspace.device_model.channels": "Channels",
-  "workspace.device_model.unknown": "Unknown"
+  "workspace.device_model.unknown": "Unknown",
+  "lighting.channels.no_selected_device_channels": "Select one or more devices to view channel controls"
 }
