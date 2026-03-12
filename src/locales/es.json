@@ -113,5 +113,6 @@
   "workspace.device_model.brand": "Marca",
   "workspace.device_model.model": "Modelo",
   "workspace.device_model.channels": "Canales",
-  "workspace.device_model.unknown": "Desconocido"
+  "workspace.device_model.unknown": "Desconocido",
+  "lighting.channelName.ch_color": "Color"
 }

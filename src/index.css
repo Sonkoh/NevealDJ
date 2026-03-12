@@ -308,3 +308,30 @@
     transform: none;
   }
 }
+
+.lighting-color-picker .flexbox-fix input {
+  width: 100% !important;
+  padding: 4px 0 3px !important;
+  box-sizing: border-box !important;
+  background: #101a2a !important;
+  color: #99a1af !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 4px !important;
+  text-align: center !important;
+}
+
+.lighting-color-picker .flexbox-fix label {
+  color: #99a1af !important;
+}
+
+.lighting-color-picker .hue-horizontal > div:last-child > div,
+.lighting-color-picker .hue-vertical > div:last-child > div {
+  background: #99a1af !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+.lighting-color-picker .saturation-white > div:last-child > div {
+  box-shadow: inset 0 0 0 1px #99a1af !important;
+}
