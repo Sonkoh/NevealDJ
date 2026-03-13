@@ -3,9 +3,10 @@ import { NavSelect } from "@/components/NavSelect";
 import { useI18n } from "@/i18n";
 import { DMXGroup, DMX_GROUP_VALUES } from "@/lighting/Channels";
 import { ChannelController, ChannelSubscription } from "@/lighting/channels/ChannelSystem";
-import { useSelectedDevices } from "@/lighting/Context";
+import { useLighting, useSelectedDevices } from "@/lighting/Context";
 import { getDeviceModelById } from "@/lighting/devices/List";
 import { Channels as DeviceChannels, type ChannelType } from "@/lighting/devices/Channel";
+import type { SceneDevice } from "@/lighting/scenes/SceneSystem";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -20,6 +21,7 @@ enum Mode {
 type ChannelProps = {
     title: string;
     suscriptions: string[];
+    recordTargets?: ChannelRecordTarget[];
 };
 
 type ColorChannelProps = {
@@ -27,6 +29,9 @@ type ColorChannelProps = {
     redSuscriptions: string[];
     greenSuscriptions: string[];
     blueSuscriptions: string[];
+    redRecordTargets: ChannelRecordTarget[];
+    greenRecordTargets: ChannelRecordTarget[];
+    blueRecordTargets: ChannelRecordTarget[];
 };
 
 type RGBColor = {
@@ -35,12 +40,22 @@ type RGBColor = {
     b: number;
 };
 
+type ChannelRecordTarget = {
+    device: SceneDevice;
+    channel: ChannelType;
+};
+
+function getRecordingKey(deviceId: string, channelId: string): string {
+    return `${deviceId}:${channelId}`;
+}
+
 type ChannelGridItem =
     | {
         kind: "fader";
         key: string;
         title: string;
         subscriptions: string[];
+        recordTargets: ChannelRecordTarget[];
     }
     | {
         kind: "color";
@@ -49,10 +64,14 @@ type ChannelGridItem =
         redSubscriptions: string[];
         greenSubscriptions: string[];
         blueSubscriptions: string[];
+        redRecordTargets: ChannelRecordTarget[];
+        greenRecordTargets: ChannelRecordTarget[];
+        blueRecordTargets: ChannelRecordTarget[];
     };
 
-function Channel({ title, suscriptions }: ChannelProps) {
+function Channel({ title, suscriptions, recordTargets = [] }: ChannelProps) {
     const controller = ChannelController.getInstance();
+    const { recording, setRecording } = useLighting();
     const subscriptionKey = useMemo(() => suscriptions.join("|"), [suscriptions]);
     const subscription = useMemo(
         () => new ChannelSubscription(controller, suscriptions),
@@ -61,7 +80,76 @@ function Channel({ title, suscriptions }: ChannelProps) {
     const [value, setValue] = useState<number | null>(() => subscription.getValue());
     const showHandle = value != null;
     const displayValue = value ?? 0;
-    const highlight = false;
+    const recordingKeys = useMemo(() => {
+        if (!Array.isArray(recording)) return new Set<string>();
+        return new Set(
+            recording.map((entry) => getRecordingKey(entry.device.id, entry.channel.id)),
+        );
+    }, [recording]);
+    const highlight = recordTargets.some((target) =>
+        recordingKeys.has(getRecordingKey(target.device.id, target.channel.id)),
+    );
+
+    const targetKeys = useMemo(
+        () => new Set(recordTargets.map((target) => getRecordingKey(target.device.id, target.channel.id))),
+        [recordTargets],
+    );
+
+    const toggleRecord = useCallback(() => {
+        setRecording((current) => {
+            if (!Array.isArray(current) || recordTargets.length === 0) return current;
+            const hasRecordedTarget = current.some((entry) =>
+                targetKeys.has(getRecordingKey(entry.device.id, entry.channel.id)),
+            );
+
+            if (hasRecordedTarget) {
+                return current.filter(
+                    (entry) => !targetKeys.has(getRecordingKey(entry.device.id, entry.channel.id)),
+                );
+            }
+
+            const nextValue = value ?? 0;
+            return [
+                ...current,
+                ...recordTargets.map((target) => ({
+                    device: target.device,
+                    channel: target.channel,
+                    value: nextValue,
+                })),
+            ];
+        });
+    }, [recordTargets, setRecording, targetKeys, value]);
+
+    const recordValue = useCallback((next: number) => {
+        if (recordTargets.length === 0) return;
+        setRecording((current) => {
+            if (!Array.isArray(current)) return current;
+            const nextRecords = [...current];
+            let changed = false;
+
+            for (const target of recordTargets) {
+                const key = getRecordingKey(target.device.id, target.channel.id);
+                const existingIndex = nextRecords.findIndex(
+                    (entry) => getRecordingKey(entry.device.id, entry.channel.id) === key,
+                );
+                if (existingIndex >= 0) {
+                    if (nextRecords[existingIndex].value === next) continue;
+                    nextRecords[existingIndex] = { ...nextRecords[existingIndex], value: next };
+                    changed = true;
+                    continue;
+                }
+
+                nextRecords.push({
+                    device: target.device,
+                    channel: target.channel,
+                    value: next,
+                });
+                changed = true;
+            }
+
+            return changed ? nextRecords : current;
+        });
+    }, [recordTargets, setRecording]);
 
     useEffect(() => {
         subscription.ensureLoaded();
@@ -70,14 +158,11 @@ function Channel({ title, suscriptions }: ChannelProps) {
             setValue(subscription.getValue());
         });
     }, [subscription]);
-
     return (
         <main className="h-full min-h-0 w-[66px] flex flex-col">
             <div
-                className={`p-1 cursor-grab active:cursor-grabbing bg-module shrink-0 ${highlight ? "bg-red-500/10" : ""}`}
-            // onClick={() => {
-            //     if (recording) onToggle?.(channel, value);
-            // }}
+                className={`p-1 cursor-pointer active:cursor-grabbing bg-module shrink-0 ${highlight ? "bg-red-500/10" : ""}`}
+                onClick={toggleRecord}
             >
                 <p className={`text-sm text-center font-bold text-[.8em] ${highlight ? "text-red-400" : "text-gray-400"}`}>{title}</p>
             </div>
@@ -92,6 +177,7 @@ function Channel({ title, suscriptions }: ChannelProps) {
                         max={255}
                         onChange={(next) => {
                             void subscription.setValue(next);
+                            recordValue(next);
                         }}
                         progressive
                         showHandle={showHandle}
@@ -102,8 +188,17 @@ function Channel({ title, suscriptions }: ChannelProps) {
     );
 }
 
-function ColorChannel({ title, redSuscriptions, greenSuscriptions, blueSuscriptions }: ColorChannelProps) {
+function ColorChannel({
+    title,
+    redSuscriptions,
+    greenSuscriptions,
+    blueSuscriptions,
+    redRecordTargets,
+    greenRecordTargets,
+    blueRecordTargets,
+}: ColorChannelProps) {
     const controller = ChannelController.getInstance();
+    const { recording, setRecording } = useLighting();
     const redSubscriptionKey = useMemo(() => redSuscriptions.join("|"), [redSuscriptions]);
     const greenSubscriptionKey = useMemo(() => greenSuscriptions.join("|"), [greenSuscriptions]);
     const blueSubscriptionKey = useMemo(() => blueSuscriptions.join("|"), [blueSuscriptions]);
@@ -132,6 +227,104 @@ function ColorChannel({ title, redSuscriptions, greenSuscriptions, blueSuscripti
     }), [redSubscription, greenSubscription, blueSubscription]);
 
     const [color, setColor] = useState<RGBColor>(() => readCurrentColor());
+    const recordingKeys = useMemo(() => {
+        if (!Array.isArray(recording)) return new Set<string>();
+        return new Set(
+            recording.map((entry) => getRecordingKey(entry.device.id, entry.channel.id)),
+        );
+    }, [recording]);
+    const redTargetKeys = useMemo(
+        () => new Set(redRecordTargets.map((target) => getRecordingKey(target.device.id, target.channel.id))),
+        [redRecordTargets],
+    );
+    const greenTargetKeys = useMemo(
+        () => new Set(greenRecordTargets.map((target) => getRecordingKey(target.device.id, target.channel.id))),
+        [greenRecordTargets],
+    );
+    const blueTargetKeys = useMemo(
+        () => new Set(blueRecordTargets.map((target) => getRecordingKey(target.device.id, target.channel.id))),
+        [blueRecordTargets],
+    );
+    const allTargetKeys = useMemo(
+        () => new Set([...redTargetKeys, ...greenTargetKeys, ...blueTargetKeys]),
+        [redTargetKeys, greenTargetKeys, blueTargetKeys],
+    );
+    const highlight = useMemo(() => {
+        for (const key of allTargetKeys) {
+            if (recordingKeys.has(key)) return true;
+        }
+        return false;
+    }, [allTargetKeys, recordingKeys]);
+
+    const toggleRecord = useCallback(() => {
+        setRecording((current) => {
+            if (!Array.isArray(current) || allTargetKeys.size === 0) return current;
+            const hasRecordedTarget = current.some((entry) =>
+                allTargetKeys.has(getRecordingKey(entry.device.id, entry.channel.id)),
+            );
+
+            if (hasRecordedTarget) {
+                return current.filter(
+                    (entry) => !allTargetKeys.has(getRecordingKey(entry.device.id, entry.channel.id)),
+                );
+            }
+
+            return [
+                ...current,
+                ...redRecordTargets.map((target) => ({
+                    device: target.device,
+                    channel: target.channel,
+                    value: color.r,
+                })),
+                ...greenRecordTargets.map((target) => ({
+                    device: target.device,
+                    channel: target.channel,
+                    value: color.g,
+                })),
+                ...blueRecordTargets.map((target) => ({
+                    device: target.device,
+                    channel: target.channel,
+                    value: color.b,
+                })),
+            ];
+        });
+    }, [allTargetKeys, blueRecordTargets, color.b, color.g, color.r, greenRecordTargets, redRecordTargets, setRecording]);
+
+    const recordColor = useCallback((nextColor: RGBColor) => {
+        if (allTargetKeys.size === 0) return;
+        setRecording((current) => {
+            if (!Array.isArray(current)) return current;
+            const nextRecords = [...current];
+            let changed = false;
+
+            const upsertTargets = (targets: ChannelRecordTarget[], nextValue: number) => {
+                for (const target of targets) {
+                    const key = getRecordingKey(target.device.id, target.channel.id);
+                    const existingIndex = nextRecords.findIndex(
+                        (entry) => getRecordingKey(entry.device.id, entry.channel.id) === key,
+                    );
+                    if (existingIndex >= 0) {
+                        if (nextRecords[existingIndex].value === nextValue) continue;
+                        nextRecords[existingIndex] = { ...nextRecords[existingIndex], value: nextValue };
+                        changed = true;
+                        continue;
+                    }
+                    nextRecords.push({
+                        device: target.device,
+                        channel: target.channel,
+                        value: nextValue,
+                    });
+                    changed = true;
+                }
+            };
+
+            upsertTargets(redRecordTargets, nextColor.r);
+            upsertTargets(greenRecordTargets, nextColor.g);
+            upsertTargets(blueRecordTargets, nextColor.b);
+
+            return changed ? nextRecords : current;
+        });
+    }, [allTargetKeys, blueRecordTargets, greenRecordTargets, redRecordTargets, setRecording]);
 
     const flushPendingColor = useCallback(() => {
         pendingFrameRef.current = null;
@@ -226,19 +419,24 @@ function ColorChannel({ title, redSuscriptions, greenSuscriptions, blueSuscripti
         armDragRelease();
         setColor(nextColor);
         queuePendingColor(nextColor);
-    }, [clampRgbColor, armDragRelease, queuePendingColor]);
+        recordColor(nextColor);
+    }, [clampRgbColor, armDragRelease, queuePendingColor, recordColor]);
 
     const applyColorComplete = useCallback((next: ColorResult) => {
         const nextColor = clampRgbColor(next);
         setColor(nextColor);
         queuePendingColor(nextColor, true);
         releaseDrag();
-    }, [clampRgbColor, queuePendingColor, releaseDrag]);
+        recordColor(nextColor);
+    }, [clampRgbColor, queuePendingColor, recordColor, releaseDrag]);
 
     return (
         <main className="h-full min-h-0 flex flex-col" style={{ width: COLOR_CHANNEL_WIDTH }}>
-            <div className="p-1 bg-module shrink-0">
-                <p className="text-sm text-center font-bold text-[.8em]" style={{ color: "#99a1af" }}>{title}</p>
+            <div
+                className={`p-1 bg-module shrink-0 cursor-pointer ${highlight ? "bg-red-500/10" : ""}`}
+                onClick={toggleRecord}
+            >
+                <p className={`text-sm text-center font-bold text-[.8em] ${highlight ? "text-red-400" : "text-gray-400"}`}>{title}</p>
             </div>
             <div className="flex-1 min-h-0">
                 <div className="module-1 h-full p-2 flex flex-col gap-2">
@@ -432,7 +630,7 @@ function ChannelsView() {
     const selectedDevices = useSelectedDevices();
 
     const items = useMemo(() => {
-        const merged = new Map<string, { type: ChannelType; ids: Set<string> }>();
+        const merged = new Map<string, { type: ChannelType; ids: Set<string>; devices: Map<string, SceneDevice> }>();
         selectedDevices.forEach((device) => {
             const DeviceClass = getDeviceModelById(device.device_model);
             if (!DeviceClass || DeviceClass.CHANNELS.length === 0) return;
@@ -452,10 +650,12 @@ function ChannelsView() {
                     merged.set(channelType.id, {
                         type: channelType,
                         ids: new Set([channelId]),
+                        devices: new Map([[device.id, device]]),
                     });
                     return;
                 }
                 mergedEntry.ids.add(channelId);
+                mergedEntry.devices.set(device.id, device);
             });
         });
 
@@ -475,6 +675,18 @@ function ChannelsView() {
                 redSubscriptions: Array.from(mergedRed.ids).sort((a, b) => a.localeCompare(b)),
                 greenSubscriptions: Array.from(mergedGreen.ids).sort((a, b) => a.localeCompare(b)),
                 blueSubscriptions: Array.from(mergedBlue.ids).sort((a, b) => a.localeCompare(b)),
+                redRecordTargets: Array.from(mergedRed.devices.values()).map((device) => ({
+                    device,
+                    channel: mergedRed.type,
+                })),
+                greenRecordTargets: Array.from(mergedGreen.devices.values()).map((device) => ({
+                    device,
+                    channel: mergedGreen.type,
+                })),
+                blueRecordTargets: Array.from(mergedBlue.devices.values()).map((device) => ({
+                    device,
+                    channel: mergedBlue.type,
+                })),
             });
         }
 
@@ -484,6 +696,10 @@ function ChannelsView() {
                 key,
                 title: t(entry.type.name, entry.type.id),
                 subscriptions: Array.from(entry.ids).sort((a, b) => a.localeCompare(b)),
+                recordTargets: Array.from(entry.devices.values()).map((device) => ({
+                    device,
+                    channel: entry.type,
+                })),
             });
         });
 
@@ -511,16 +727,19 @@ function ChannelsView() {
                         redSuscriptions={item.redSubscriptions}
                         greenSuscriptions={item.greenSubscriptions}
                         blueSuscriptions={item.blueSubscriptions}
+                        redRecordTargets={item.redRecordTargets}
+                        greenRecordTargets={item.greenRecordTargets}
+                        blueRecordTargets={item.blueRecordTargets}
                     />
                 )
-                : <Channel title={item.title} suscriptions={item.subscriptions} />}
+                : <Channel title={item.title} suscriptions={item.subscriptions} recordTargets={item.recordTargets} />}
         />
     );
 }
 
 function DMXView({ group }: { group: DMXGroup }) {
     const items = Array.from({ length: 512 }, (_, index) => {
-        const id = `${group}${(index+1).toString().padStart(3, "0").slice(-3)}`;
+        const id = `${group}${(index + 1).toString().padStart(3, "0").slice(-3)}`;
         return { id, label: `CH_${id}` };
     });
     return (
@@ -536,6 +755,8 @@ export function ChannelsPanel() {
     const { t } = useI18n();
     const [mode, setMode] = useState<Mode>(Mode.Channels);
     const [dmxGroup, setDmxGroup] = useState<DMXGroup>(DMXGroup.A);
+    const { recording, setRecording } = useLighting();
+    const isRecording = Array.isArray(recording);
     const handleChangeGroup = (value: string): void => {
         if (DMX_GROUP_VALUES.includes(value as DMXGroup)) {
             setDmxGroup(value as DMXGroup);
@@ -568,6 +789,24 @@ export function ChannelsPanel() {
                         data-tauri-drag-region="false"
                         items={DMX_GROUP_VALUES.map((group, i) => ({ value: group, content: `DMX ${group} (${i + 1})`, selected: dmxGroup == group }))}
                     /> : null}
+                    {mode == Mode.Channels ?
+                        <button
+                            type="button"
+                            onClick={() => { setRecording(recording ? false : []) }}
+                            className={`module border-0 border-t-2 h-full items-center px-3 cursor-pointer flex gap-1.5 ${isRecording
+                                ? "border-red-400 text-red-200"
+                                : "border-transparent text-gray-500 hover:text-gray-300"
+                                }`}
+                            title={isRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
+                        >
+                            <span className={`material-symbols-outlined filled text-red-400 text-sm!`}>
+                                {isRecording ? "stop" : "circle"}
+                            </span>
+                            <span className="text-[.8em] relative top-0.5 font-bold">
+                                {isRecording ? t("lighting.cues.recording") : t("lighting.cues.record")}
+                            </span>
+                        </button>
+                        : null}
                 </div>
             </div>
             <div className="flex-1 module-1 [container-type:size] h-full">

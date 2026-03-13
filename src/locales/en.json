@@ -120,5 +120,7 @@
   "workspace.device_model.channels": "Channels",
   "workspace.device_model.unknown": "Unknown",
   "lighting.channels.no_selected_device_channels": "Select one or more devices to view channel controls",
-  "lighting.channelName.ch_color": "Color"
+  "lighting.channelName.ch_color": "Color",
+  "lighting.cues.recording": "Recording",
+  "lighting.cues.record": "Record"
 }

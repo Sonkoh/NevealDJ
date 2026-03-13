@@ -8,16 +8,58 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { ReactNode } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { appConfigDir, join } from "@tauri-apps/api/path";
 import { mkdir, readDir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { EMPTY_SCENE, normalizeScene, serializeScene, type SceneData, type SceneRaw, type SceneDevice } from "@/lighting/scenes/SceneSystem";
+import type { ChannelType } from "./devices/Channel";
 
 type SceneEntry = {
   name: string;
   path: string;
 };
+
+export type RecordingEntry = {
+  device: SceneDevice;
+  channel: ChannelType;
+  value: number;
+};
+
+type RecordingState = false | RecordingEntry[];
+type CueMap = Record<string, RecordingEntry[]>;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
+function isRecordingEntry(value: unknown): value is RecordingEntry {
+  if (!isObject(value)) return false;
+  if (!Number.isFinite(value.value)) return false;
+  if (!isObject(value.device) || typeof value.device.id !== "string") return false;
+  if (!isObject(value.channel) || typeof value.channel.id !== "string") return false;
+  return true;
+}
+
+function normalizeCueMap(value: unknown): CueMap {
+  if (!isObject(value)) return {};
+
+  const entries = Object.entries(value);
+  const next: CueMap = {};
+  entries.forEach(([key, cue]) => {
+    if (!Array.isArray(cue)) return;
+    const records = cue
+      .filter(isRecordingEntry)
+      .map((entry) => ({
+        device: entry.device,
+        channel: entry.channel,
+        value: Math.max(0, Math.min(255, Math.round(entry.value))),
+      }));
+    if (records.length === 0) return;
+    next[key] = records;
+  });
+  return next;
+}
 
 type LightingContextValue = {
   scenesDir: string | null;
@@ -30,6 +72,10 @@ type LightingContextValue = {
   sceneData: SceneData | null;
   sceneLoading: boolean;
   saveScene: (next: SceneData) => Promise<void>;
+  cues: CueMap;
+  saveCue: (index: number, records: RecordingEntry[]) => Promise<void>;
+  recording: RecordingState;
+  setRecording: Dispatch<SetStateAction<RecordingState>>;
 };
 
 type DeviceSelectionStore = {
@@ -186,6 +232,8 @@ export function LightingProvider({ children }: { children: ReactNode }) {
   const [sceneData, setSceneData] = useState<SceneData | null>(null);
   const [sceneRaw, setSceneRaw] = useState<SceneRaw>({});
   const [sceneLoading, setSceneLoading] = useState(false);
+  const [cues, setCues] = useState<CueMap>({});
+  const [recording, setRecording] = useState<RecordingState>(false);
   const deviceSelectionStoreRef = useRef<DeviceSelectionStore | null>(null);
   const inspectorStoreRef = useRef<InspectorStore | null>(null);
   if (!inspectorStoreRef.current) {
@@ -240,15 +288,43 @@ export function LightingProvider({ children }: { children: ReactNode }) {
       const { data, raw } = normalizeScene(parsed);
       setSceneRaw(raw);
       setSceneData(data);
+      setCues(normalizeCueMap(raw.cues));
     } catch (error) {
       console.warn("failed to read scene", error);
       notify({ message: "Failed to read scene", kind: "error" });
       setSceneRaw({});
       setSceneData(EMPTY_SCENE);
+      setCues({});
     } finally {
       setSceneLoading(false);
     }
   }, [notify]);
+
+  const saveCue = useCallback(async (index: number, records: RecordingEntry[]) => {
+    if (!selectedScenePath || !sceneData) return;
+
+    const cueKey = String(index);
+    const nextCues: CueMap = { ...cues };
+    if (records.length === 0) {
+      delete nextCues[cueKey];
+    } else {
+      nextCues[cueKey] = records.map((entry) => ({
+        device: entry.device,
+        channel: entry.channel,
+        value: Math.max(0, Math.min(255, Math.round(entry.value))),
+      }));
+    }
+
+    try {
+      const payload = serializeScene({ ...sceneRaw, cues: nextCues }, sceneData);
+      await writeTextFile(selectedScenePath, JSON.stringify(payload, null, 2));
+      setSceneRaw(payload);
+      setCues(nextCues);
+    } catch (error) {
+      console.warn("failed to save cue", error);
+      notify({ message: "Failed to save cue", kind: "error" });
+    }
+  }, [cues, notify, sceneData, sceneRaw, selectedScenePath]);
 
   const saveScene = useCallback(async (next: SceneData) => {
     if (!selectedScenePath) return;
@@ -267,6 +343,7 @@ export function LightingProvider({ children }: { children: ReactNode }) {
     if (!selectedScenePath) {
       setSceneRaw({});
       setSceneData(null);
+      setCues({});
       setSceneLoading(false);
       return;
     }
@@ -290,8 +367,12 @@ export function LightingProvider({ children }: { children: ReactNode }) {
       sceneData,
       sceneLoading,
       saveScene,
+      cues,
+      saveCue,
+      recording,
+      setRecording,
     }),
-    [scenesDir, scenes, selectedScenePath, editMode, refreshScenes, sceneData, sceneLoading, saveScene],
+    [scenesDir, scenes, selectedScenePath, editMode, refreshScenes, sceneData, sceneLoading, saveScene, cues, saveCue, recording],
   );
 
   return (

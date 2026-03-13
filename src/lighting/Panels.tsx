@@ -6,6 +6,7 @@ import { ChannelsPanel } from "./panels/Channels";
 import { WorkspacePanel } from "./panels/workspace/panel";
 import { InspectorPanel } from "./panels/Inspector";
 import { DevicesPanel } from "./panels/devices/panel";
+import { CuesLauncher } from "./panels/CuesLauncher";
 
 type LayoutKey = "columns" | "leftColumn" | "rightColumn" | "rightTopRow" | "rightBottomRow";
 type LayoutState = Partial<Record<LayoutKey, Layout>>;
@@ -198,7 +199,7 @@ function LightingPanels() {
           <Separator className="panel-resize-handle" />
 
           <Panel id="lighting-panel-left-bottom" defaultSize={30} minSize={200} className="min-h-0 module-1">
-            e
+            <CuesLauncher />
           </Panel>
         </Group>
       </Panel>
@@ -246,7 +247,7 @@ function LightingPanels() {
               groupRef={rightBottomGroupRef}
               onLayoutChange={(layout) => saveLayout("rightBottomRow", layout)}
             >
-              <Panel id="lighting-panel-c-1" defaultSize="50%" minSize={10} className="min-w-0 module-1">
+              <Panel id="lighting-panel-c-1" defaultSize="50%" minSize={300} className="min-w-0 module-1">
                 <ChannelsPanel />
               </Panel>
 

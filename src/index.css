@@ -335,3 +335,21 @@
 .lighting-color-picker .saturation-white > div:last-child > div {
   box-shadow: inset 0 0 0 1px #99a1af !important;
 }
+.cue-recording {
+  animation: cue-blink 1.5s ease-out infinite;
+  will-change: opacity;
+}
+
+@keyframes cue-blink {
+
+  5%,
+  45% {
+    opacity: .7;
+  }
+
+  0%,
+  50%,
+  100% {
+    opacity: 0.35;
+  }
+}
