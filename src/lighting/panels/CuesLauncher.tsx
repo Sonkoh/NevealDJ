@@ -307,7 +307,7 @@ export function CuesLauncher() {
                     <div
                         className={`p-1 cursor-grab active:cursor-grabbing bg-module shrink-0`}
                     >
-                        <p className={`text-sm text-center font-bold text-[.8em]`}>Smooth</p>
+                        <p className={`text-sm text-center font-bold text-[.8em] text-gray-300`}>Smooth</p>
                     </div>
                     <div className="flex-1 min-h-0">
                         <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">

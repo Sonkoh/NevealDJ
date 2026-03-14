@@ -67,6 +67,7 @@ const EDITOR_LIGHT_MAX = 255;
 const AMBIENT_BASE_INTENSITY = 0.8;
 const KEY_LIGHT_BASE_INTENSITY = 1.7;
 const FILL_LIGHT_BASE_INTENSITY = 0.55;
+const HISTORY_LIMIT = 100;
 type GizmoNodeKey = "origin" | "posX" | "negX" | "posY" | "negY" | "posZ" | "negZ";
 type GizmoPivotKey = Exclude<GizmoNodeKey, "origin">;
 const AXIS_MODEL_AXES: Record<string, readonly BuildAxis[]> = {
@@ -136,6 +137,18 @@ function normalizeGridPosition(position: { x: number; y: number; z?: number }): 
         y: Math.trunc(position.y),
         z: Math.trunc(position.z ?? 0),
     };
+}
+
+function cloneSceneData(scene: SceneData): SceneData {
+    return JSON.parse(JSON.stringify(scene)) as SceneData;
+}
+
+function cloneSceneDevice(device: SceneDevice): SceneDevice {
+    return JSON.parse(JSON.stringify(device)) as SceneDevice;
+}
+
+function areScenesEqual(left: SceneData, right: SceneData): boolean {
+    return JSON.stringify(left) === JSON.stringify(right);
 }
 
 function normalizeRotationAngle(value: number): number {
@@ -689,6 +702,11 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const suppressPlacementRef = useRef(false);
     const applyEditorLightsRef = useRef<((level: number) => void) | null>(null);
     const executeDeleteSceneItemsRef = useRef<(entityIds: Set<string>) => void>(() => { });
+    const undoStackRef = useRef<SceneData[]>([]);
+    const redoStackRef = useRef<SceneData[]>([]);
+    const historySnapshotRef = useRef<SceneData | null>(sceneData ? cloneSceneData(sceneData) : null);
+    const skipHistoryPushRef = useRef(false);
+    const copiedDevicesRef = useRef<SceneDevice[]>([]);
     const gizmoNodesRef = useRef<Record<GizmoNodeKey, HTMLDivElement | null>>({
         origin: null,
         posX: null,
@@ -760,6 +778,29 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     }, [activeTool]);
 
     useEffect(() => {
+        const previousSnapshot = historySnapshotRef.current;
+        if (!sceneData) {
+            undoStackRef.current = [];
+            redoStackRef.current = [];
+            historySnapshotRef.current = null;
+            latestSceneRef.current = null;
+            void syncSceneRenderRef.current?.();
+            syncBoneDirectionGizmoRef.current?.();
+            return;
+        }
+
+        const nextSnapshot = cloneSceneData(sceneData);
+        if (skipHistoryPushRef.current) {
+            skipHistoryPushRef.current = false;
+        } else if (previousSnapshot && !areScenesEqual(previousSnapshot, nextSnapshot)) {
+            undoStackRef.current.push(previousSnapshot);
+            if (undoStackRef.current.length > HISTORY_LIMIT) {
+                undoStackRef.current.splice(0, undoStackRef.current.length - HISTORY_LIMIT);
+            }
+            redoStackRef.current = [];
+        }
+
+        historySnapshotRef.current = nextSnapshot;
         latestSceneRef.current = sceneData;
         void syncSceneRenderRef.current?.();
         syncBoneDirectionGizmoRef.current?.();
@@ -1768,6 +1809,68 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             requestDeleteSceneItems(new Set(selectedIds.map((id) => `device:${id}`)));
         };
 
+        const selectAllDevicesFromKeyboard = () => {
+            if (!editModeRef.current) return;
+            const currentScene = latestSceneRef.current;
+            if (!currentScene || currentScene.devices.length === 0) return;
+            deviceSelectionRef.current.setSelection(currentScene.devices);
+        };
+
+        const getSelectedSceneDevices = () => {
+            const currentScene = latestSceneRef.current;
+            if (!currentScene) return [] as SceneDevice[];
+            if (selectedDeviceIdsRef.current.size === 0) return [] as SceneDevice[];
+            return currentScene.devices.filter((device) => selectedDeviceIdsRef.current.has(device.id));
+        };
+
+        const copySelectedDevicesFromKeyboard = () => {
+            const selectedSceneDevices = getSelectedSceneDevices();
+            if (selectedSceneDevices.length === 0) return false;
+            copiedDevicesRef.current = selectedSceneDevices.map((device) => cloneSceneDevice(device));
+            return true;
+        };
+
+        const trimHistoryStack = (stack: SceneData[]) => {
+            if (stack.length <= HISTORY_LIMIT) return;
+            stack.splice(0, stack.length - HISTORY_LIMIT);
+        };
+
+        const applyHistorySnapshot = (snapshot: SceneData, mode: "undo" | "redo") => {
+            const queuedSnapshot = cloneSceneData(snapshot);
+            saveQueueRef.current = saveQueueRef.current
+                .then(async () => {
+                    const nextScene = cloneSceneData(queuedSnapshot);
+                    skipHistoryPushRef.current = true;
+                    historySnapshotRef.current = cloneSceneData(nextScene);
+                    latestSceneRef.current = nextScene;
+                    void syncSceneRenderRef.current?.();
+                    await saveSceneRef.current(nextScene);
+                })
+                .catch((error) => {
+                    console.warn(`failed to ${mode} scene`, error);
+                });
+        };
+
+        const undoSceneFromKeyboard = () => {
+            if (!editModeRef.current) return;
+            const currentScene = historySnapshotRef.current ?? latestSceneRef.current;
+            const previousScene = undoStackRef.current.pop();
+            if (!currentScene || !previousScene) return;
+            redoStackRef.current.push(cloneSceneData(currentScene));
+            trimHistoryStack(redoStackRef.current);
+            applyHistorySnapshot(previousScene, "undo");
+        };
+
+        const redoSceneFromKeyboard = () => {
+            if (!editModeRef.current) return;
+            const currentScene = historySnapshotRef.current ?? latestSceneRef.current;
+            const nextScene = redoStackRef.current.pop();
+            if (!currentScene || !nextScene) return;
+            undoStackRef.current.push(cloneSceneData(currentScene));
+            trimHistoryStack(undoStackRef.current);
+            applyHistorySnapshot(nextScene, "redo");
+        };
+
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
         const pointerClientPosition = new THREE.Vector2();
@@ -1990,7 +2093,39 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         const handleKeyDown = (event: KeyboardEvent) => {
             if (isEditableTarget(event.target)) return;
             const code = event.code;
-            if ((code === "Delete" || code === "Backspace") && !event.repeat) {
+            const primaryModifier = event.ctrlKey || event.metaKey;
+
+            if (primaryModifier && code === "KeyA" && !event.repeat) {
+                event.preventDefault();
+                selectAllDevicesFromKeyboard();
+                return;
+            }
+
+            if (primaryModifier && code === "KeyC" && !event.repeat) {
+                event.preventDefault();
+                copySelectedDevicesFromKeyboard();
+                return;
+            }
+
+            if (primaryModifier && code === "KeyX" && !event.repeat) {
+                event.preventDefault();
+                copySelectedDevicesFromKeyboard();
+                requestDeleteSelectedDevicesFromKeyboard();
+                return;
+            }
+
+            if ((primaryModifier && code === "KeyZ") || (!primaryModifier && event.shiftKey && code === "KeyZ")) {
+                if (event.repeat) return;
+                event.preventDefault();
+                if (event.shiftKey) {
+                    redoSceneFromKeyboard();
+                } else {
+                    undoSceneFromKeyboard();
+                }
+                return;
+            }
+
+            if (!primaryModifier && (code === "Delete" || code === "Backspace" || code === "KeyX") && !event.repeat) {
                 event.preventDefault();
                 requestDeleteSelectedDevicesFromKeyboard();
                 return;
@@ -3142,5 +3277,3 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         </div>
     );
 }
-
-
