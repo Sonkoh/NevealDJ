@@ -18,7 +18,7 @@ export function App() {
   };
 
   return (
-    <main className="relative flex flex-col h-screen">
+    <main className="relative flex flex-col h-screen" onContextMenu={() => {return false}}>
       <TopBar mode={mode} setMode={setMode} onOpenConfig={handleOpenConfig} />
       <main className="flex-1">
         {mode == "dj" ? <DJMode /> : null}

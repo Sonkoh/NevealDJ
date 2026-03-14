@@ -688,7 +688,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const focusCameraByPivotRef = useRef<((pivot: GizmoPivotKey) => void) | null>(null);
     const suppressPlacementRef = useRef(false);
     const applyEditorLightsRef = useRef<((level: number) => void) | null>(null);
-    const executeDeleteSceneItemsRef = useRef<(entityIds: Set<string>) => void>(() => {});
+    const executeDeleteSceneItemsRef = useRef<(entityIds: Set<string>) => void>(() => { });
     const gizmoNodesRef = useRef<Record<GizmoNodeKey, HTMLDivElement | null>>({
         origin: null,
         posX: null,
@@ -1761,6 +1761,13 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             requestDeleteSceneItems(new Set([entityId]));
         };
 
+        const requestDeleteSelectedDevicesFromKeyboard = () => {
+            if (!editModeRef.current) return;
+            const selectedIds = [...selectedDeviceIdsRef.current];
+            if (selectedIds.length === 0) return;
+            requestDeleteSceneItems(new Set(selectedIds.map((id) => `device:${id}`)));
+        };
+
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
         const pointerClientPosition = new THREE.Vector2();
@@ -1983,6 +1990,11 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         const handleKeyDown = (event: KeyboardEvent) => {
             if (isEditableTarget(event.target)) return;
             const code = event.code;
+            if ((code === "Delete" || code === "Backspace") && !event.repeat) {
+                event.preventDefault();
+                requestDeleteSelectedDevicesFromKeyboard();
+                return;
+            }
             const bindings = resolveActiveControlBindings(code);
             if (bindings.length === 0) return;
             if (bindings.some((binding) =>
@@ -2969,7 +2981,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             disposeMaterial(worldGrid.material);
 
             applyEditorLightsRef.current = null;
-            executeDeleteSceneItemsRef.current = () => {};
+            executeDeleteSceneItemsRef.current = () => { };
 
             renderer.dispose();
             mount.removeChild(renderer.domElement);
@@ -3118,12 +3130,14 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 onClose={handleDeleteConfirmationClose}
                 onConfirm={handleDeleteConfirmationConfirm}
             >
-                {pendingDeleteConfirmation
-                    ? t(
-                        "workspace.delete.confirm_non_decoration",
-                        `This action will delete ${pendingDeleteConfirmation.deviceCount} device(s) and ${pendingDeleteConfirmation.totalCount} item(s) in total. Continue?`,
-                    )
-                    : ""}
+                <div className="text-center">
+                    {pendingDeleteConfirmation
+                        ? t(
+                            "workspace.delete.confirm_non_decoration",
+                            `This action will delete ${pendingDeleteConfirmation.deviceCount} device(s) and ${pendingDeleteConfirmation.totalCount} item(s) in total. Continue?`,
+                        )
+                        : ""}
+                </div>
             </InputWindow>
         </div>
     );
