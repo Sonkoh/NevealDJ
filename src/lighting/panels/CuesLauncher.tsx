@@ -1,5 +1,5 @@
 import Fader from "@/components/Fader";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DMX_GROUP_VALUES } from "../Channels";
 import { ChannelController } from "../channels/ChannelSystem";
 import { ChannelValue } from "../components/ChannelValue";
@@ -10,6 +10,8 @@ import { type RecordingEntry, useLighting } from "../Context";
 const MIN_CHANNEL_INDEX = 1;
 const MAX_CHANNEL_INDEX = 512;
 const CUES_PER_PAGE = 14;
+const SMOOTH_MAX_MS = 5000;
+const SMOOTH_FPS = 30;
 
 function resolveCueChannelId(record: RecordingEntry): string | null {
     const DeviceClass = getDeviceModelById(record.device.device_model);
@@ -33,6 +35,12 @@ export function CuesLauncher() {
     const isRecording = Array.isArray(recording);
     const [shiftHeld, setShiftHeld] = useState(false);
     const [page, setPage] = useState(0);
+    const [smoothMs, setSmoothMs] = useState(0);
+    const smoothFrameRef = useRef<number | null>(null);
+    const smoothDisplay = useMemo(
+        () => (Math.max(0, Math.min(SMOOTH_MAX_MS, smoothMs)) / 1000).toFixed(2).padStart(5, "0"),
+        [smoothMs],
+    );
     const hasPreviousPage = page > 0;
     const cueOffset = page * CUES_PER_PAGE;
     const cueSlots = useMemo(
@@ -95,6 +103,57 @@ export function CuesLauncher() {
         return nextRecords;
     }, []);
 
+    const stopSmoothTransition = useCallback(() => {
+        if (smoothFrameRef.current == null) return;
+        cancelAnimationFrame(smoothFrameRef.current);
+        smoothFrameRef.current = null;
+    }, []);
+
+    const applyCueUpdates = useCallback((updates: { id: string; value: number }[]) => {
+        const controller = ChannelController.getInstance();
+        stopSmoothTransition();
+        if (updates.length === 0) return;
+
+        const duration = Math.max(0, Math.min(SMOOTH_MAX_MS, Math.round(smoothMs)));
+        if (duration === 0) {
+            void controller.setValues(updates);
+            return;
+        }
+
+        const startValues = new Map<string, number>();
+        updates.forEach((update) => {
+            startValues.set(update.id, controller.getValue(update.id));
+        });
+
+        const startAt = performance.now();
+        let lastEmit = startAt;
+        const frameInterval = 1000 / SMOOTH_FPS;
+        const step = (now: number) => {
+            const elapsed = now - startAt;
+            const progress = Math.min(1, elapsed / duration);
+
+            if (progress >= 1 || now - lastEmit >= frameInterval) {
+                lastEmit = now;
+                const nextUpdates = updates.map((update) => {
+                    const startValue = startValues.get(update.id) ?? 0;
+                    return {
+                        id: update.id,
+                        value: Math.round(startValue + ((update.value - startValue) * progress)),
+                    };
+                });
+                void controller.setValues(nextUpdates);
+            }
+
+            if (progress >= 1) {
+                smoothFrameRef.current = null;
+                return;
+            }
+            smoothFrameRef.current = requestAnimationFrame(step);
+        };
+
+        smoothFrameRef.current = requestAnimationFrame(step);
+    }, [smoothMs, stopSmoothTransition]);
+
     const playCue = useCallback((idx: number) => {
         if (Array.isArray(recording)) {
             const completeRecording = completeColorRecords(recording);
@@ -116,8 +175,8 @@ export function CuesLauncher() {
 
         if (updatesById.size === 0) return;
         const updates = Array.from(updatesById.entries()).map(([id, value]) => ({ id, value }));
-        void ChannelController.getInstance().setValues(updates);
-    }, [completeColorRecords, cues, recording, saveCue, setRecording]);
+        applyCueUpdates(updates);
+    }, [applyCueUpdates, completeColorRecords, cues, recording, saveCue, setRecording]);
 
     const goToPreviousPage = useCallback(() => {
         setPage((current) => Math.max(0, current - 1));
@@ -128,8 +187,10 @@ export function CuesLauncher() {
     }, []);
 
     const handleReset = useCallback(() => {
-        void ChannelController.getInstance().setValues(resetUpdates);
-    }, [resetUpdates]);
+        const controller = ChannelController.getInstance();
+        const updates = resetUpdates.filter((update) => controller.getValue(update.id) !== 0);
+        applyCueUpdates(updates);
+    }, [applyCueUpdates, resetUpdates]);
 
     const handleCueClick = useCallback((cueIndex: number) => {
         if (shiftHeld) {
@@ -159,6 +220,12 @@ export function CuesLauncher() {
             window.removeEventListener("blur", handleWindowBlur);
         };
     }, []);
+
+    useEffect(() => {
+        return () => {
+            stopSmoothTransition();
+        };
+    }, [stopSmoothTransition]);
 
     return (
         <main className="flex flex-col gap-px h-full">
@@ -192,12 +259,15 @@ export function CuesLauncher() {
             <main className="flex-1 flex gap-px">
                 <main className="grid grid-cols-3 h-full">
                     <div
-                        className="flex-1 cursor-pointer px-2 pt-2 bg-module active:bg-module-1"
+                        className="flex-1 cursor-pointer px-2 pt-2 bg-module-1"
                         onClick={handleReset}
                     >
                         <div className="h-px w-full bg-red-300/80"></div>
-                        <div className="flex justify-between py-1 text-[.8em] items-center">
-                            <i className="pi pi-refresh text-[.8em] text-red-300"></i>
+                        <div className="flex justify-between py-1 text-[.8em]! items-center text-red-300">
+                            <span className="material-symbols-outlined text-sm!">
+                                refresh
+                            </span>
+
                             <div>RESET</div>
                         </div>
                     </div>
@@ -212,7 +282,7 @@ export function CuesLauncher() {
                             mode = "bg-amber-400 cue-recording";
                             text = "text-amber-400 cue-recording";
                         }
-                        if (shiftHeld) {
+                        if (shiftHeld && Array.isArray(cues[String(cueIndex)])) {
                             mode = "bg-red-400 cue-recording";
                             text = "text-red-400 cue-recording";
                         }
@@ -241,15 +311,17 @@ export function CuesLauncher() {
                     </div>
                     <div className="flex-1 min-h-0">
                         <div className="module-1 h-full p-2 px-4 flex justify-center flex-col items-center">
-                            <ChannelValue value={0} />
+                            <ChannelValue value={smoothDisplay} chars={5} />
                             <Fader
-                                value={0}
+                                value={smoothMs}
                                 height={"100%"}
                                 ticks={25}
                                 min={0}
-                                max={10000}
+                                max={SMOOTH_MAX_MS}
                                 progressive
-                                onChange={() => { }}
+                                onChange={(next) => {
+                                    setSmoothMs(Math.max(0, Math.min(SMOOTH_MAX_MS, Math.round(next))));
+                                }}
                             />
                         </div>
                     </div>
