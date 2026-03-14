@@ -38,7 +38,7 @@ export function CuesLauncher() {
     const [smoothMs, setSmoothMs] = useState(0);
     const smoothFrameRef = useRef<number | null>(null);
     const smoothDisplay = useMemo(
-        () => (Math.max(0, Math.min(SMOOTH_MAX_MS, smoothMs)) / 1000).toFixed(2).padStart(5, "0"),
+        () => (Math.max(0, Math.min(SMOOTH_MAX_MS, Math.round(smoothMs))) / 1000).toFixed(3),
         [smoothMs],
     );
     const hasPreviousPage = page > 0;
@@ -257,13 +257,13 @@ export function CuesLauncher() {
                 </main>
             </main>
             <main className="flex-1 flex gap-px">
-                <main className="grid grid-cols-3 h-full">
+                <main className="grid grid-cols-3 h-full flex-1">
                     <div
                         className="flex-1 cursor-pointer px-2 pt-2 bg-module-1"
                         onClick={handleReset}
                     >
                         <div className="h-px w-full bg-red-300/80"></div>
-                        <div className="flex justify-between py-1 text-[.8em]! items-center text-red-300">
+                        <div className="flex justify-between py-1 text-[.7em]! items-center text-red-300">
                             <span className="material-symbols-outlined text-sm!">
                                 refresh
                             </span>
@@ -293,11 +293,11 @@ export function CuesLauncher() {
                                 onClick={() => handleCueClick(cueIndex)}
                             >
                                 <div className={`h-px w-full ${mode}`}></div>
-                                <div className={`flex justify-between py-1 text-[.8em] items-center ${text}`}>
+                                <div className={`flex justify-between py-1 text-[.7em] items-center ${text}`}>
                                     <span className="material-symbols-outlined text-sm!">
                                         play_arrow
                                     </span>
-                                    <div>CUE {cueIndex + 1}</div>
+                                    <div className="text-right">CUE {cueIndex + 1}</div>
                                 </div>
                             </div>
                         );
