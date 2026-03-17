@@ -8,9 +8,24 @@ import {
 } from "../../DeviceModel";
 import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
-import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import parLedModelUrl from "./models/par_led.fbx?url";
 import { RangeVariable } from "../../plugins/RangeVariable";
+import { createVolumetricBeamMaterial } from "../../plugins/VolumetricBeamMaterialPlugin";
+import { resolvePluginRange } from "../../plugins/RangePluginHelpers";
+import {
+    prepareTemplateObject,
+    cloneTemplateObject,
+} from "../../plugins/MeshTemplatePlugin";
+import {
+    applyMountOrientation,
+    placeAttachedToCell,
+} from "../../plugins/MountPlacementPlugin";
+import {
+    alignBoneToDeviceDirection,
+    findAimBone,
+    getAimAxisLocal,
+    getBoneTipDistanceLocal,
+} from "../../plugins/AimBonePlugin";
 
 export default class extends DeviceModel {
     public static ID = "PAR_LED_2";
@@ -59,30 +74,13 @@ export default class extends DeviceModel {
     private static readonly PROJECTION_DISK_MAX_OPACITY = 1;
     private static readonly FALLBACK_MESH_COLOR = "#6b89b3";
 
-    private static cloneMeshMaterial(
-        material: THREE.Material | THREE.Material[] | null | undefined,
-    ): THREE.Material | THREE.Material[] {
-        if (Array.isArray(material)) {
-            return material.map((entry) =>
-                entry ? entry.clone() : new THREE.MeshStandardMaterial({ color: this.FALLBACK_MESH_COLOR }),
-            );
-        }
-        if (material) {
-            return material.clone();
-        }
-        return new THREE.MeshStandardMaterial({ color: this.FALLBACK_MESH_COLOR });
-    }
-
     private static async loadModel(): Promise<THREE.Object3D> {
         if (this.modelPromise) return this.modelPromise;
         const loader = new FBXLoader();
         this.modelPromise = loader.loadAsync(parLedModelUrl).then((object) => {
-            this.normalizeTemplate(object);
-            object.traverse((child) => {
-                if (!(child instanceof THREE.Mesh)) return;
-                child.castShadow = true;
-                child.receiveShadow = true;
-                child.material = this.cloneMeshMaterial(child.material);
+            prepareTemplateObject(object, {
+                fallbackMeshColor: this.FALLBACK_MESH_COLOR,
+                normalizeTemplate: this.normalizeTemplate.bind(this),
             });
             return object;
         });
@@ -109,189 +107,9 @@ export default class extends DeviceModel {
         root.position.sub(fittedCenter);
     }
 
-    private static cloneTemplate(template: THREE.Object3D): THREE.Object3D {
-        const root = SkeletonUtils.clone(template);
-        root.traverse((child) => {
-            if (!(child instanceof THREE.Mesh)) return;
-            const meshUserData = child.userData as Record<string, unknown>;
-            meshUserData.__skipGeometryDispose = true;
-            child.material = this.cloneMeshMaterial(child.material);
-        });
-        return root;
-    }
-
-    private static findAimBone(root: THREE.Object3D): THREE.Bone | null {
-        let skeletonBone: THREE.Bone | null = null;
-        root.traverse((child) => {
-            if (skeletonBone || !(child instanceof THREE.SkinnedMesh)) return;
-            const candidate = child.skeleton.bones.find((bone) => {
-                const boneName = bone.name.toLowerCase();
-                if (boneName.endsWith("_end")) return false;
-                const hasParentBone = bone.parent instanceof THREE.Bone;
-                const hasChildBone = bone.children.some((node) =>
-                    node instanceof THREE.Bone && !node.name.toLowerCase().endsWith("_end"),
-                );
-                return hasParentBone || hasChildBone;
-            }) ?? child.skeleton.bones.find((bone) => !bone.name.toLowerCase().endsWith("_end"));
-            if (candidate) {
-                skeletonBone = candidate;
-            }
-        });
-        if (skeletonBone) return skeletonBone;
-
-        let fallback: THREE.Bone | null = null;
-        let preferred: THREE.Bone | null = null;
-        root.traverse((child) => {
-            if (!(child instanceof THREE.Bone)) return;
-            const boneName = child.name.toLowerCase();
-            if (boneName.endsWith("_end")) return;
-            if (!fallback) fallback = child;
-            const hasMeshChild = child.children.some((node) =>
-                node instanceof THREE.Mesh || node instanceof THREE.SkinnedMesh,
-            );
-            if (hasMeshChild && !preferred) {
-                preferred = child;
-            }
-        });
-        return preferred ?? fallback;
-    }
-
-    private static setFromUnitVectorsStable(from: THREE.Vector3, to: THREE.Vector3): THREE.Quaternion {
-        const fromNorm = from.clone().normalize();
-        const toNorm = to.clone().normalize();
-        const dot = fromNorm.dot(toNorm);
-        if (dot > -0.999999) {
-            return new THREE.Quaternion().setFromUnitVectors(fromNorm, toNorm);
-        }
-
-        // Anti-parallel vectors are ambiguous and can flip unpredictably.
-        const axis = new THREE.Vector3(1, 0, 0).cross(fromNorm);
-        if (axis.lengthSq() <= 1e-8) {
-            axis.set(0, 0, 1).cross(fromNorm);
-        }
-        axis.normalize();
-        return new THREE.Quaternion().setFromAxisAngle(axis, Math.PI);
-    }
-
-    private static applyMountOrientation(root: THREE.Object3D, mountNormal: THREE.Vector3, spinRadians: number) {
-        const resolvedNormal = mountNormal.lengthSq() > 1e-8
-            ? mountNormal.clone().normalize()
-            : this.DEFAULT_MOUNT_NORMAL.clone();
-        const mountQuaternion = this.setFromUnitVectorsStable(this.BASE_AXIS_LOCAL, resolvedNormal);
-        const spinQuaternion = new THREE.Quaternion().setFromAxisAngle(resolvedNormal, spinRadians);
-        root.quaternion.copy(spinQuaternion.multiply(mountQuaternion));
-    }
-
-    private static placeAttachedToCell(
-        root: THREE.Object3D,
-        cellCenter: THREE.Vector3,
-        normal: THREE.Vector3,
-    ) {
-        if (normal.lengthSq() <= 1e-8) {
-            root.position.copy(cellCenter);
-            root.updateMatrixWorld(true);
-            return;
-        }
-
-        root.position.set(0, 0, 0);
-        root.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(root);
-        if (box.isEmpty()) {
-            root.position.copy(cellCenter);
-            root.updateMatrixWorld(true);
-            return;
-        }
-
-        const center = new THREE.Vector3();
-        box.getCenter(center);
-
-        const { min, max } = box;
-        const corners = [
-            new THREE.Vector3(min.x, min.y, min.z),
-            new THREE.Vector3(min.x, min.y, max.z),
-            new THREE.Vector3(min.x, max.y, min.z),
-            new THREE.Vector3(min.x, max.y, max.z),
-            new THREE.Vector3(max.x, min.y, min.z),
-            new THREE.Vector3(max.x, min.y, max.z),
-            new THREE.Vector3(max.x, max.y, min.z),
-            new THREE.Vector3(max.x, max.y, max.z),
-        ];
-        let support = -Infinity;
-        corners.forEach((corner) => {
-            support = Math.max(support, corner.dot(normal));
-        });
-        if (!Number.isFinite(support)) {
-            root.position.copy(cellCenter);
-            root.updateMatrixWorld(true);
-            return;
-        }
-
-        // Keep the model centered on the two axes orthogonal to the mount normal,
-        // then shift only along the mount normal until it touches the neighbor cell.
-        const translation = cellCenter.clone().sub(center);
-        const normalShift = this.ATTACH_CELL_HALF_EXTENT - support + center.dot(normal) + this.ATTACH_EPSILON;
-        translation.addScaledVector(normal, normalShift);
-        root.position.copy(translation);
-        root.updateMatrixWorld(true);
-    }
-
-    private static alignBoneToDeviceDirection(root: THREE.Object3D, boneDirectionXDegrees: number) {
-        const bone = this.findAimBone(root);
-        if (!bone) return;
-
-        const baseQuaternion = bone.quaternion.clone();
-        const baseScale = bone.scale.clone();
-        const xRotation = new THREE.Quaternion().setFromAxisAngle(
-            this.BONE_ROTATION_AXIS_LOCAL_X,
-            THREE.MathUtils.degToRad(boneDirectionXDegrees + this.BONE_DIRECTION_X_OFFSET),
-        );
-        bone.quaternion.copy(baseQuaternion).multiply(xRotation);
-        bone.scale.copy(baseScale);
-        bone.updateMatrixWorld(true);
-    }
-
-    private static getAimAxisLocal(bone: THREE.Bone): THREE.Vector3 {
-        const nextBone = bone.children.find((child) =>
-            child instanceof THREE.Bone && !child.name.toLowerCase().endsWith("_end"),
-        ) as THREE.Bone | undefined;
-        if (nextBone) {
-            const axis = nextBone.position.clone();
-            if (axis.lengthSq() > 1e-8) return axis.normalize();
-        }
-        const fallbackEnd = bone.children.find((child) => child instanceof THREE.Bone) as THREE.Bone | undefined;
-        if (fallbackEnd) {
-            const axis = fallbackEnd.position.clone();
-            if (axis.lengthSq() > 1e-8) return axis.normalize();
-        }
-        return new THREE.Vector3(0, 1, 0);
-    }
-
-    private static getBoneTipDistanceLocal(bone: THREE.Bone): number {
-        const nextBone = bone.children.find((child) =>
-            child instanceof THREE.Bone && !child.name.toLowerCase().endsWith("_end"),
-        ) as THREE.Bone | undefined;
-        if (nextBone) {
-            const length = nextBone.position.length();
-            if (length > 1e-4) return length;
-        }
-        const fallbackEnd = bone.children.find((child) => child instanceof THREE.Bone) as THREE.Bone | undefined;
-        if (fallbackEnd) {
-            const length = fallbackEnd.position.length();
-            if (length > 1e-4) return length;
-        }
-        return 0.2;
-    }
-
-    private static resolveBeamRange(context: DeviceControllerContext): number {
-        const pluginRange = context.plugins.get<number>(this.RANGE_PLUGIN_KEY);
-        const range = Number(pluginRange);
-        if (!Number.isFinite(range)) return this.DEFAULT_BEAM_RANGE;
-        return Math.max(0, range);
-    }
-
     public static async render({ position, rotation, mountNormal, boneDirectionX }: DeviceRenderContext): Promise<THREE.Object3D> {
         const template = await this.loadModel();
-        const root = this.cloneTemplate(template);
+        const root = cloneTemplateObject(template, this.FALLBACK_MESH_COLOR);
         const spinRadians = rotation?.z ?? rotation?.y ?? 0;
         const mountNormalInput = mountNormal
             ? new THREE.Vector3(mountNormal.x, mountNormal.y, mountNormal.z)
@@ -299,24 +117,41 @@ export default class extends DeviceModel {
         const resolvedMountNormal = mountNormalInput.lengthSq() > 1e-8
             ? mountNormalInput.normalize()
             : this.DEFAULT_MOUNT_NORMAL.clone();
-        this.applyMountOrientation(root, resolvedMountNormal, spinRadians);
-        this.alignBoneToDeviceDirection(root, boneDirectionX ?? this.BONE_DIRECTION_X);
+        applyMountOrientation(root, {
+            mountNormal: resolvedMountNormal,
+            defaultMountNormal: this.DEFAULT_MOUNT_NORMAL,
+            baseAxisLocal: this.BASE_AXIS_LOCAL,
+            spinRadians,
+        });
+        alignBoneToDeviceDirection(root, {
+            degrees: boneDirectionX ?? this.BONE_DIRECTION_X,
+            axisLocal: this.BONE_ROTATION_AXIS_LOCAL_X,
+            degreesOffset: this.BONE_DIRECTION_X_OFFSET,
+        });
         const cellCenter = new THREE.Vector3(position.x + 0.5, position.y + 0.5, position.z + 0.5);
-        this.placeAttachedToCell(root, cellCenter, resolvedMountNormal);
+        placeAttachedToCell(root, {
+            cellCenter,
+            normal: resolvedMountNormal,
+            attachCellHalfExtent: this.ATTACH_CELL_HALF_EXTENT,
+            attachEpsilon: this.ATTACH_EPSILON,
+        });
 
         return root;
     }
 
     public static controller(context: DeviceControllerContext): DeviceController | null {
         const root = context.object;
-        const beamRange = this.resolveBeamRange(context);
+        const beamRange = resolvePluginRange(context, {
+            pluginKey: this.RANGE_PLUGIN_KEY,
+            defaultValue: this.DEFAULT_BEAM_RANGE,
+        });
         if (beamRange <= 1e-8) return null;
-        const aimBone = this.findAimBone(root);
+        const aimBone = findAimBone(root);
         const axisLocal = aimBone
-            ? this.getAimAxisLocal(aimBone)
+            ? getAimAxisLocal(aimBone)
             : new THREE.Vector3(0, 1, 0);
         const tipDistanceLocal = aimBone
-            ? this.getBoneTipDistanceLocal(aimBone)
+            ? getBoneTipDistanceLocal(aimBone)
             : 0.2;
         root.updateMatrixWorld(true);
 
@@ -369,56 +204,12 @@ export default class extends DeviceModel {
                 1,
                 true,
             );
-            beamMaterial = new THREE.ShaderMaterial({
-                transparent: true,
-                depthWrite: false,
-                depthTest: false,
-                blending: THREE.AdditiveBlending,
-                side: THREE.DoubleSide,
-                toneMapped: false,
-                uniforms: {
-                    uColor: { value: new THREE.Color("#ffffff") },
-                    uStrength: { value: 0 },
-                    uLength: { value: beamLengthLocal },
-                    uLengthFalloff: { value: this.BEAM_LENGTH_FALLOFF_EXPONENT },
-                    uFresnelExponent: { value: this.BEAM_FRESNEL_EXPONENT },
-                    uBaseAlpha: { value: this.BEAM_BASE_ALPHA },
-                    uFresnelWeight: { value: this.BEAM_FRESNEL_WEIGHT },
-                },
-                vertexShader: `
-                    varying float vAlong;
-                    varying float vFresnel;
-                    uniform float uLength;
-                    uniform float uFresnelExponent;
-
-                    void main() {
-                        float along = clamp((position.y + (uLength * 0.5)) / uLength, 0.0, 1.0);
-                        vAlong = along;
-                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                        vec3 viewDir = normalize(-mvPosition.xyz);
-                        vec3 viewNormal = normalize(normalMatrix * normal);
-                        float fresnel = 1.0 - abs(dot(viewNormal, viewDir));
-                        vFresnel = pow(clamp(fresnel, 0.0, 1.0), uFresnelExponent);
-                        gl_Position = projectionMatrix * mvPosition;
-                    }
-                `,
-                fragmentShader: `
-                    varying float vAlong;
-                    varying float vFresnel;
-                    uniform vec3 uColor;
-                    uniform float uStrength;
-                    uniform float uLengthFalloff;
-                    uniform float uBaseAlpha;
-                    uniform float uFresnelWeight;
-
-                    void main() {
-                        float alongFalloff = pow(max(1.0 - vAlong, 0.0), uLengthFalloff);
-                        float volumetricShape = uBaseAlpha + (uFresnelWeight * vFresnel);
-                        float alpha = uStrength * alongFalloff * volumetricShape;
-                        if (alpha <= 0.0005) discard;
-                        gl_FragColor = vec4(uColor, alpha);
-                    }
-                `,
+            beamMaterial = createVolumetricBeamMaterial({
+                length: beamLengthLocal,
+                lengthFalloffExponent: this.BEAM_LENGTH_FALLOFF_EXPONENT,
+                fresnelExponent: this.BEAM_FRESNEL_EXPONENT,
+                baseAlpha: this.BEAM_BASE_ALPHA,
+                fresnelWeight: this.BEAM_FRESNEL_WEIGHT,
             });
             beam = new THREE.Mesh(beamGeometry, beamMaterial);
             beam.visible = false;
