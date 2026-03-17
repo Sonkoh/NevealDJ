@@ -128,6 +128,7 @@ type SelectedDeviceMaterialState = {
 
 type PendingDeleteConfirmation = {
     entityIds: string[];
+    cascadeIds: string[];
     deviceCount: number;
     totalCount: number;
 };
@@ -231,6 +232,16 @@ function buildOccupiedKeySet(scene: SceneData): Set<string> {
     scene.decorations.forEach((decoration) => {
         occupied.add(toGridKey(normalizeGridPosition(decoration.properties.position)));
     });
+    return occupied;
+}
+
+const occupiedKeySetCache = new WeakMap<SceneData, Set<string>>();
+
+function getOccupiedKeySet(scene: SceneData): Set<string> {
+    const cached = occupiedKeySetCache.get(scene);
+    if (cached) return cached;
+    const occupied = buildOccupiedKeySet(scene);
+    occupiedKeySetCache.set(scene, occupied);
     return occupied;
 }
 
@@ -452,16 +463,34 @@ const SUPPORT_DIRECTIONS: readonly GridPosition[] = [
     { x: 0, y: 0, z: -1 },
 ];
 
-function collectFloatingEntityIds(scene: SceneData, removedEntityId?: string): Set<string> {
-    const entities = extractRenderableSceneItems(scene).filter((entity) => entity.id !== removedEntityId);
-    if (entities.length === 0) return new Set<string>();
+type FloatingSupportContext = {
+    entities: SceneRenderable[];
+    entityById: Map<string, SceneRenderable>;
+    entityIdByKey: Map<string, string>;
+};
 
-    const entityById = new Map(entities.map((entity) => [entity.id, entity]));
-    const entityIdByKey = new Map(entities.map((entity) => [toGridKey(entity.position), entity.id]));
+function createFloatingSupportContext(scene: SceneData): FloatingSupportContext {
+    const entities = extractRenderableSceneItems(scene);
+    return {
+        entities,
+        entityById: new Map(entities.map((entity) => [entity.id, entity])),
+        entityIdByKey: new Map(entities.map((entity) => [toGridKey(entity.position), entity.id])),
+    };
+}
+
+function collectFloatingEntityIds(
+    scene: SceneData,
+    removedEntityId?: string,
+    context?: FloatingSupportContext,
+): Set<string> {
+    const supportContext = context ?? createFloatingSupportContext(scene);
+    if (supportContext.entities.length === 0) return new Set<string>();
+
     const supportedIds = new Set<string>();
     const queue: SceneRenderable[] = [];
 
-    entities.forEach((entity) => {
+    supportContext.entities.forEach((entity) => {
+        if (removedEntityId && entity.id === removedEntityId) return;
         // Any connected component that reaches ground (y <= 0) is considered supported.
         if (entity.position.y > 0) return;
         supportedIds.add(entity.id);
@@ -472,13 +501,13 @@ function collectFloatingEntityIds(scene: SceneData, removedEntityId?: string): S
     while (queueIndex < queue.length) {
         const current = queue[queueIndex++];
         for (const direction of SUPPORT_DIRECTIONS) {
-            const neighborId = entityIdByKey.get(toGridKey({
+            const neighborId = supportContext.entityIdByKey.get(toGridKey({
                 x: current.position.x + direction.x,
                 y: current.position.y + direction.y,
                 z: current.position.z + direction.z,
             }));
-            if (!neighborId || supportedIds.has(neighborId)) continue;
-            const neighbor = entityById.get(neighborId);
+            if (!neighborId || (removedEntityId && neighborId === removedEntityId) || supportedIds.has(neighborId)) continue;
+            const neighbor = supportContext.entityById.get(neighborId);
             if (!neighbor) continue;
             supportedIds.add(neighborId);
             queue.push(neighbor);
@@ -486,7 +515,8 @@ function collectFloatingEntityIds(scene: SceneData, removedEntityId?: string): S
     }
 
     const floatingIds = new Set<string>();
-    entities.forEach((entity) => {
+    supportContext.entities.forEach((entity) => {
+        if (removedEntityId && entity.id === removedEntityId) return;
         if (supportedIds.has(entity.id)) return;
         floatingIds.add(entity.id);
     });
@@ -494,10 +524,30 @@ function collectFloatingEntityIds(scene: SceneData, removedEntityId?: string): S
     return floatingIds;
 }
 
-function collectDeleteCascadeEntityIds(scene: SceneData, rootEntityId: string): Set<string> {
+function collectDeleteCascadeEntityIds(
+    scene: SceneData,
+    rootEntityId: string,
+    options?: {
+        context?: FloatingSupportContext;
+        floatingBefore?: Set<string>;
+        floatingAfterCache?: Map<string, Set<string>>;
+    },
+): Set<string> {
+    const supportContext = options?.context ?? createFloatingSupportContext(scene);
     const cascadeIds = new Set<string>([rootEntityId]);
-    const floatingBefore = collectFloatingEntityIds(scene);
-    const floatingAfter = collectFloatingEntityIds(scene, rootEntityId);
+    const floatingBefore = options?.floatingBefore ?? collectFloatingEntityIds(scene, undefined, supportContext);
+    let floatingAfter: Set<string>;
+    if (options?.floatingAfterCache) {
+        const cached = options.floatingAfterCache.get(rootEntityId);
+        if (cached) {
+            floatingAfter = cached;
+        } else {
+            floatingAfter = collectFloatingEntityIds(scene, rootEntityId, supportContext);
+            options.floatingAfterCache.set(rootEntityId, floatingAfter);
+        }
+    } else {
+        floatingAfter = collectFloatingEntityIds(scene, rootEntityId, supportContext);
+    }
     floatingAfter.forEach((id) => {
         if (floatingBefore.has(id)) return;
         cascadeIds.add(id);
@@ -614,7 +664,24 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
 }
 
 function buildRenderInstructionSignature(instruction: SceneRenderInstruction): string {
-    return `${instruction.modelId}|${JSON.stringify(instruction.context)}`;
+    const context = instruction.context;
+    return [
+        instruction.modelId,
+        context.position.x,
+        context.position.y,
+        context.position.z,
+        context.rotation?.x ?? "",
+        context.rotation?.y ?? "",
+        context.rotation?.z ?? "",
+        context.mountNormal?.x ?? "",
+        context.mountNormal?.y ?? "",
+        context.mountNormal?.z ?? "",
+        context.boneDirectionX ?? "",
+        context.channel ?? "",
+        context.channelsGroup ?? "",
+        context.variant ?? "",
+        context.axis ?? "",
+    ].join("|");
 }
 
 function disposeObjectTree(root: THREE.Object3D) {
@@ -705,7 +772,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const focusCameraByPivotRef = useRef<((pivot: GizmoPivotKey) => void) | null>(null);
     const suppressPlacementRef = useRef(false);
     const applyEditorLightsRef = useRef<((level: number) => void) | null>(null);
-    const executeDeleteSceneItemsRef = useRef<(entityIds: Set<string>) => void>(() => { });
+    const executeDeleteSceneItemsRef = useRef<(entityIds: Set<string>, precomputedCascadeIds?: Set<string>) => void>(() => { });
     const undoStackRef = useRef<SceneData[]>([]);
     const redoStackRef = useRef<SceneData[]>([]);
     const historySnapshotRef = useRef<SceneData | null>(sceneData);
@@ -793,6 +860,8 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             return;
         }
 
+        const alreadySyncedScene = latestSceneRef.current === sceneData;
+
         if (skipHistoryPushRef.current) {
             skipHistoryPushRef.current = false;
         } else if (previousSnapshot && previousSnapshot !== sceneData) {
@@ -805,7 +874,9 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
 
         historySnapshotRef.current = sceneData;
         latestSceneRef.current = sceneData;
-        void syncSceneRenderRef.current?.();
+        if (!alreadySyncedScene) {
+            void syncSceneRenderRef.current?.();
+        }
         syncBoneDirectionGizmoRef.current?.();
     }, [sceneData]);
 
@@ -1062,6 +1133,15 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         const colliderByEntityId = new Map<string, THREE.Mesh>();
         const chunkGridByKey = new Map<string, THREE.GridHelper>();
         let highlightedEntityIds = new Set<string>();
+        let cachedEntityLookupsScene: SceneData | null = null;
+        let cachedEntityLookups: { entityIdByKey: Map<string, string>; modelIdByEntityId: Map<string, string> } | null = null;
+        let cachedDeleteCascadeScene: SceneData | null = null;
+        let cachedDeleteCascadeContext: FloatingSupportContext | null = null;
+        let cachedDeleteCascadeFloatingBefore: Set<string> | null = null;
+        let cachedDeleteCascadeFloatingAfterByRemoved = new Map<string, Set<string>>();
+        let deferredDisposeTimer: number | null = null;
+        const deferredObjectDisposals: THREE.Object3D[] = [];
+        const deferredControllerDisposals: Array<DeviceController | null> = [];
 
         const disposeDeviceController = (controller: DeviceController | null | undefined) => {
             if (!controller) return;
@@ -1072,13 +1152,51 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             }
         };
 
+        const processDeferredDisposals = () => {
+            deferredDisposeTimer = null;
+            const batchSize = 1;
+            for (let index = 0; index < batchSize; index += 1) {
+                const object = deferredObjectDisposals.shift();
+                const controller = deferredControllerDisposals.shift();
+                if (!object && !controller) break;
+                if (object) {
+                    disposeObjectTree(object);
+                }
+                disposeDeviceController(controller);
+            }
+            if (deferredObjectDisposals.length > 0 || deferredControllerDisposals.length > 0) {
+                deferredDisposeTimer = window.setTimeout(processDeferredDisposals, 0);
+            }
+        };
+
+        const queueDeferredDisposal = (object: THREE.Object3D, controller: DeviceController | null) => {
+            deferredObjectDisposals.push(object);
+            deferredControllerDisposals.push(controller);
+            if (deferredDisposeTimer != null) return;
+            deferredDisposeTimer = window.setTimeout(processDeferredDisposals, 0);
+        };
+
+        const flushDeferredDisposals = () => {
+            if (deferredDisposeTimer != null) {
+                clearTimeout(deferredDisposeTimer);
+                deferredDisposeTimer = null;
+            }
+            while (deferredObjectDisposals.length > 0 || deferredControllerDisposals.length > 0) {
+                const object = deferredObjectDisposals.shift();
+                const controller = deferredControllerDisposals.shift();
+                if (object) {
+                    disposeObjectTree(object);
+                }
+                disposeDeviceController(controller);
+            }
+        };
+
         const removeRenderedInstruction = (instructionId: string) => {
             const entry = renderedInstructionEntries.get(instructionId);
             if (!entry) return;
             renderedInstructionEntries.delete(instructionId);
             placementGroup.remove(entry.object);
-            disposeObjectTree(entry.object);
-            disposeDeviceController(entry.controller);
+            queueDeferredDisposal(entry.object, entry.controller);
         };
 
         const clearRenderedInstructions = () => {
@@ -1737,8 +1855,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
 
             if (disposed || revision !== renderRevision) {
                 stagedInstructionEntries.forEach((entry) => {
-                    disposeObjectTree(entry.object);
-                    disposeDeviceController(entry.controller);
+                    queueDeferredDisposal(entry.object, entry.controller);
                 });
                 return;
             }
@@ -1771,7 +1888,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                     const activeModel = buildingRef.current;
                     if (!currentScene || !activeModel) return;
 
-                    const occupiedKeys = buildOccupiedKeySet(currentScene);
+                    const occupiedKeys = getOccupiedKeySet(currentScene);
                     const usedKeys = new Set<string>();
                     const accepted: GridPosition[] = [];
                     const isFloorModel = activeModel.id === "FLOOR";
@@ -1838,9 +1955,14 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const resolveCascadeDeletion = (scene: SceneData, entityIds: Set<string>) => {
+            const deleteCascadeCache = getDeleteCascadeCache(scene);
             const cascadeIds = new Set<string>();
             entityIds.forEach((entityId) => {
-                collectDeleteCascadeEntityIds(scene, entityId).forEach((cascadeId) => {
+                collectDeleteCascadeEntityIds(scene, entityId, {
+                    context: deleteCascadeCache.context,
+                    floatingBefore: deleteCascadeCache.floatingBefore,
+                    floatingAfterCache: deleteCascadeCache.floatingAfterByRemoved,
+                }).forEach((cascadeId) => {
                     cascadeIds.add(cascadeId);
                 });
             });
@@ -1848,14 +1970,14 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             return { cascadeIds, deviceCount };
         };
 
-        const executeDeleteSceneItems = (entityIds: Set<string>) => {
+        const executeDeleteSceneItems = (entityIds: Set<string>, precomputedCascadeIds?: Set<string>) => {
             if (entityIds.size === 0) return;
             saveQueueRef.current = saveQueueRef.current
                 .then(async () => {
                     const currentScene = latestSceneRef.current;
                     if (!currentScene) return;
 
-                    const { cascadeIds } = resolveCascadeDeletion(currentScene, entityIds);
+                    const cascadeIds = precomputedCascadeIds ?? resolveCascadeDeletion(currentScene, entityIds).cascadeIds;
                     if (cascadeIds.size === 0) return;
                     const nextDevices = currentScene.devices.filter((device) => !cascadeIds.has(`device:${device.id}`));
                     const nextDecorations = currentScene.decorations.filter((decoration) => !cascadeIds.has(`decoration:${decoration.id}`));
@@ -1889,12 +2011,13 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             if (deviceCount > 0) {
                 setPendingDeleteConfirmation({
                     entityIds: [...entityIds],
+                    cascadeIds: [...cascadeIds],
                     deviceCount,
                     totalCount: cascadeIds.size,
                 });
                 return;
             }
-            executeDeleteSceneItems(entityIds);
+            executeDeleteSceneItems(entityIds, cascadeIds);
         };
 
         const requestDeleteSceneItem = (entityId: string | undefined) => {
@@ -2573,7 +2696,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             const rawPreviewPositions = isDragSelectionModel && isDraggingThisModel && dragStart
                 ? buildDragSelectionPositions(dragStart, target, selectedModel.id, activeAxis)
                 : [target];
-            const occupiedKeys = buildOccupiedKeySet(currentScene);
+            const occupiedKeys = getOccupiedKeySet(currentScene);
             const usedKeys = new Set<string>();
             const previewPositions = rawPreviewPositions.filter((position) => {
                 if (position.y < 0) return false;
@@ -2605,7 +2728,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             const revision = ++placementPreviewRevision;
             placementPreviewKey = previewKey;
             let previewObjects: THREE.Object3D[];
-            const occupiedKeysForMount = buildOccupiedKeySet(currentScene);
+            const occupiedKeysForMount = getOccupiedKeySet(currentScene);
             try {
                 previewObjects = await Promise.all(
                     previewPositions.map(async (position) => {
@@ -2685,8 +2808,34 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             return { entityIdByKey, modelIdByEntityId };
         };
 
+        const getEntityLookups = (scene: SceneData) => {
+            if (cachedEntityLookupsScene !== scene || !cachedEntityLookups) {
+                cachedEntityLookupsScene = scene;
+                cachedEntityLookups = buildEntityLookups(scene);
+            }
+            return cachedEntityLookups;
+        };
+
+        const getDeleteCascadeCache = (scene: SceneData) => {
+            if (cachedDeleteCascadeScene !== scene || !cachedDeleteCascadeContext || !cachedDeleteCascadeFloatingBefore) {
+                cachedDeleteCascadeScene = scene;
+                cachedDeleteCascadeContext = createFloatingSupportContext(scene);
+                cachedDeleteCascadeFloatingBefore = collectFloatingEntityIds(
+                    scene,
+                    undefined,
+                    cachedDeleteCascadeContext,
+                );
+                cachedDeleteCascadeFloatingAfterByRemoved = new Map<string, Set<string>>();
+            }
+            return {
+                context: cachedDeleteCascadeContext,
+                floatingBefore: cachedDeleteCascadeFloatingBefore,
+                floatingAfterByRemoved: cachedDeleteCascadeFloatingAfterByRemoved,
+            };
+        };
+
         const collectRootEntityIdsByPositions = (scene: SceneData, positions: GridPosition[]): Set<string> => {
-            const { entityIdByKey } = buildEntityLookups(scene);
+            const { entityIdByKey } = getEntityLookups(scene);
             const entityIds = new Set<string>();
             positions.forEach((position) => {
                 const entityId = entityIdByKey.get(toGridKey(position));
@@ -2698,9 +2847,14 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const collectCascadeEntityIds = (scene: SceneData, rootEntityIds: Set<string>): Set<string> => {
+            const deleteCascadeCache = getDeleteCascadeCache(scene);
             const cascadeIds = new Set<string>();
             rootEntityIds.forEach((rootId) => {
-                collectDeleteCascadeEntityIds(scene, rootId).forEach((cascadeId) => {
+                collectDeleteCascadeEntityIds(scene, rootId, {
+                    context: deleteCascadeCache.context,
+                    floatingBefore: deleteCascadeCache.floatingBefore,
+                    floatingAfterCache: deleteCascadeCache.floatingAfterByRemoved,
+                }).forEach((cascadeId) => {
                     cascadeIds.add(cascadeId);
                 });
             });
@@ -2715,7 +2869,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             const gridPosition = mesh?.userData.gridPosition as GridPosition | undefined;
             const currentScene = latestSceneRef.current;
             if (!entityId || !gridPosition || !currentScene) return null;
-            const { modelIdByEntityId } = buildEntityLookups(currentScene);
+            const { modelIdByEntityId } = getEntityLookups(currentScene);
             const modelId = modelIdByEntityId.get(entityId);
             if (!modelId) return null;
             return {
@@ -2800,7 +2954,12 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 return;
             }
 
-            renderDeleteHoverPreview(collectDeleteCascadeEntityIds(currentScene, selection.entityId));
+            const deleteCascadeCache = getDeleteCascadeCache(currentScene);
+            renderDeleteHoverPreview(collectDeleteCascadeEntityIds(currentScene, selection.entityId, {
+                context: deleteCascadeCache.context,
+                floatingBefore: deleteCascadeCache.floatingBefore,
+                floatingAfterCache: deleteCascadeCache.floatingAfterByRemoved,
+            }));
             if (supportsDragSelectionForModel(selection.modelId)) {
                 updateBuildAxisGuidePreview(selection.position, selection.modelId);
                 return;
@@ -3247,6 +3406,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             applyEditorLightsRef.current = null;
             executeDeleteSceneItemsRef.current = () => { };
 
+            flushDeferredDisposals();
             renderer.dispose();
             mount.removeChild(renderer.domElement);
         };
@@ -3298,7 +3458,10 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         const pending = pendingDeleteConfirmation;
         if (!pending) return;
         setPendingDeleteConfirmation(null);
-        executeDeleteSceneItemsRef.current(new Set(pending.entityIds));
+        executeDeleteSceneItemsRef.current(
+            new Set(pending.entityIds),
+            new Set(pending.cascadeIds),
+        );
     };
 
     return (
