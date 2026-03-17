@@ -122,6 +122,23 @@ export function Tree() {
         if (!sceneData) return { roots: [], rootDevices: [] };
         return buildTree(sceneData.folders, sceneData.devices);
     }, [sceneData]);
+    const devicesInFolderTree = useMemo(() => {
+        const map = new Map<string, SceneDevice[]>();
+
+        const visit = (node: FolderNode): SceneDevice[] => {
+            const devices: SceneDevice[] = [...node.devices];
+            for (const child of node.children) {
+                devices.push(...visit(child));
+            }
+            map.set(node.folder.id, devices);
+            return devices;
+        };
+
+        roots.forEach((node) => {
+            visit(node);
+        });
+        return map;
+    }, [roots]);
 
     const rootLabel = sceneData?.title || "Root";
     const selectedIds = useMemo(
@@ -483,6 +500,69 @@ export function Tree() {
         return devicesInRange;
     };
 
+    const applyGroupSelectionFromClick = (
+        event: ReactMouseEvent<HTMLButtonElement>,
+        targetDevices: SceneDevice[],
+    ) => {
+        const toggleKey = event.ctrlKey || event.metaKey;
+        const targetIds = new Set(targetDevices.map((device) => device.id));
+
+        if (event.shiftKey) {
+            const fallbackAnchor = targetDevices[0]?.id ?? null;
+            const anchorId = selectionAnchorRef.current ?? fallbackAnchor;
+            if (!anchorId) return;
+
+            const visibleTargetIds = targetDevices
+                .map((device) => device.id)
+                .filter((id) => visibleDeviceIndexById.has(id));
+            let rangeDevices: SceneDevice[] = [];
+            if (visibleTargetIds.length > 0) {
+                const anchorIndex = visibleDeviceIndexById.get(anchorId);
+                const firstTargetId = visibleTargetIds[0];
+                const lastTargetId = visibleTargetIds[visibleTargetIds.length - 1];
+                const firstTargetIndex = visibleDeviceIndexById.get(firstTargetId);
+                const lastTargetIndex = visibleDeviceIndexById.get(lastTargetId);
+                if (
+                    anchorIndex !== undefined
+                    && firstTargetIndex !== undefined
+                    && lastTargetIndex !== undefined
+                ) {
+                    const rangeTargetId = anchorIndex <= firstTargetIndex ? lastTargetId : firstTargetId;
+                    rangeDevices = resolveRangeDevices(anchorId, rangeTargetId);
+                }
+            }
+
+            const nextById = new Map<string, SceneDevice>();
+            rangeDevices.forEach((device) => nextById.set(device.id, device));
+            targetDevices.forEach((device) => nextById.set(device.id, device));
+
+            if (toggleKey) {
+                selectedDevices.forEach((device) => nextById.set(device.id, device));
+            }
+
+            deviceSelection.setSelection([...nextById.values()]);
+            return;
+        }
+
+        if (toggleKey) {
+            if (targetDevices.length === 0) return;
+            const allAlreadySelected = targetDevices.every((device) => selectedIds.has(device.id));
+            if (allAlreadySelected) {
+                const next = selectedDevices.filter((device) => !targetIds.has(device.id));
+                deviceSelection.setSelection(next);
+            } else {
+                const nextById = new Map<string, SceneDevice>();
+                selectedDevices.forEach((device) => nextById.set(device.id, device));
+                targetDevices.forEach((device) => nextById.set(device.id, device));
+                deviceSelection.setSelection([...nextById.values()]);
+            }
+        } else {
+            deviceSelection.setSelection(targetDevices);
+        }
+
+        selectionAnchorRef.current = targetDevices[0]?.id ?? null;
+    };
+
     const handleDeviceClick = (event: ReactMouseEvent<HTMLDivElement>, deviceId: string) => {
         if (suppressClickRef.current) {
             suppressClickRef.current = false;
@@ -664,9 +744,13 @@ export function Tree() {
                             event.stopPropagation();
                             if (isFolder) {
                                 setSelectedFolderId(folderId);
+                                const devices = devicesInFolderTree.get(folderId) ?? [];
+                                applyGroupSelectionFromClick(event, devices);
                                 return;
                             }
                             setSelectedFolderId(null);
+                            const devices = sceneData?.devices ?? [];
+                            applyGroupSelectionFromClick(event, devices);
                         };
 
                         return (
