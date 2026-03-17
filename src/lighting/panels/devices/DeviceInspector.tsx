@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLighting } from "@/lighting/Context";
+import { useLighting, useSelectedDevices } from "@/lighting/Context";
 import { DMX_GROUP_VALUES, DMXGroup } from "@/lighting/Channels";
+import Fader from "@/components/Fader";
 import type { SceneData, SceneDevice } from "@/lighting/scenes/SceneSystem";
+import { getDeviceModelById } from "@/lighting/devices/List";
 import { NavSelect } from "@/components/NavSelect";
 import DeviceModelWindow, { listDeviceModels } from "./DeviceModelWindow";
 
@@ -25,8 +27,21 @@ function normalizeAddressDigits(digits: string): string {
     return normalized === 0 ? "0" : normalized.toString();
 }
 
+function shallowEqualRecord(left: Record<string, unknown>, right: Record<string, unknown>): boolean {
+    if (left === right) return true;
+    const leftEntries = Object.entries(left);
+    const rightEntries = Object.entries(right);
+    if (leftEntries.length !== rightEntries.length) return false;
+    for (const [key, leftValue] of leftEntries) {
+        if (!Object.prototype.hasOwnProperty.call(right, key)) return false;
+        if (!Object.is(leftValue, right[key])) return false;
+    }
+    return true;
+}
+
 export function DeviceInspector({ device }: { device: SceneDevice }) {
     const { sceneData, saveScene } = useLighting();
+    const selectedDevices = useSelectedDevices();
     const sceneDevice = useMemo(
         () => sceneData?.devices.find((entry) => entry.id === device.id) ?? device,
         [sceneData, device],
@@ -34,16 +49,39 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
     const [addressDigits, setAddressDigits] = useState(() => toAddressDigits(sceneDevice.channel));
     const [label, setLabel] = useState(() => sceneDevice.label);
     const [modelWindowOpen, setModelWindowOpen] = useState(false);
+    const [pluginDraftValues, setPluginDraftValues] = useState<Record<string, number>>({});
     const latestSceneRef = useRef<SceneData | null>(sceneData);
-    const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+    const pendingSceneRef = useRef<SceneData | null>(null);
+    const savingRef = useRef(false);
     const deviceModels = useMemo(() => listDeviceModels(), []);
+    const selectedDeviceClass = useMemo(
+        () => getDeviceModelById(sceneDevice.device_model),
+        [sceneDevice.device_model],
+    );
     const selectedDeviceModel = useMemo(
         () => deviceModels.find((entry) => entry.id === sceneDevice.device_model) ?? null,
         [deviceModels, sceneDevice.device_model],
     );
+    const pluginInspectorEntries = useMemo(
+        () => selectedDeviceClass?.getPluginInspectorEntries(sceneDevice.plugins) ?? [],
+        [sceneDevice.plugins, selectedDeviceClass],
+    );
+    const pluginInspectorEntriesKey = useMemo(
+        () => pluginInspectorEntries
+            .map((entry) => `${entry.key}:${String(entry.value)}`)
+            .join("|"),
+        [pluginInspectorEntries],
+    );
+    const targetDeviceIds = useMemo(() => {
+        const selectedIds = selectedDevices.map((entry) => entry.id);
+        if (selectedIds.length === 0) return [sceneDevice.id];
+        if (!selectedIds.includes(sceneDevice.id)) return [sceneDevice.id];
+        return [...new Set(selectedIds)];
+    }, [sceneDevice.id, selectedDevices]);
     const addressValue = `${sceneDevice.channels_group}${addressDigits.padStart(3, "0")}`;
 
     useEffect(() => {
+        if (pendingSceneRef.current || savingRef.current) return;
         latestSceneRef.current = sceneData;
     }, [sceneData]);
 
@@ -59,29 +97,96 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
         setModelWindowOpen(false);
     }, [sceneDevice.id]);
 
-    const persistDevicePatch = useCallback((patch: Partial<SceneDevice>) => {
-        saveQueueRef.current = saveQueueRef.current
-            .then(async () => {
-                const currentScene = latestSceneRef.current;
-                if (!currentScene) return;
-                const deviceIndex = currentScene.devices.findIndex((entry) => entry.id === sceneDevice.id);
-                if (deviceIndex < 0) return;
+    useEffect(() => {
+        if (savingRef.current || pendingSceneRef.current) return;
+        const nextDraftValues: Record<string, number> = {};
+        pluginInspectorEntries.forEach((entry) => {
+            const numericValue = Number(entry.value);
+            if (!Number.isFinite(numericValue)) return;
+            nextDraftValues[entry.key] = numericValue;
+        });
+        setPluginDraftValues(nextDraftValues);
+    }, [sceneDevice.id, sceneDevice.device_model, pluginInspectorEntriesKey, pluginInspectorEntries]);
 
-                const nextDevices = [...currentScene.devices];
-                nextDevices[deviceIndex] = { ...nextDevices[deviceIndex], ...patch };
-                const nextScene = { ...currentScene, devices: nextDevices };
-                latestSceneRef.current = nextScene;
-                await saveScene(nextScene);
-            })
-            .catch((error) => {
+    const flushPendingScene = useCallback(() => {
+        if (savingRef.current) return;
+        savingRef.current = true;
+
+        void (async () => {
+            try {
+                while (pendingSceneRef.current) {
+                    const nextScene = pendingSceneRef.current;
+                    pendingSceneRef.current = null;
+                    await saveScene(nextScene);
+                }
+            } catch (error) {
                 console.warn("failed to queue device patch", error);
+            } finally {
+                savingRef.current = false;
+                if (pendingSceneRef.current) {
+                    flushPendingScene();
+                }
+            }
+        })();
+    }, [saveScene]);
+
+    const persistSelectedDevices = useCallback((update: (current: SceneDevice) => SceneDevice) => {
+        const currentScene = latestSceneRef.current;
+        if (!currentScene) return;
+        const targets = new Set(targetDeviceIds);
+        if (targets.size === 0) return;
+
+        let changed = false;
+        const nextDevices = currentScene.devices.map((entry) => {
+            if (!targets.has(entry.id)) return entry;
+            const nextEntry = update(entry);
+            if (nextEntry !== entry) {
+                changed = true;
+            }
+            return nextEntry;
+        });
+        if (!changed) return;
+        const nextScene = { ...currentScene, devices: nextDevices };
+        latestSceneRef.current = nextScene;
+        pendingSceneRef.current = nextScene;
+        flushPendingScene();
+    }, [flushPendingScene, targetDeviceIds]);
+
+    const persistDevicePatch = useCallback((patch: Partial<SceneDevice>) => {
+        persistSelectedDevices((current) => {
+            let changed = false;
+            const next: SceneDevice = { ...current };
+            (Object.keys(patch) as Array<keyof SceneDevice>).forEach((key) => {
+                const value = patch[key];
+                if (value === undefined) return;
+                if (Object.is(current[key], value)) return;
+                (next as unknown as Record<string, unknown>)[key] = value as unknown;
+                changed = true;
             });
-    }, [saveScene, sceneDevice.id]);
+            return changed ? next : current;
+        });
+    }, [persistSelectedDevices]);
 
     const commitChannelIfValid = useCallback((channelCandidate: number) => {
         if (channelCandidate < MIN_CHANNEL || channelCandidate > MAX_CHANNEL) return;
         persistDevicePatch({ channel: channelCandidate });
     }, [persistDevicePatch]);
+
+    const updatePluginValue = useCallback((pluginKey: string, value: number) => {
+        persistSelectedDevices((current) => {
+            const DeviceClass = getDeviceModelById(current.device_model);
+            if (!DeviceClass) return current;
+            const currentValue = DeviceClass.getPluginValue(current.plugins, pluginKey);
+            if (currentValue === undefined) return current;
+
+            const nextPlugins = DeviceClass.setPluginValue(current.plugins, pluginKey, value);
+            if (shallowEqualRecord(current.plugins, nextPlugins)) return current;
+            return {
+                ...current,
+                plugins: nextPlugins,
+            };
+        });
+    }, [persistSelectedDevices]);
     
     return (
         <main className="h-full flex flex-col gap-px">
@@ -214,10 +319,74 @@ export function DeviceInspector({ device }: { device: SceneDevice }) {
                 onClose={() => setModelWindowOpen(false)}
                 selectedModelId={sceneDevice.device_model}
                 onSelect={(modelId) => {
-                    persistDevicePatch({ device_model: modelId });
+                    const DeviceClass = getDeviceModelById(modelId);
+                    persistSelectedDevices((current) => {
+                        const nextPlugins = DeviceClass
+                            ? DeviceClass.normalizePluginState(current.plugins)
+                            : {};
+                        if (
+                            current.device_model === modelId &&
+                            shallowEqualRecord(current.plugins, nextPlugins)
+                        ) {
+                            return current;
+                        }
+                        return {
+                            ...current,
+                            device_model: modelId,
+                            plugins: nextPlugins,
+                        };
+                    });
                     setModelWindowOpen(false);
                 }}
             />
+            {pluginInspectorEntries.map((entry) => {
+                if (entry.control.type !== "fader") return null;
+                const min = Number.isFinite(entry.control.min) ? entry.control.min : 0;
+                const max = Number.isFinite(entry.control.max) ? entry.control.max : min;
+                const rawValue = Number(entry.value);
+                const draftValue = pluginDraftValues[entry.key];
+                const value = Number.isFinite(draftValue)
+                    ? draftValue
+                    : Number.isFinite(rawValue)
+                        ? rawValue
+                        : min;
+                const step = Number.isFinite(entry.control.step) ? Number(entry.control.step) : null;
+                const decimals = step && step > 0 && step < 1 ? 2 : 0;
+
+                return (
+                    <main key={entry.key} className="flex">
+                        <div className="bg-module flex items-center w-14 px-2">
+                            <p className="text-gray-500 text-sm">{entry.label}</p>
+                        </div>
+                        <div className="module-1 flex-1 px-2 flex items-center gap-2">
+                            <Fader
+                                orientation={entry.control.orientation ?? "horizontal"}
+                                className="w-full! max-w-full! my-2"
+                                height="100%"
+                                min={min}
+                                max={max}
+                                value={value}
+                                onChange={(next) => {
+                                    const candidate = step && step > 0
+                                        ? Number((Math.round(next / step) * step).toFixed(2))
+                                        : next;
+                                    setPluginDraftValues((current) => {
+                                        if (Object.is(current[entry.key], candidate)) return current;
+                                        return {
+                                            ...current,
+                                            [entry.key]: candidate,
+                                        };
+                                    });
+                                    updatePluginValue(entry.key, candidate);
+                                }}
+                            />
+                            <span className="text-[11px] text-gray-400 w-11 text-right">
+                                {decimals > 0 ? value.toFixed(decimals) : Math.round(value)}
+                            </span>
+                        </div>
+                    </main>
+                );
+            })}
             <div className="flex-1 bg-module-1"></div>
         </main>
     );

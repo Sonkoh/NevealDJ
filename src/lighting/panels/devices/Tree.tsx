@@ -599,6 +599,7 @@ export function Tree() {
             channel: 1,
             channels_group: DMXGroup.A,
             device_model: "",
+            plugins: {},
             properties: { position: { x: 0, y: 0, z: 0 } },
             ...(targetFolderId ? { folderId: targetFolderId } : {}),
         };

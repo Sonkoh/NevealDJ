@@ -4,6 +4,31 @@ import type { ChannelType } from "./Channel";
 import { ChannelController } from "@/lighting/channels/ChannelSystem";
 import * as THREE from "three";
 
+export type DevicePluginInspectorControl = {
+    type: "fader";
+    min: number;
+    max: number;
+    step?: number;
+    orientation?: "vertical" | "horizontal";
+};
+
+export type DevicePluginDefinition<TValue = unknown> = {
+    readonly label: string;
+    readonly defaultValue: TValue;
+    normalize: (value: unknown) => TValue;
+    readonly inspector?: DevicePluginInspectorControl | null;
+};
+
+export type DevicePluginMap = Record<string, DevicePluginDefinition<unknown>>;
+export type DevicePluginState = Record<string, unknown>;
+
+export type DevicePluginInspectorEntry = {
+    key: string;
+    label: string;
+    value: unknown;
+    control: DevicePluginInspectorControl;
+};
+
 export type DeviceRenderContext = {
     position: {
         x: number;
@@ -30,6 +55,7 @@ export type DeviceRenderContext = {
     channelsGroup?: string;
     variant?: "default" | "hub" | "large";
     axis?: "x" | "y" | "z";
+    plugins?: DevicePluginState;
 };
 
 export type DeviceChannelBinding = {
@@ -41,12 +67,18 @@ export type DeviceChannelBinding = {
     dispose: () => void;
 };
 
+export type DevicePluginBinding = {
+    readonly values: DevicePluginState;
+    get: <TValue = unknown>(key: string) => TValue | undefined;
+};
+
 export type DeviceControllerContext = {
     object: THREE.Object3D;
     modelId: string;
     entityId: string;
     renderContext: DeviceRenderContext;
     channels: DeviceChannelBinding;
+    plugins: DevicePluginBinding;
 };
 
 export type DeviceController = {
@@ -76,6 +108,7 @@ export class DeviceModel {
     public static MODEL = "Unknown";
     public static CATEGORY: CategoryClass = Category;
     public static CHANNELS: readonly ChannelType[] = [];
+    public static PLUGINS: DevicePluginMap = {};
     public static IMAGE = "";
     public static PRESERVE_PLACEMENT_PREVIEW_OPACITY = false;
     private static readonly MIN_CHANNEL_INDEX = 1;
@@ -90,6 +123,70 @@ export class DeviceModel {
         const candidate = (rawGroup ?? this.DEFAULT_CHANNEL_GROUP).trim().toUpperCase().slice(0, 1);
         if (candidate >= "A" && candidate <= "P") return candidate;
         return this.DEFAULT_CHANNEL_GROUP;
+    }
+
+    private static isRecord(value: unknown): value is Record<string, unknown> {
+        return value !== null && typeof value === "object" && !Array.isArray(value);
+    }
+
+    private static getPluginDefinitions(): DevicePluginMap {
+        const rawPlugins = (this as typeof DeviceModel & { PLUGINS?: unknown }).PLUGINS;
+        if (!this.isRecord(rawPlugins)) return {};
+
+        const entries = Object.entries(rawPlugins).filter(([, definition]) => {
+            if (!this.isRecord(definition)) return false;
+            return typeof definition.normalize === "function";
+        });
+
+        return Object.fromEntries(entries) as DevicePluginMap;
+    }
+
+    public static normalizePluginState(rawState: unknown): DevicePluginState {
+        const source = this.isRecord(rawState) ? rawState : {};
+        const definitions = this.getPluginDefinitions();
+        const normalized: DevicePluginState = {};
+
+        Object.entries(definitions).forEach(([key, definition]) => {
+            normalized[key] = definition.normalize(source[key]);
+        });
+
+        return normalized;
+    }
+
+    public static getPluginValue<TValue = unknown>(rawState: unknown, key: string): TValue | undefined {
+        const definitions = this.getPluginDefinitions();
+        const definition = definitions[key];
+        if (!definition) return undefined;
+        const source = this.isRecord(rawState) ? rawState : {};
+        return definition.normalize(source[key]) as TValue;
+    }
+
+    public static setPluginValue(rawState: unknown, key: string, rawValue: unknown): DevicePluginState {
+        const definitions = this.getPluginDefinitions();
+        const definition = definitions[key];
+        if (!definition) return this.normalizePluginState(rawState);
+
+        const next = this.normalizePluginState(rawState);
+        next[key] = definition.normalize(rawValue);
+        return next;
+    }
+
+    public static getPluginInspectorEntries(rawState: unknown): DevicePluginInspectorEntry[] {
+        const definitions = this.getPluginDefinitions();
+        const normalized = this.normalizePluginState(rawState);
+        const entries: DevicePluginInspectorEntry[] = [];
+
+        Object.entries(definitions).forEach(([key, definition]) => {
+            if (!definition.inspector) return;
+            entries.push({
+                key,
+                label: definition.label,
+                value: normalized[key],
+                control: definition.inspector,
+            });
+        });
+
+        return entries;
     }
 
     private static resolveChannelBase(rawChannel: number | undefined): number {
@@ -164,12 +261,17 @@ export class DeviceModel {
         entityId: string,
         renderContext: DeviceRenderContext,
     ): DeviceControllerContext {
+        const plugins = this.normalizePluginState(renderContext.plugins);
         return {
             object,
             modelId,
             entityId,
             renderContext,
             channels: this.createChannelBinding(renderContext),
+            plugins: {
+                values: plugins,
+                get: <TValue = unknown>(key: string) => plugins[key] as TValue | undefined,
+            },
         };
     }
 

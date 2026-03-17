@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import beamModelUrl from "./models/beam.fbx?url";
+import { RangeVariable } from "../../plugins/RangeVariable";
 
 type MotorAxisState = {
     current: number;
@@ -29,6 +30,11 @@ export default class extends DeviceModel {
         Channels.Color,
         Channels.Dimmer,
     ];
+
+    public static PLUGINS = {
+        range: new RangeVariable(50, 30),
+    };
+
     public static PRESERVE_PLACEMENT_PREVIEW_OPACITY = true;
 
     private static modelPromise: Promise<THREE.Object3D> | null = null;
@@ -53,7 +59,8 @@ export default class extends DeviceModel {
     private static readonly TILT_AXIS_PRIMARY = new THREE.Vector3(0, 0, 1);
     private static readonly TILT_AXIS_SECONDARY = new THREE.Vector3(1, 0, 0);
     private static readonly AIM_AXIS_FALLBACK = new THREE.Vector3(0, 1, 0);
-    private static readonly BEAM_RANGE = 20;
+    private static readonly DEFAULT_BEAM_RANGE = 20;
+    private static readonly RANGE_PLUGIN_KEY = "range";
     private static readonly BEAM_NEAR_RADIUS = 0.25;
     private static readonly BEAM_FAR_RADIUS = 0.25;
     private static readonly BEAM_INTENSITY = 0.24;
@@ -63,7 +70,6 @@ export default class extends DeviceModel {
     private static readonly BEAM_FRESNEL_WEIGHT = 0.22;
     private static readonly SPOT_EMITTER_OFFSET = 0.06;
     private static readonly REAL_LIGHT_INTENSITY = 2.6;
-    private static readonly REAL_LIGHT_DISTANCE = 14;
     private static readonly REAL_LIGHT_ANGLE = THREE.MathUtils.degToRad(6);
     private static readonly REAL_LIGHT_PENUMBRA = 0.2;
     private static readonly REAL_LIGHT_DECAY = 1.3;
@@ -357,6 +363,13 @@ export default class extends DeviceModel {
         return THREE.MathUtils.degToRad(rangeDegrees) * centered * direction;
     }
 
+    private static resolveBeamRange(context: DeviceControllerContext): number {
+        const pluginRange = context.plugins.get<number>(this.RANGE_PLUGIN_KEY);
+        const range = Number(pluginRange);
+        if (!Number.isFinite(range)) return this.DEFAULT_BEAM_RANGE;
+        return Math.max(0, range);
+    }
+
     private static isAxisSettled(state: MotorAxisState): boolean {
         return Math.abs(state.target - state.current) <= this.MOTOR_POSITION_EPSILON_RADIANS
             && Math.abs(state.velocity) <= this.MOTOR_SPEED_EPSILON;
@@ -428,6 +441,9 @@ export default class extends DeviceModel {
         const tiltRangeRadians = THREE.MathUtils.degToRad(this.TILT_RANGE_DEGREES);
         const aimAxisLocal = this.getAimAxisLocal(tiltBone);
         const tipDistanceLocal = this.getBoneTipDistanceLocal(tiltBone);
+        const configuredBeamRange = this.resolveBeamRange(context);
+        const rangeEnabled = configuredBeamRange > 1e-3;
+        const beamRange = Math.max(configuredBeamRange, 1e-3);
 
         const panState: MotorAxisState = {
             current: this.mapDmxToAxisRadians(
@@ -468,7 +484,7 @@ export default class extends DeviceModel {
         const axisProbeWorldPosition = tiltBone.localToWorld(aimAxisLocal.clone());
         const worldUnitsPerLocal = Math.max(axisProbeWorldPosition.distanceTo(tiltBoneWorldPosition), 1e-6);
         const localUnitsPerWorld = 1 / worldUnitsPerLocal;
-        const beamLengthLocal = this.BEAM_RANGE * localUnitsPerWorld;
+        const beamLengthLocal = beamRange * localUnitsPerWorld;
         const beamNearRadiusLocal = this.BEAM_NEAR_RADIUS * localUnitsPerWorld;
         const beamFarRadiusLocal = this.BEAM_FAR_RADIUS * localUnitsPerWorld;
         const emitterDistanceLocal = tipDistanceLocal + this.SPOT_EMITTER_OFFSET;
@@ -561,7 +577,7 @@ export default class extends DeviceModel {
             focusedLight = new THREE.SpotLight(
                 "#ffffff",
                 0,
-                this.REAL_LIGHT_DISTANCE,
+                beamRange,
                 this.REAL_LIGHT_ANGLE,
                 this.REAL_LIGHT_PENUMBRA,
                 this.REAL_LIGHT_DECAY,
@@ -627,6 +643,22 @@ export default class extends DeviceModel {
         const updateBeamFromChannels = () => {
             const dimmer = context.channels.getByType(Channels.Dimmer) / 255;
             this.setBeamColorFromColorChannel(context.channels.getByType(Channels.Color), beamColor);
+            if (!rangeEnabled) {
+                if (beam) {
+                    beam.visible = false;
+                }
+                if (focusedLight) {
+                    focusedLight.intensity = 0;
+                    focusedLight.visible = false;
+                }
+                if (projectionDisk) {
+                    projectionDisk.visible = false;
+                }
+                if (projectionDiskMaterial) {
+                    projectionDiskMaterial.opacity = 0;
+                }
+                return;
+            }
             const visible = dimmer > 1e-3;
 
             if (!beam || !beamMaterial || !focusedLight || !projectionDisk || !projectionDiskMaterial) {
@@ -685,7 +717,9 @@ export default class extends DeviceModel {
         };
 
         applyCurrentAngles();
-        ensureLightRig();
+        if (rangeEnabled) {
+            ensureLightRig();
+        }
         updateBeamFromChannels();
         const unsubscribe = context.channels.subscribe(() => {
             updateTargetsFromChannels();

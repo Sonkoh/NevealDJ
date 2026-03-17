@@ -18,12 +18,15 @@ export type DeviceProperties = {
   };
 };
 
+export type DevicePluginStore = Record<string, unknown>;
+
 export type SceneDevice = {
   id: string;
   label: string;
   channel: number;
   channels_group: DMXGroup;
   device_model: string;
+  plugins: DevicePluginStore;
   properties: DeviceProperties;
   folderId?: string | null;
 };
@@ -68,6 +71,16 @@ function normalizeDeviceChannel(value: unknown): number {
   return Math.max(MIN_DEVICE_CHANNEL, Math.min(MAX_DEVICE_CHANNEL, parsed));
 }
 
+function normalizeDevicePlugins(value: unknown): DevicePluginStore {
+  if (!isRecord(value)) return {};
+  const normalized: DevicePluginStore = {};
+  Object.entries(value).forEach(([key, entry]) => {
+    if (!key) return;
+    normalized[key] = entry;
+  });
+  return normalized;
+}
+
 function normalizeDevice(raw: unknown): SceneDevice | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === "string" ? raw.id : "";
@@ -76,6 +89,7 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
   const channel = normalizeDeviceChannel(raw.channel);
   const channelsGroup = isDMXGroup(raw.channels_group) ? raw.channels_group : DMXGroup.A;
   const deviceModel = typeof raw.device_model === "string" ? raw.device_model : "";
+  const plugins = normalizeDevicePlugins(raw.plugins);
 
   const propsRaw = isRecord(raw.properties) ? raw.properties : {};
   const posRaw = isRecord(propsRaw.position) ? propsRaw.position : {};
@@ -127,6 +141,7 @@ function normalizeDevice(raw: unknown): SceneDevice | null {
     channel,
     channels_group: channelsGroup,
     device_model: deviceModel,
+    plugins,
     properties,
     ...(folderId !== undefined ? { folderId } : {}),
   };

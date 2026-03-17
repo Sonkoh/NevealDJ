@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import parLedModelUrl from "./models/par_led.fbx?url";
+import { RangeVariable } from "../../plugins/RangeVariable";
 
 export default class extends DeviceModel {
     public static ID = "PAR_LED_1";
@@ -20,6 +21,11 @@ export default class extends DeviceModel {
         Channels.Green,
         Channels.Blue
     ];
+
+    public static PLUGINS = {
+        range: new RangeVariable(50, 12),
+    };
+
     public static PRESERVE_PLACEMENT_PREVIEW_OPACITY = true;
 
     private static modelPromise: Promise<THREE.Object3D> | null = null;
@@ -31,7 +37,8 @@ export default class extends DeviceModel {
     private static readonly ATTACH_EPSILON = 0.001;
     private static readonly BONE_DIRECTION_X = 0;
     private static readonly BONE_DIRECTION_X_OFFSET = -0;
-    private static readonly BEAM_RANGE = 20;
+    private static readonly DEFAULT_BEAM_RANGE = 20;
+    private static readonly RANGE_PLUGIN_KEY = "range";
     private static readonly BEAM_NEAR_RADIUS = 0.35;
     private static readonly BEAM_FAR_RADIUS = 3.6;
     private static readonly BEAM_INTENSITY = 0.2;
@@ -41,7 +48,6 @@ export default class extends DeviceModel {
     private static readonly BEAM_FRESNEL_WEIGHT = 0.22;
     private static readonly SPOT_EMITTER_OFFSET = 0.08;
     private static readonly REAL_LIGHT_INTENSITY = 2.2;
-    private static readonly REAL_LIGHT_DISTANCE = 10;
     private static readonly REAL_LIGHT_ANGLE = THREE.MathUtils.degToRad(8);
     private static readonly REAL_LIGHT_PENUMBRA = 0.25;
     private static readonly REAL_LIGHT_DECAY = 1.3;
@@ -275,6 +281,13 @@ export default class extends DeviceModel {
         return 0.2;
     }
 
+    private static resolveBeamRange(context: DeviceControllerContext): number {
+        const pluginRange = context.plugins.get<number>(this.RANGE_PLUGIN_KEY);
+        const range = Number(pluginRange);
+        if (!Number.isFinite(range)) return this.DEFAULT_BEAM_RANGE;
+        return Math.max(0, range);
+    }
+
     public static async render({ position, rotation, mountNormal, boneDirectionX }: DeviceRenderContext): Promise<THREE.Object3D> {
         const template = await this.loadModel();
         const root = this.cloneTemplate(template);
@@ -295,6 +308,8 @@ export default class extends DeviceModel {
 
     public static controller(context: DeviceControllerContext): DeviceController | null {
         const root = context.object;
+        const beamRange = this.resolveBeamRange(context);
+        if (beamRange <= 1e-8) return null;
         const aimBone = this.findAimBone(root);
         const axisLocal = aimBone
             ? this.getAimAxisLocal(aimBone)
@@ -318,7 +333,7 @@ export default class extends DeviceModel {
                 axisLocal.clone().multiplyScalar(tipDistanceLocal + this.SPOT_EMITTER_OFFSET),
             )
             : root.localToWorld(axisLocal.clone().multiplyScalar(tipDistanceLocal + this.SPOT_EMITTER_OFFSET));
-        const targetWorld = tipWorld.clone().addScaledVector(aimDirectionWorld, this.BEAM_RANGE);
+        const targetWorld = tipWorld.clone().addScaledVector(aimDirectionWorld, beamRange);
         const tipRoot = root.worldToLocal(tipWorld.clone());
         const targetRoot = root.worldToLocal(targetWorld.clone());
         const beamVectorRoot = targetRoot.clone().sub(tipRoot);
@@ -326,7 +341,7 @@ export default class extends DeviceModel {
         if (beamLengthLocal <= 1e-8) return null;
         const beamDirectionRoot = beamVectorRoot.clone().multiplyScalar(1 / beamLengthLocal);
         if (beamDirectionRoot.lengthSq() <= 1e-8) return null;
-        const localUnitsPerWorld = beamLengthLocal / this.BEAM_RANGE;
+        const localUnitsPerWorld = beamLengthLocal / beamRange;
         const beamNearRadiusLocal = this.BEAM_NEAR_RADIUS * localUnitsPerWorld;
         const beamFarRadiusLocal = this.BEAM_FAR_RADIUS * localUnitsPerWorld;
         let beamGeometry: THREE.CylinderGeometry | null = null;
@@ -415,7 +430,7 @@ export default class extends DeviceModel {
             focusedLight = new THREE.SpotLight(
                 "#ffffff",
                 0,
-                this.REAL_LIGHT_DISTANCE,
+                Math.max(1e-3, beamRange),
                 this.REAL_LIGHT_ANGLE,
                 this.REAL_LIGHT_PENUMBRA,
                 this.REAL_LIGHT_DECAY,

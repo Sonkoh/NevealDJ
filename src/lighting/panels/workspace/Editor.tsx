@@ -112,6 +112,7 @@ type SceneRenderable = {
     boneDirectionX: number;
     channel: number | null;
     channelsGroup: DMXGroup | null;
+    plugins: Record<string, unknown> | null;
 };
 
 type SceneRenderInstruction = {
@@ -207,6 +208,7 @@ function extractRenderableSceneItems(scene: SceneData): SceneRenderable[] {
         boneDirectionX: normalizeBoneDirectionAngle(device.properties.bone_direction_x ?? 0),
         channel: Math.trunc(device.channel),
         channelsGroup: device.channels_group,
+        plugins: device.plugins,
     });
     const toRenderableFromDecoration = (decoration: SceneDecoration): SceneRenderable => ({
         id: `decoration:${decoration.id}`,
@@ -217,6 +219,7 @@ function extractRenderableSceneItems(scene: SceneData): SceneRenderable[] {
         boneDirectionX: 0,
         channel: null,
         channelsGroup: null,
+        plugins: null,
     });
     return [
         ...scene.decorations.map(toRenderableFromDecoration),
@@ -656,6 +659,7 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
                     : undefined,
                 channel: item.source === "device" ? item.channel ?? undefined : undefined,
                 channelsGroup: item.source === "device" ? item.channelsGroup ?? undefined : undefined,
+                plugins: item.source === "device" ? item.plugins ?? undefined : undefined,
             },
         });
     });
@@ -665,6 +669,14 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
 
 function buildRenderInstructionSignature(instruction: SceneRenderInstruction): string {
     const context = instruction.context;
+    const pluginSignature = (() => {
+        const plugins = context.plugins;
+        if (!plugins || typeof plugins !== "object") return "";
+        return Object.entries(plugins)
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([key, value]) => `${key}:${JSON.stringify(value)}`)
+            .join(",");
+    })();
     return [
         instruction.modelId,
         context.position.x,
@@ -681,6 +693,7 @@ function buildRenderInstructionSignature(instruction: SceneRenderInstruction): s
         context.channelsGroup ?? "",
         context.variant ?? "",
         context.axis ?? "",
+        pluginSignature,
     ].join("|");
 }
 
@@ -1907,6 +1920,10 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                     const nextDevices = [...currentScene.devices];
                     const deviceRotationZ = normalizeRotationAngle(buildRotationZRef.current);
                     const hasDeviceRotation = Math.abs(deviceRotationZ) > 1e-6;
+                    const ActiveDeviceClass = getDeviceModelById(activeModel.id);
+                    const nextDevicePlugins = ActiveDeviceClass
+                        ? ActiveDeviceClass.normalizePluginState(undefined)
+                        : {};
 
                     accepted.forEach((position) => {
                         const id = typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -1929,6 +1946,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                             channel: 1,
                             channels_group: DMXGroup.A,
                             device_model: activeModel.id,
+                            plugins: { ...nextDevicePlugins },
                             properties: hasDeviceRotation
                                 ? { position: nextPosition, rotation: { z: deviceRotationZ } }
                                 : { position: nextPosition },
