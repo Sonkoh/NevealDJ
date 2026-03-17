@@ -107,7 +107,8 @@ export default class extends DeviceModel {
         const root = SkeletonUtils.clone(template);
         root.traverse((child) => {
             if (!(child instanceof THREE.Mesh)) return;
-            child.geometry = child.geometry.clone();
+            const meshUserData = child.userData as Record<string, unknown>;
+            meshUserData.__skipGeometryDispose = true;
             child.material = this.cloneMeshMaterial(child.material);
         });
         return root;
@@ -329,113 +330,140 @@ export default class extends DeviceModel {
         const localUnitsPerWorld = beamLengthLocal / this.BEAM_RANGE;
         const beamNearRadiusLocal = this.BEAM_NEAR_RADIUS * localUnitsPerWorld;
         const beamFarRadiusLocal = this.BEAM_FAR_RADIUS * localUnitsPerWorld;
+        let beamGeometry: THREE.CylinderGeometry | null = null;
+        let beamMaterial: THREE.ShaderMaterial | null = null;
+        let beam: THREE.Mesh | null = null;
+        let focusedLight: THREE.SpotLight | null = null;
+        let focusedTarget: THREE.Object3D | null = null;
+        let projectionDiskGeometry: THREE.CircleGeometry | null = null;
+        let projectionDiskMaterial: THREE.MeshBasicMaterial | null = null;
+        let projectionDisk: THREE.Mesh | null = null;
+        let lightRigBuildScheduled = false;
+        let controllerDisposed = false;
 
-        const beamGeometry = new THREE.CylinderGeometry(
-            beamFarRadiusLocal,
-            beamNearRadiusLocal,
-            beamLengthLocal,
-            24,
-            1,
-            true,
-        );
-        const beamMaterial = new THREE.ShaderMaterial({
-            transparent: true,
-            depthWrite: false,
-            depthTest: false,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
-            toneMapped: false,
-            uniforms: {
-                uColor: { value: new THREE.Color("#ffffff") },
-                uStrength: { value: 0 },
-                uLength: { value: beamLengthLocal },
-                uLengthFalloff: { value: this.BEAM_LENGTH_FALLOFF_EXPONENT },
-                uFresnelExponent: { value: this.BEAM_FRESNEL_EXPONENT },
-                uBaseAlpha: { value: this.BEAM_BASE_ALPHA },
-                uFresnelWeight: { value: this.BEAM_FRESNEL_WEIGHT },
-            },
-            vertexShader: `
-                varying float vAlong;
-                varying float vFresnel;
-                uniform float uLength;
-                uniform float uFresnelExponent;
+        const ensureLightRig = () => {
+            if (beam && beamMaterial && focusedLight && focusedTarget && projectionDisk && projectionDiskMaterial) {
+                return;
+            }
 
-                void main() {
-                    float along = clamp((position.y + (uLength * 0.5)) / uLength, 0.0, 1.0);
-                    vAlong = along;
-                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                    vec3 viewDir = normalize(-mvPosition.xyz);
-                    vec3 viewNormal = normalize(normalMatrix * normal);
-                    float fresnel = 1.0 - abs(dot(viewNormal, viewDir));
-                    vFresnel = pow(clamp(fresnel, 0.0, 1.0), uFresnelExponent);
-                    gl_Position = projectionMatrix * mvPosition;
-                }
-            `,
-            fragmentShader: `
-                varying float vAlong;
-                varying float vFresnel;
-                uniform vec3 uColor;
-                uniform float uStrength;
-                uniform float uLengthFalloff;
-                uniform float uBaseAlpha;
-                uniform float uFresnelWeight;
+            beamGeometry = new THREE.CylinderGeometry(
+                beamFarRadiusLocal,
+                beamNearRadiusLocal,
+                beamLengthLocal,
+                24,
+                1,
+                true,
+            );
+            beamMaterial = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                depthTest: false,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide,
+                toneMapped: false,
+                uniforms: {
+                    uColor: { value: new THREE.Color("#ffffff") },
+                    uStrength: { value: 0 },
+                    uLength: { value: beamLengthLocal },
+                    uLengthFalloff: { value: this.BEAM_LENGTH_FALLOFF_EXPONENT },
+                    uFresnelExponent: { value: this.BEAM_FRESNEL_EXPONENT },
+                    uBaseAlpha: { value: this.BEAM_BASE_ALPHA },
+                    uFresnelWeight: { value: this.BEAM_FRESNEL_WEIGHT },
+                },
+                vertexShader: `
+                    varying float vAlong;
+                    varying float vFresnel;
+                    uniform float uLength;
+                    uniform float uFresnelExponent;
 
-                void main() {
-                    float alongFalloff = pow(max(1.0 - vAlong, 0.0), uLengthFalloff);
-                    float volumetricShape = uBaseAlpha + (uFresnelWeight * vFresnel);
-                    float alpha = uStrength * alongFalloff * volumetricShape;
-                    if (alpha <= 0.0005) discard;
-                    gl_FragColor = vec4(uColor, alpha);
-                }
-            `,
-        });
-        const beam = new THREE.Mesh(beamGeometry, beamMaterial);
-        beam.visible = false;
-        beam.frustumCulled = false;
-        beam.renderOrder = 10;
-        beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), beamDirectionRoot);
-        beam.position.copy(tipRoot).addScaledVector(beamDirectionRoot, beamLengthLocal * 0.5);
-        root.add(beam);
+                    void main() {
+                        float along = clamp((position.y + (uLength * 0.5)) / uLength, 0.0, 1.0);
+                        vAlong = along;
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        vec3 viewDir = normalize(-mvPosition.xyz);
+                        vec3 viewNormal = normalize(normalMatrix * normal);
+                        float fresnel = 1.0 - abs(dot(viewNormal, viewDir));
+                        vFresnel = pow(clamp(fresnel, 0.0, 1.0), uFresnelExponent);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying float vAlong;
+                    varying float vFresnel;
+                    uniform vec3 uColor;
+                    uniform float uStrength;
+                    uniform float uLengthFalloff;
+                    uniform float uBaseAlpha;
+                    uniform float uFresnelWeight;
 
-        const focusedLight = new THREE.SpotLight(
-            "#ffffff",
-            0,
-            this.REAL_LIGHT_DISTANCE,
-            this.REAL_LIGHT_ANGLE,
-            this.REAL_LIGHT_PENUMBRA,
-            this.REAL_LIGHT_DECAY,
-        );
-        focusedLight.castShadow = false;
-        focusedLight.visible = false;
-        focusedLight.position.copy(tipRoot);
-        const focusedTarget = new THREE.Object3D();
-        focusedTarget.position.copy(targetRoot);
-        root.add(focusedLight);
-        root.add(focusedTarget);
-        focusedLight.target = focusedTarget;
+                    void main() {
+                        float alongFalloff = pow(max(1.0 - vAlong, 0.0), uLengthFalloff);
+                        float volumetricShape = uBaseAlpha + (uFresnelWeight * vFresnel);
+                        float alpha = uStrength * alongFalloff * volumetricShape;
+                        if (alpha <= 0.0005) discard;
+                        gl_FragColor = vec4(uColor, alpha);
+                    }
+                `,
+            });
+            beam = new THREE.Mesh(beamGeometry, beamMaterial);
+            beam.visible = false;
+            beam.frustumCulled = false;
+            beam.renderOrder = 10;
+            beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), beamDirectionRoot);
+            beam.position.copy(tipRoot).addScaledVector(beamDirectionRoot, beamLengthLocal * 0.5);
+            root.add(beam);
 
-        const projectionDiskGeometry = new THREE.CircleGeometry(
-            this.PROJECTION_DISK_RADIUS * localUnitsPerWorld,
-            this.PROJECTION_DISK_SEGMENTS,
-        );
-        const projectionDiskMaterial = new THREE.MeshBasicMaterial({
-            color: "#ffffff",
-            side: THREE.FrontSide,
-            transparent: true,
-            opacity: 0,
-            depthWrite: false,
-            depthTest: false,
-            toneMapped: false,
-        });
-        const projectionDisk = new THREE.Mesh(projectionDiskGeometry, projectionDiskMaterial);
-        projectionDisk.visible = false;
-        projectionDisk.frustumCulled = false;
-        projectionDisk.renderOrder = 11;
-        projectionDisk.position
-            .copy(tipRoot)
-            .addScaledVector(beamDirectionRoot, 0.01 * localUnitsPerWorld);
-        projectionDisk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), beamDirectionRoot);
-        root.add(projectionDisk);
+            focusedLight = new THREE.SpotLight(
+                "#ffffff",
+                0,
+                this.REAL_LIGHT_DISTANCE,
+                this.REAL_LIGHT_ANGLE,
+                this.REAL_LIGHT_PENUMBRA,
+                this.REAL_LIGHT_DECAY,
+            );
+            focusedLight.castShadow = false;
+            focusedLight.visible = false;
+            focusedLight.position.copy(tipRoot);
+            focusedTarget = new THREE.Object3D();
+            focusedTarget.position.copy(targetRoot);
+            root.add(focusedLight);
+            root.add(focusedTarget);
+            focusedLight.target = focusedTarget;
+
+            projectionDiskGeometry = new THREE.CircleGeometry(
+                this.PROJECTION_DISK_RADIUS * localUnitsPerWorld,
+                this.PROJECTION_DISK_SEGMENTS,
+            );
+            projectionDiskMaterial = new THREE.MeshBasicMaterial({
+                color: "#ffffff",
+                side: THREE.FrontSide,
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+                depthTest: false,
+                toneMapped: false,
+            });
+            projectionDisk = new THREE.Mesh(projectionDiskGeometry, projectionDiskMaterial);
+            projectionDisk.visible = false;
+            projectionDisk.frustumCulled = false;
+            projectionDisk.renderOrder = 11;
+            projectionDisk.position
+                .copy(tipRoot)
+                .addScaledVector(beamDirectionRoot, 0.01 * localUnitsPerWorld);
+            projectionDisk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), beamDirectionRoot);
+            root.add(projectionDisk);
+        };
+
+        const scheduleLightRigBuild = () => {
+            if (lightRigBuildScheduled || controllerDisposed) return;
+            lightRigBuildScheduled = true;
+            window.setTimeout(() => {
+                lightRigBuildScheduled = false;
+                if (controllerDisposed) return;
+                ensureLightRig();
+                updateColorFromChannels();
+            }, 0);
+        };
 
         const updateColorFromChannels = () => {
             const dimmer = context.channels.getByType(Channels.Dimmer) / 255;
@@ -444,6 +472,25 @@ export default class extends DeviceModel {
             const blue = (context.channels.getByType(Channels.Blue) / 255) * dimmer;
             const brightness = Math.max(red, green, blue);
             const visible = brightness > 1e-3;
+            if (!visible) {
+                if (beam) {
+                    beam.visible = false;
+                }
+                if (focusedLight) {
+                    focusedLight.intensity = 0;
+                    focusedLight.visible = false;
+                }
+                if (projectionDisk) {
+                    projectionDisk.visible = false;
+                }
+                return;
+            }
+
+            if (!beam || !beamMaterial || !focusedLight || !projectionDisk || !projectionDiskMaterial) {
+                scheduleLightRigBuild();
+                return;
+            }
+
             const saturationScale = visible ? 1 / brightness : 0;
             const saturatedRed = red * saturationScale;
             const saturatedGreen = green * saturationScale;
@@ -475,24 +522,25 @@ export default class extends DeviceModel {
 
         return {
             dispose: () => {
+                controllerDisposed = true;
                 unsubscribe();
-                if (beam.parent) {
+                if (beam && beam.parent) {
                     beam.parent.remove(beam);
                 }
-                if (focusedLight.parent) {
+                if (focusedLight && focusedLight.parent) {
                     focusedLight.parent.remove(focusedLight);
                 }
-                if (focusedTarget.parent) {
+                if (focusedTarget && focusedTarget.parent) {
                     focusedTarget.parent.remove(focusedTarget);
                 }
-                if (projectionDisk.parent) {
+                if (projectionDisk && projectionDisk.parent) {
                     projectionDisk.parent.remove(projectionDisk);
                 }
 
-                beamGeometry.dispose();
-                beamMaterial.dispose();
-                projectionDiskGeometry.dispose();
-                projectionDiskMaterial.dispose();
+                beamGeometry?.dispose();
+                beamMaterial?.dispose();
+                projectionDiskGeometry?.dispose();
+                projectionDiskMaterial?.dispose();
             },
         };
     }

@@ -74,6 +74,7 @@ const AXIS_MODEL_AXES: Record<string, readonly BuildAxis[]> = {
     TRUSS: ["x", "z", "y"],
 };
 const AREA_MODEL_IDS = new Set<string>(["FLOOR"]);
+const BONE_DIRECTION_DISABLED_MODEL_IDS = new Set<string>(["BEAM_1"]);
 const DEFAULT_MOUNT_NORMAL: GridPosition = { x: 0, y: -1, z: 0 };
 const ATTACHMENT_DIRECTIONS: readonly GridPosition[] = [
     { x: 0, y: -1, z: 0 },
@@ -139,16 +140,8 @@ function normalizeGridPosition(position: { x: number; y: number; z?: number }): 
     };
 }
 
-function cloneSceneData(scene: SceneData): SceneData {
-    return JSON.parse(JSON.stringify(scene)) as SceneData;
-}
-
 function cloneSceneDevice(device: SceneDevice): SceneDevice {
     return JSON.parse(JSON.stringify(device)) as SceneDevice;
-}
-
-function areScenesEqual(left: SceneData, right: SceneData): boolean {
-    return JSON.stringify(left) === JSON.stringify(right);
 }
 
 function normalizeRotationAngle(value: number): number {
@@ -257,6 +250,11 @@ function isAreaDragModel(modelId: string | null | undefined): boolean {
 
 function supportsDragSelectionForModel(modelId: string | null | undefined): boolean {
     return isAreaDragModel(modelId) || supportsAxisLockedDrag(modelId);
+}
+
+function supportsBoneDirectionForModel(modelId: string | null | undefined): boolean {
+    if (!modelId) return false;
+    return !BONE_DIRECTION_DISABLED_MODEL_IDS.has(modelId);
 }
 
 function getGuideAxesForModel(modelId: string | null | undefined): readonly BuildAxis[] {
@@ -615,6 +613,10 @@ function buildSceneRenderInstructions(renderables: SceneRenderable[]): SceneRend
     return instructions;
 }
 
+function buildRenderInstructionSignature(instruction: SceneRenderInstruction): string {
+    return `${instruction.modelId}|${JSON.stringify(instruction.context)}`;
+}
+
 function disposeObjectTree(root: THREE.Object3D) {
     root.traverse((node) => {
         const isDisposableNode =
@@ -622,7 +624,9 @@ function disposeObjectTree(root: THREE.Object3D) {
             node instanceof THREE.Line ||
             node instanceof THREE.Points;
         if (!isDisposableNode) return;
-        if (node.geometry) node.geometry.dispose();
+        const nodeUserData = node.userData as Record<string, unknown> | undefined;
+        const skipGeometryDispose = nodeUserData?.__skipGeometryDispose === true;
+        if (node.geometry && !skipGeometryDispose) node.geometry.dispose();
         if (Array.isArray(node.material)) {
             node.material.forEach((material) => material.dispose());
             return;
@@ -704,7 +708,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
     const executeDeleteSceneItemsRef = useRef<(entityIds: Set<string>) => void>(() => { });
     const undoStackRef = useRef<SceneData[]>([]);
     const redoStackRef = useRef<SceneData[]>([]);
-    const historySnapshotRef = useRef<SceneData | null>(sceneData ? cloneSceneData(sceneData) : null);
+    const historySnapshotRef = useRef<SceneData | null>(sceneData);
     const skipHistoryPushRef = useRef(false);
     const copiedDevicesRef = useRef<SceneDevice[]>([]);
     const gizmoNodesRef = useRef<Record<GizmoNodeKey, HTMLDivElement | null>>({
@@ -789,10 +793,9 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             return;
         }
 
-        const nextSnapshot = cloneSceneData(sceneData);
         if (skipHistoryPushRef.current) {
             skipHistoryPushRef.current = false;
-        } else if (previousSnapshot && !areScenesEqual(previousSnapshot, nextSnapshot)) {
+        } else if (previousSnapshot && previousSnapshot !== sceneData) {
             undoStackRef.current.push(previousSnapshot);
             if (undoStackRef.current.length > HISTORY_LIMIT) {
                 undoStackRef.current.splice(0, undoStackRef.current.length - HISTORY_LIMIT);
@@ -800,7 +803,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             redoStackRef.current = [];
         }
 
-        historySnapshotRef.current = nextSnapshot;
+        historySnapshotRef.current = sceneData;
         latestSceneRef.current = sceneData;
         void syncSceneRenderRef.current?.();
         syncBoneDirectionGizmoRef.current?.();
@@ -1050,18 +1053,53 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         let renderRevision = 0;
         let placementPreviewRevision = 0;
         let placementPreviewKey: string | null = null;
-        const activeDeviceControllers: DeviceController[] = [];
+        type RenderedInstructionEntry = {
+            signature: string;
+            object: THREE.Object3D;
+            controller: DeviceController | null;
+        };
+        const renderedInstructionEntries = new Map<string, RenderedInstructionEntry>();
+        const colliderByEntityId = new Map<string, THREE.Mesh>();
+        const chunkGridByKey = new Map<string, THREE.GridHelper>();
+        let highlightedEntityIds = new Set<string>();
 
-        const disposeActiveDeviceControllers = () => {
-            while (activeDeviceControllers.length > 0) {
-                const controller = activeDeviceControllers.pop();
-                if (!controller) continue;
-                try {
-                    controller.dispose();
-                } catch (error) {
-                    console.warn("failed to dispose device controller", error);
-                }
+        const disposeDeviceController = (controller: DeviceController | null | undefined) => {
+            if (!controller) return;
+            try {
+                controller.dispose();
+            } catch (error) {
+                console.warn("failed to dispose device controller", error);
             }
+        };
+
+        const removeRenderedInstruction = (instructionId: string) => {
+            const entry = renderedInstructionEntries.get(instructionId);
+            if (!entry) return;
+            renderedInstructionEntries.delete(instructionId);
+            placementGroup.remove(entry.object);
+            disposeObjectTree(entry.object);
+            disposeDeviceController(entry.controller);
+        };
+
+        const clearRenderedInstructions = () => {
+            const instructionIds = [...renderedInstructionEntries.keys()];
+            instructionIds.forEach((instructionId) => {
+                removeRenderedInstruction(instructionId);
+            });
+        };
+
+        const removeCollider = (entityId: string) => {
+            const collider = colliderByEntityId.get(entityId);
+            if (!collider) return;
+            colliderByEntityId.delete(entityId);
+            collisionGroup.remove(collider);
+        };
+
+        const clearColliders = () => {
+            const entityIds = [...colliderByEntityId.keys()];
+            entityIds.forEach((entityId) => {
+                removeCollider(entityId);
+            });
         };
 
         const clearSelectedDeviceOutlinePreview = () => {
@@ -1115,19 +1153,29 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const syncSelectedDeviceVisuals = () => {
-            withDrawableMaterials(placementGroup, (material) => {
-                restoreSelectedMaterialState(material);
+            highlightedEntityIds.forEach((entityId) => {
+                const object = placementGroup.children.find((child) => child.userData.entityId === entityId);
+                if (!object) return;
+                withDrawableMaterials(object, (material) => {
+                    restoreSelectedMaterialState(material);
+                });
             });
             clearSelectedDeviceOutlinePreview();
 
             const selectedIds = selectedDeviceIdsRef.current;
-            if (selectedIds.size === 0) return;
+            if (selectedIds.size === 0) {
+                highlightedEntityIds = new Set<string>();
+                return;
+            }
+
+            const nextHighlightedEntityIds = new Set<string>();
 
             placementGroup.children.forEach((object) => {
                 const entityId = object.userData.entityId as string | undefined;
                 if (!entityId || !entityId.startsWith("device:")) return;
                 const deviceId = entityId.slice("device:".length);
                 if (!deviceId || !selectedIds.has(deviceId)) return;
+                nextHighlightedEntityIds.add(entityId);
                 const gridPosition = object.userData.gridPosition as GridPosition | undefined;
                 if (!gridPosition) return;
 
@@ -1151,6 +1199,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 );
                 selectedDeviceOutlineGroup.add(outline);
             });
+            highlightedEntityIds = nextHighlightedEntityIds;
             selectedDeviceOutlineGroup.visible = selectedDeviceOutlineGroup.children.length > 0;
         };
 
@@ -1290,8 +1339,10 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             for (const selectedId of selectedIds) {
                 const device = currentScene.devices.find((entry) => entry.id === selectedId);
                 if (!device) return null;
+                if (!supportsBoneDirectionForModel(device.device_model)) continue;
                 selectedDevices.push(device);
             }
+            if (selectedDevices.length === 0) return null;
             return selectedDevices;
         };
 
@@ -1382,17 +1433,10 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const clearSceneGroups = () => {
-            disposeActiveDeviceControllers();
+            clearRenderedInstructions();
+            clearColliders();
             clearSelectedDeviceOutlinePreview();
-            const renderedObjects = [...placementGroup.children];
-            renderedObjects.forEach((child) => {
-                placementGroup.remove(child);
-                disposeObjectTree(child);
-            });
-            const colliders = [...collisionGroup.children];
-            colliders.forEach((collider) => {
-                collisionGroup.remove(collider);
-            });
+            highlightedEntityIds = new Set<string>();
         };
 
         const createChunkGrid = (chunkX: number, chunkZ: number): THREE.GridHelper => {
@@ -1410,20 +1454,15 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         const clearChunkGrids = () => {
             const chunkGroup = chunkGridGroupRef.current;
             if (!chunkGroup) return;
-            const grids = [...chunkGroup.children];
-            grids.forEach((child) => {
-                chunkGroup.remove(child);
-                if (child instanceof THREE.GridHelper) {
-                    child.geometry.dispose();
-                    disposeMaterial(child.material);
-                    return;
-                }
-                disposeObjectTree(child);
+            [...chunkGridByKey.values()].forEach((grid) => {
+                chunkGroup.remove(grid);
+                grid.geometry.dispose();
+                disposeMaterial(grid.material);
             });
+            chunkGridByKey.clear();
         };
 
         const syncChunkGrids = (renderables: SceneRenderable[]) => {
-            clearChunkGrids();
             const chunkGroup = chunkGridGroupRef.current;
             if (!chunkGroup) return;
 
@@ -1432,10 +1471,23 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                 chunkKeys.add(toChunkKey(entity.position));
             });
 
+            [...chunkGridByKey.keys()].forEach((key) => {
+                if (chunkKeys.has(key)) return;
+                const grid = chunkGridByKey.get(key);
+                if (!grid) return;
+                chunkGroup.remove(grid);
+                grid.geometry.dispose();
+                disposeMaterial(grid.material);
+                chunkGridByKey.delete(key);
+            });
+
             chunkKeys.forEach((key) => {
+                if (chunkGridByKey.has(key)) return;
                 const parsed = parseChunkKey(key);
                 if (!parsed) return;
-                chunkGroup.add(createChunkGrid(parsed.chunkX, parsed.chunkZ));
+                const grid = createChunkGrid(parsed.chunkX, parsed.chunkZ);
+                chunkGroup.add(grid);
+                chunkGridByKey.set(key, grid);
             });
         };
 
@@ -1581,31 +1633,71 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             const renderables = extractRenderableSceneItems(currentScene);
             syncChunkGrids(renderables);
             const renderInstructions = buildSceneRenderInstructions(renderables);
-            const nextObjects: THREE.Object3D[] = [];
-            const nextColliders: THREE.Mesh[] = [];
-            const nextControllers: DeviceController[] = [];
+            const nextInstructionIds = new Set(renderInstructions.map((instruction) => instruction.id));
+            [...renderedInstructionEntries.keys()].forEach((instructionId) => {
+                if (nextInstructionIds.has(instructionId)) return;
+                removeRenderedInstruction(instructionId);
+            });
 
-            for (const entity of renderables) {
-                const collider = new THREE.Mesh(colliderGeometry, colliderMaterial);
-                collider.position.set(
-                    entity.position.x + BLOCK_SIZE / 2,
-                    entity.position.y + BLOCK_SIZE / 2,
-                    entity.position.z + BLOCK_SIZE / 2,
-                );
-                collider.userData.gridPosition = { ...entity.position };
+            const nextEntityIds = new Set(renderables.map((entity) => entity.id));
+            [...colliderByEntityId.keys()].forEach((entityId) => {
+                if (nextEntityIds.has(entityId)) return;
+                removeCollider(entityId);
+            });
+
+            renderables.forEach((entity) => {
+                const collider = colliderByEntityId.get(entity.id);
+                if (!collider) {
+                    const nextCollider = new THREE.Mesh(colliderGeometry, colliderMaterial);
+                    nextCollider.position.set(
+                        entity.position.x + BLOCK_SIZE / 2,
+                        entity.position.y + BLOCK_SIZE / 2,
+                        entity.position.z + BLOCK_SIZE / 2,
+                    );
+                    nextCollider.userData.gridPosition = { ...entity.position };
+                    nextCollider.userData.entityId = entity.id;
+                    collisionGroup.add(nextCollider);
+                    colliderByEntityId.set(entity.id, nextCollider);
+                    return;
+                }
+
+                const previousPosition = collider.userData.gridPosition as GridPosition | undefined;
+                if (
+                    !previousPosition ||
+                    previousPosition.x !== entity.position.x ||
+                    previousPosition.y !== entity.position.y ||
+                    previousPosition.z !== entity.position.z
+                ) {
+                    collider.position.set(
+                        entity.position.x + BLOCK_SIZE / 2,
+                        entity.position.y + BLOCK_SIZE / 2,
+                        entity.position.z + BLOCK_SIZE / 2,
+                    );
+                    collider.userData.gridPosition = { ...entity.position };
+                }
                 collider.userData.entityId = entity.id;
-                nextColliders.push(collider);
-            }
+            });
+
+            const stagedInstructionEntries: Array<{
+                id: string;
+                signature: string;
+                object: THREE.Object3D;
+                controller: DeviceController | null;
+            }> = [];
 
             for (const instruction of renderInstructions) {
+                const nextSignature = buildRenderInstructionSignature(instruction);
+                const currentEntry = renderedInstructionEntries.get(instruction.id);
+                if (currentEntry && currentEntry.signature === nextSignature) continue;
+
                 const DeviceClass = getDeviceModelById(instruction.modelId);
                 if (!DeviceClass) continue;
                 try {
                     const object = await DeviceClass.render(instruction.context);
                     object.userData.gridPosition = { ...instruction.context.position };
                     object.userData.entityId = instruction.id;
-                    nextObjects.push(object);
 
+                    let controllerHandle: DeviceController | null = null;
                     const controllerContext = DeviceClass.createControllerContext(
                         object,
                         instruction.modelId,
@@ -1615,7 +1707,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                     try {
                         const controller = DeviceClass.controller(controllerContext);
                         if (controller) {
-                            nextControllers.push({
+                            controllerHandle = {
                                 dispose: () => {
                                     try {
                                         controller.dispose();
@@ -1623,7 +1715,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                                         controllerContext.channels.dispose();
                                     }
                                 },
-                            });
+                            };
                         } else {
                             controllerContext.channels.dispose();
                         }
@@ -1631,28 +1723,36 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
                         controllerContext.channels.dispose();
                         console.warn("failed to initialize device controller", instruction.modelId, error);
                     }
+
+                    stagedInstructionEntries.push({
+                        id: instruction.id,
+                        signature: nextSignature,
+                        object,
+                        controller: controllerHandle,
+                    });
                 } catch (error) {
                     console.warn("failed to render scene item", instruction.modelId, error);
                 }
             }
 
             if (disposed || revision !== renderRevision) {
-                nextObjects.forEach((object) => disposeObjectTree(object));
-                nextColliders.length = 0;
-                nextControllers.forEach((controller) => {
-                    try {
-                        controller.dispose();
-                    } catch (error) {
-                        console.warn("failed to dispose staged controller", error);
-                    }
+                stagedInstructionEntries.forEach((entry) => {
+                    disposeObjectTree(entry.object);
+                    disposeDeviceController(entry.controller);
                 });
                 return;
             }
 
-            clearSceneGroups();
-            nextObjects.forEach((object) => placementGroup.add(object));
-            nextColliders.forEach((collider) => collisionGroup.add(collider));
-            nextControllers.forEach((controller) => activeDeviceControllers.push(controller));
+            stagedInstructionEntries.forEach((entry) => {
+                removeRenderedInstruction(entry.id);
+                placementGroup.add(entry.object);
+                renderedInstructionEntries.set(entry.id, {
+                    signature: entry.signature,
+                    object: entry.object,
+                    controller: entry.controller,
+                });
+            });
+
             syncSelectedDeviceVisuals();
             syncBoneDirectionGizmo();
         };
@@ -1836,12 +1936,12 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const applyHistorySnapshot = (snapshot: SceneData, mode: "undo" | "redo") => {
-            const queuedSnapshot = cloneSceneData(snapshot);
+            const queuedSnapshot = snapshot;
             saveQueueRef.current = saveQueueRef.current
                 .then(async () => {
-                    const nextScene = cloneSceneData(queuedSnapshot);
+                    const nextScene = queuedSnapshot;
                     skipHistoryPushRef.current = true;
-                    historySnapshotRef.current = cloneSceneData(nextScene);
+                    historySnapshotRef.current = nextScene;
                     latestSceneRef.current = nextScene;
                     void syncSceneRenderRef.current?.();
                     await saveSceneRef.current(nextScene);
@@ -1856,7 +1956,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             const currentScene = historySnapshotRef.current ?? latestSceneRef.current;
             const previousScene = undoStackRef.current.pop();
             if (!currentScene || !previousScene) return;
-            redoStackRef.current.push(cloneSceneData(currentScene));
+            redoStackRef.current.push(currentScene);
             trimHistoryStack(redoStackRef.current);
             applyHistorySnapshot(previousScene, "undo");
         };
@@ -1866,7 +1966,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             const currentScene = historySnapshotRef.current ?? latestSceneRef.current;
             const nextScene = redoStackRef.current.pop();
             if (!currentScene || !nextScene) return;
-            undoStackRef.current.push(cloneSceneData(currentScene));
+            undoStackRef.current.push(currentScene);
             trimHistoryStack(undoStackRef.current);
             applyHistorySnapshot(nextScene, "redo");
         };
@@ -2427,7 +2527,11 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             return resolvePlacementTargetForModel(modelId);
         };
 
-        const updatePlacementPreview = async (event?: PointerEvent) => {
+        let placementPreviewRenderQueued = false;
+        let queuedPlacementPreviewEvent: PointerEvent | undefined;
+        let placementPreviewRenderInProgress = false;
+
+        const renderPlacementPreview = async (event?: PointerEvent) => {
             if (!editModeRef.current || activeToolRef.current !== "build") {
                 clearPlacementPreview();
                 return;
@@ -2543,6 +2647,31 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             });
             previewObjects.forEach((object) => placementPreviewGroup.add(object));
             placementPreviewGroup.visible = true;
+        };
+
+        const updatePlacementPreview = async (event?: PointerEvent) => {
+            if (event) {
+                queuedPlacementPreviewEvent = event;
+            } else {
+                placementPreviewRenderQueued = true;
+            }
+            if (placementPreviewRenderInProgress) return;
+
+            placementPreviewRenderInProgress = true;
+            try {
+                while (true) {
+                    const nextEvent = queuedPlacementPreviewEvent;
+                    const shouldRender = nextEvent !== undefined || placementPreviewRenderQueued;
+                    queuedPlacementPreviewEvent = undefined;
+                    placementPreviewRenderQueued = false;
+                    if (!shouldRender) break;
+
+                    await renderPlacementPreview(nextEvent);
+                    if (!queuedPlacementPreviewEvent && !placementPreviewRenderQueued) break;
+                }
+            } finally {
+                placementPreviewRenderInProgress = false;
+            }
         };
 
         const buildEntityLookups = (scene: SceneData) => {

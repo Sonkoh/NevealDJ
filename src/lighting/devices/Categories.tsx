@@ -16,6 +16,12 @@ export class PAR_LED extends Category {
     public static DESCRIPTION = "lorem20";
 }
 
+export class BEAM extends Category {
+    public static ID = "BEAM";
+    public static LABEL = "Beam";
+    public static DESCRIPTION = "lorem20";
+}
+
 export type CategoryClass = typeof Category;
 
 export const List: CategoryClass[] = [

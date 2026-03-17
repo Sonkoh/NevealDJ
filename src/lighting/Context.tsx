@@ -317,7 +317,7 @@ export function LightingProvider({ children }: { children: ReactNode }) {
 
     try {
       const payload = serializeScene({ ...sceneRaw, cues: nextCues }, sceneData);
-      await writeTextFile(selectedScenePath, JSON.stringify(payload, null, 2));
+      await writeTextFile(selectedScenePath, JSON.stringify(payload));
       setSceneRaw(payload);
       setCues(nextCues);
     } catch (error) {
@@ -330,7 +330,7 @@ export function LightingProvider({ children }: { children: ReactNode }) {
     if (!selectedScenePath) return;
     try {
       const payload = serializeScene(sceneRaw, next);
-      await writeTextFile(selectedScenePath, JSON.stringify(payload, null, 2));
+      await writeTextFile(selectedScenePath, JSON.stringify(payload));
       setSceneRaw(payload);
       setSceneData(next);
     } catch (error) {

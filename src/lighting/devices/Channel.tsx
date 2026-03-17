@@ -6,50 +6,65 @@ export interface ChannelT {
 
 export const Channels = {
     None: {
-        id: "CH_NONE",
-        name: "lighting.channelName.ch_none",
-        description: "lighting.channel.ch_none"
+        id: "NONE",
+        name: "lighting.channelName.none",
+        description: "lighting.channel.none"
     },
     Dimmer: {
-        id: "CH_DIMMER",
-        name: "lighting.channelName.ch_dimmer",
-        description: "lighting.channel.ch_dimmer"
+        id: "DIMMER",
+        name: "lighting.channelName.dimmer",
+        description: "lighting.channel.dimmer"
     },
     Red: {
-        id: "CH_RED",
-        name: "lighting.channelName.ch_red",
-        description: "lighting.channel.ch_red"
+        id: "RED",
+        name: "lighting.channelName.red",
+        description: "lighting.channel.red"
     },
     Green: {
-        id: "CH_GREEN",
-        name: "lighting.channelName.ch_green",
-        description: "lighting.channel.ch_green"
+        id: "GREEN",
+        name: "lighting.channelName.green",
+        description: "lighting.channel.green"
     },
     Blue: {
-        id: "CH_BLUE",
-        name: "lighting.channelName.ch_blue",
-        description: "lighting.channel.ch_blue"
+        id: "BLUE",
+        name: "lighting.channelName.blue",
+        description: "lighting.channel.blue"
     },
     White: {
-        id: "CH_WHITE",
-        name: "lighting.channelName.ch_white",
-        description: "lighting.channel.ch_white"
+        id: "WHITE",
+        name: "lighting.channelName.white",
+        description: "lighting.channel.white"
     },
     Ambar: {
-        id: "CH_AMBAR",
-        name: "lighting.channelName.ch_ambar",
-        description: "lighting.channel.ch_ambar"
+        id: "AMBAR",
+        name: "lighting.channelName.ambar",
+        description: "lighting.channel.ambar"
     },
     UV: {
-        id: "CH_UV",
-        name: "lighting.channelName.ch_uv",
-        description: "lighting.channel.ch_uv"
+        id: "UV",
+        name: "lighting.channelName.uv",
+        description: "lighting.channel.uv"
     },
     Strobe: {
-        id: "CH_STROBE",
-        name: "lighting.channelName.ch_strobe",
-        description: "lighting.channel.ch_strobe"
+        id: "STROBE",
+        name: "lighting.channelName.strobe",
+        description: "lighting.channel.strobe"
     },
+    Pan: {
+        id: "PAN",
+        name: "lighting.channelName.strobe",
+        description: "lighting.channel.strobe"
+    },
+    Tilt: {
+        id: "TILT",
+        name: "lighting.channelName.strobe",
+        description: "lighting.channel.strobe"
+    },
+    Color: {
+        id: "COLOR",
+        name: "lighting.channelName.strobe",
+        description: "lighting.channel.strobe"
+    }
 } as const
 
 export type ChannelType = (typeof Channels)[keyof typeof Channels]
