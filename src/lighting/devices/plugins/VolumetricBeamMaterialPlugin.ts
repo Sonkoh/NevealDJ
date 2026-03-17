@@ -12,7 +12,7 @@ export function createVolumetricBeamMaterial(options: {
     return new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        depthTest: false,
+        depthTest: true,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         toneMapped: false,

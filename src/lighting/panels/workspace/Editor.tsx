@@ -1293,6 +1293,11 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
             });
             clearSelectedDeviceOutlinePreview();
 
+            if (!editModeRef.current) {
+                highlightedEntityIds = new Set<string>();
+                return;
+            }
+
             const selectedIds = selectedDeviceIdsRef.current;
             if (selectedIds.size === 0) {
                 highlightedEntityIds = new Set<string>();
@@ -2051,7 +2056,6 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         };
 
         const selectAllDevicesFromKeyboard = () => {
-            if (!editModeRef.current) return;
             const currentScene = latestSceneRef.current;
             if (!currentScene || currentScene.devices.length === 0) return;
             deviceSelectionRef.current.setSelection(currentScene.devices);
@@ -3455,6 +3459,7 @@ export function Editor({ editorLightLevel }: { editorLightLevel: number }) {
         if (!editMode && buildAxisGuideGroupRef.current) {
             buildAxisGuideGroupRef.current.visible = false;
         }
+        syncSelectedDeviceVisualsRef.current?.();
         syncBoneDirectionGizmoRef.current?.();
     }, [editMode]);
 

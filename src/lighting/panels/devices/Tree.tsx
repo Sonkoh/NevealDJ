@@ -646,7 +646,17 @@ export function Tree() {
                                 return stats ? stats.total > 0 && stats.selected === stats.total : false;
                             })()
                             : rootSelection.total > 0 && rootSelection.selected === rootSelection.total;
-                        const handleNodeClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+                        const handleToggleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+                            if (suppressClickRef.current) {
+                                suppressClickRef.current = false;
+                                return;
+                            }
+                            event.stopPropagation();
+                            if (!isFolder) return;
+                            toggleFolder(folderId);
+                        };
+
+                        const handleSelectClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
                             if (suppressClickRef.current) {
                                 suppressClickRef.current = false;
                                 return;
@@ -654,7 +664,6 @@ export function Tree() {
                             event.stopPropagation();
                             if (isFolder) {
                                 setSelectedFolderId(folderId);
-                                toggleFolder(folderId);
                                 return;
                             }
                             setSelectedFolderId(null);
@@ -673,17 +682,30 @@ export function Tree() {
                                     ${isDropTarget ? "ring-1 ring-inset ring-white/70 bg-white/10" : ""}`}
                                     style={{ paddingLeft: node.depth * 16 + 8 }}
                                 >
-                                    <button
-                                        type="button"
-                                        onClick={handleNodeClick}
-                                        className="min-w-0 flex-1 border-0 p-0 bg-transparent cursor-pointer flex items-center gap-1 text-left text-inherit"
-                                    >
-                                        {node.type === "folder" ? <span className={`transition-transform origin-center duration-100 ${isOpen ? "rotate-90" : ""}`}>
-                                            <span className="material-symbols-outlined text-base!">
-                                                arrow_right
-                                            </span></span> : null}
-                                        <span className={`truncate ${isFolder ? "" : "font-semibold"}`}>{node.label}</span>
-                                    </button>
+                                    <div className="min-w-0 flex-1 flex items-center gap-1">
+                                        {isFolder ? (
+                                            <button
+                                                type="button"
+                                                onClick={handleToggleClick}
+                                                className="h-4 w-4 border-0 p-0 bg-transparent cursor-pointer inline-flex items-center justify-center text-inherit shrink-0"
+                                            >
+                                                <span className={`transition-transform origin-center duration-100 ${isOpen ? "rotate-90" : ""}`}>
+                                                    <span className="material-symbols-outlined text-base!">
+                                                        arrow_right
+                                                    </span>
+                                                </span>
+                                            </button>
+                                        ) : (
+                                            <span className="h-4 w-4 shrink-0"></span>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={handleSelectClick}
+                                            className="min-w-0 flex-1 border-0 p-0 bg-transparent cursor-pointer text-left text-inherit"
+                                        >
+                                            <span className={`truncate block ${isFolder ? "" : "font-semibold"}`}>{node.label}</span>
+                                        </button>
+                                    </div>
                                     <div className="flex items-center gap-1">
                                         <button
                                             type="button"

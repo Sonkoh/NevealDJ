@@ -20,6 +20,10 @@ import {
 } from "../../plugins/MountPlacementPlugin";
 import { createVolumetricBeamMaterial } from "../../plugins/VolumetricBeamMaterialPlugin";
 import { resolvePluginRange } from "../../plugins/RangePluginHelpers";
+import {
+    LightOcclusionSampler,
+    markObjectAsLightNonOccluder,
+} from "../../plugins/LightInteractionPlugin";
 
 type MotorAxisState = {
     current: number;
@@ -87,6 +91,7 @@ export default class extends DeviceModel {
     private static readonly PROJECTION_DISK_INTENSITY = 1.8;
     private static readonly PROJECTION_DISK_MIN_OPACITY = 0.3;
     private static readonly PROJECTION_DISK_MAX_OPACITY = 0.95;
+    private static readonly MIN_EFFECTIVE_BEAM_DISTANCE = 0.02;
     private static readonly COLOR_OPEN_THRESHOLD = 0.04;
     private static readonly COLOR_WHEEL_SATURATION = 1;
     private static readonly COLOR_WHEEL_LIGHTNESS = 0.5;
@@ -241,10 +246,10 @@ export default class extends DeviceModel {
         target.setHSL(hue, this.COLOR_WHEEL_SATURATION, this.COLOR_WHEEL_LIGHTNESS);
     }
 
-    public static async render({ position, mountNormal }: DeviceRenderContext): Promise<THREE.Object3D> {
+    public static async render({ position, rotation, mountNormal }: DeviceRenderContext): Promise<THREE.Object3D> {
         const template = await this.loadModel();
         const root = cloneTemplateObject(template, this.FALLBACK_MESH_COLOR);
-        const spinRadians = 0;
+        const spinRadians = rotation?.z ?? rotation?.y ?? 0;
         const mountNormalInput = mountNormal
             ? new THREE.Vector3(mountNormal.x, mountNormal.y, mountNormal.z)
             : this.DEFAULT_MOUNT_NORMAL.clone();
@@ -399,10 +404,17 @@ export default class extends DeviceModel {
         const beamNearRadiusLocal = this.BEAM_NEAR_RADIUS * localUnitsPerWorld;
         const beamFarRadiusLocal = this.BEAM_FAR_RADIUS * localUnitsPerWorld;
         const emitterDistanceLocal = tipDistanceLocal + this.SPOT_EMITTER_OFFSET;
+        const minimumBeamDistanceLocal = this.MIN_EFFECTIVE_BEAM_DISTANCE * localUnitsPerWorld;
         const beamDirectionQuaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), aimAxisLocal);
-        const projectionDirectionQuaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), aimAxisLocal);
+        const beamDirectionLocal = aimAxisLocal.clone().normalize();
         const beamColor = new THREE.Color("#ffffff");
         const projectionColor = new THREE.Color("#ffffff");
+        const occlusionSampler = new LightOcclusionSampler(root);
+        const tiltWorldQuaternion = new THREE.Quaternion();
+        const emitterWorld = new THREE.Vector3();
+        const beamDirectionWorld = new THREE.Vector3();
+        const hitPointWorld = new THREE.Vector3();
+        const hitNormalWorld = new THREE.Vector3();
 
         let beamGeometry: THREE.CylinderGeometry | null = null;
         let beamMaterial: THREE.ShaderMaterial | null = null;
@@ -412,6 +424,7 @@ export default class extends DeviceModel {
         let projectionDiskGeometry: THREE.CircleGeometry | null = null;
         let projectionDiskMaterial: THREE.MeshBasicMaterial | null = null;
         let projectionDisk: THREE.Mesh | null = null;
+        let lightVisible = false;
 
         const ensureLightRig = () => {
             if (beam && beamMaterial && focusedLight && focusedTarget && projectionDisk && projectionDiskMaterial) {
@@ -439,6 +452,7 @@ export default class extends DeviceModel {
             beam.renderOrder = 10;
             beam.quaternion.copy(beamDirectionQuaternion);
             beam.position.copy(aimAxisLocal).multiplyScalar(emitterDistanceLocal + (beamLengthLocal * 0.5));
+            markObjectAsLightNonOccluder(beam);
             tiltBone.add(beam);
 
             focusedLight = new THREE.SpotLight(
@@ -452,8 +466,10 @@ export default class extends DeviceModel {
             focusedLight.castShadow = false;
             focusedLight.visible = false;
             focusedLight.position.copy(aimAxisLocal).multiplyScalar(emitterDistanceLocal);
+            markObjectAsLightNonOccluder(focusedLight);
             focusedTarget = new THREE.Object3D();
             focusedTarget.position.copy(aimAxisLocal).multiplyScalar(emitterDistanceLocal + beamLengthLocal);
+            markObjectAsLightNonOccluder(focusedTarget);
             tiltBone.add(focusedLight);
             tiltBone.add(focusedTarget);
             focusedLight.target = focusedTarget;
@@ -468,7 +484,7 @@ export default class extends DeviceModel {
                 transparent: true,
                 opacity: 0,
                 depthWrite: false,
-                depthTest: false,
+                depthTest: true,
                 toneMapped: false,
             });
             projectionDisk = new THREE.Mesh(projectionDiskGeometry, projectionDiskMaterial);
@@ -478,13 +494,53 @@ export default class extends DeviceModel {
             projectionDisk.position
                 .copy(aimAxisLocal)
                 .multiplyScalar(emitterDistanceLocal + (0.01 * localUnitsPerWorld));
-            projectionDisk.quaternion.copy(projectionDirectionQuaternion);
+            projectionDisk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), beamDirectionLocal);
+            markObjectAsLightNonOccluder(projectionDisk);
             tiltBone.add(projectionDisk);
         };
 
         let disposed = false;
         let animationFrameId = 0;
+        let deferredOcclusionFrameId = 0;
         let previousTimestamp: number | null = null;
+
+        const updateBeamOcclusion = () => {
+            if (!beam || !beamMaterial || !focusedLight || !focusedTarget || !projectionDisk) return;
+
+            root.updateMatrixWorld(true);
+            tiltBone.getWorldQuaternion(tiltWorldQuaternion);
+            emitterWorld.copy(beamDirectionLocal).multiplyScalar(emitterDistanceLocal);
+            tiltBone.localToWorld(emitterWorld);
+            beamDirectionWorld.copy(beamDirectionLocal).applyQuaternion(tiltWorldQuaternion).normalize();
+            const occlusion = occlusionSampler.sample({
+                originWorld: emitterWorld,
+                directionWorld: beamDirectionWorld,
+                maxDistanceWorld: beamRange,
+                outPointWorld: hitPointWorld,
+                outNormalWorld: hitNormalWorld,
+            });
+            const effectiveLengthLocal = Math.max(
+                minimumBeamDistanceLocal,
+                occlusion.distanceWorld * localUnitsPerWorld,
+            );
+            const beamScaleY = Math.max(effectiveLengthLocal / beamLengthLocal, 1e-6);
+            beam.scale.set(1, beamScaleY, 1);
+            beam.position.copy(beamDirectionLocal).multiplyScalar(emitterDistanceLocal + (effectiveLengthLocal * 0.5));
+            beamMaterial.uniforms.uLength.value = effectiveLengthLocal;
+
+            focusedLight.distance = Math.max(this.MIN_EFFECTIVE_BEAM_DISTANCE, occlusion.distanceWorld);
+            focusedTarget.position.copy(beamDirectionLocal).multiplyScalar(emitterDistanceLocal + effectiveLengthLocal);
+            focusedTarget.updateMatrixWorld(true);
+        };
+
+        const scheduleDeferredOcclusionUpdate = () => {
+            if (disposed || deferredOcclusionFrameId !== 0) return;
+            deferredOcclusionFrameId = window.requestAnimationFrame(() => {
+                deferredOcclusionFrameId = 0;
+                if (disposed || !lightVisible) return;
+                updateBeamOcclusion();
+            });
+        };
 
         const ensureAnimationLoop = () => {
             if (disposed || animationFrameId !== 0) return;
@@ -511,6 +567,7 @@ export default class extends DeviceModel {
             const dimmer = context.channels.getByType(Channels.Dimmer) / 255;
             this.setBeamColorFromColorChannel(context.channels.getByType(Channels.Color), beamColor);
             if (!rangeEnabled) {
+                lightVisible = false;
                 if (beam) {
                     beam.visible = false;
                 }
@@ -527,11 +584,12 @@ export default class extends DeviceModel {
                 return;
             }
             const visible = dimmer > 1e-3;
+            lightVisible = visible;
 
             if (!beam || !beamMaterial || !focusedLight || !projectionDisk || !projectionDiskMaterial) {
                 ensureLightRig();
             }
-            if (!beam || !beamMaterial || !focusedLight || !projectionDisk || !projectionDiskMaterial) {
+            if (!beam || !beamMaterial || !focusedLight || !focusedTarget || !projectionDisk || !projectionDiskMaterial) {
                 return;
             }
 
@@ -558,6 +616,8 @@ export default class extends DeviceModel {
                 (this.PROJECTION_DISK_MAX_OPACITY - this.PROJECTION_DISK_MIN_OPACITY) * dimmer
             );
             projectionDisk.visible = true;
+            updateBeamOcclusion();
+            scheduleDeferredOcclusionUpdate();
         };
 
         const stepFrame = (timestamp: number) => {
@@ -573,6 +633,9 @@ export default class extends DeviceModel {
             const tiltChanged = this.stepMotorAxis(tiltState, deltaSeconds);
             if (panChanged || tiltChanged) {
                 applyCurrentAngles();
+                if (lightVisible) {
+                    updateBeamOcclusion();
+                }
             }
 
             if (!this.isAxisSettled(panState) || !this.isAxisSettled(tiltState)) {
@@ -601,6 +664,10 @@ export default class extends DeviceModel {
                 if (animationFrameId !== 0) {
                     window.cancelAnimationFrame(animationFrameId);
                     animationFrameId = 0;
+                }
+                if (deferredOcclusionFrameId !== 0) {
+                    window.cancelAnimationFrame(deferredOcclusionFrameId);
+                    deferredOcclusionFrameId = 0;
                 }
 
                 if (beam && beam.parent) {
