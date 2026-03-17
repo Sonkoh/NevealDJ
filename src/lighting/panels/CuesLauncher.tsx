@@ -5,7 +5,8 @@ import { ChannelController } from "../channels/ChannelSystem";
 import { ChannelValue } from "../components/ChannelValue";
 import { Channels as DeviceChannels } from "../devices/Channel";
 import { getDeviceModelById } from "../devices/List";
-import { type RecordingEntry, useLighting } from "../Context";
+import type { SceneDevice } from "../scenes/SceneSystem";
+import { type CueEntry, type RecordingEntry, useLighting } from "../Context";
 
 const MIN_CHANNEL_INDEX = 1;
 const MAX_CHANNEL_INDEX = 512;
@@ -13,7 +14,7 @@ const CUES_PER_PAGE = 14;
 const SMOOTH_MAX_MS = 5000;
 const SMOOTH_FPS = 30;
 
-function resolveCueChannelId(record: RecordingEntry): string | null {
+function resolveRecordingChannelId(record: RecordingEntry): string | null {
     const DeviceClass = getDeviceModelById(record.device.device_model);
     if (!DeviceClass) return null;
 
@@ -30,8 +31,32 @@ function resolveCueChannelId(record: RecordingEntry): string | null {
     return `${record.device.channels_group}${absoluteChannel.toString().padStart(3, "0")}`;
 }
 
+function resolveStoredCueChannelId(
+    record: CueEntry,
+    devicesById: ReadonlyMap<string, SceneDevice>,
+): string | null {
+    const device = devicesById.get(record.device);
+    if (!device) return null;
+
+    const DeviceClass = getDeviceModelById(device.device_model);
+    if (!DeviceClass) return null;
+
+    const channelOffset = DeviceClass.CHANNELS.findIndex((channelType) => channelType.id === record.channel);
+    if (channelOffset < 0) return null;
+
+    const baseChannelRaw = Number.isFinite(device.channel)
+        ? Math.trunc(Number(device.channel))
+        : MIN_CHANNEL_INDEX;
+    const baseChannel = Math.max(MIN_CHANNEL_INDEX, Math.min(MAX_CHANNEL_INDEX, baseChannelRaw));
+    const absoluteChannel = baseChannel + channelOffset;
+    if (absoluteChannel < MIN_CHANNEL_INDEX || absoluteChannel > MAX_CHANNEL_INDEX) return null;
+
+    const group = device.channels_group ?? DMX_GROUP_VALUES[0];
+    return `${group}${absoluteChannel.toString().padStart(3, "0")}`;
+}
+
 export function CuesLauncher() {
-    const { cues, recording, setRecording, saveCue } = useLighting();
+    const { cues, recording, setRecording, saveCue, sceneData } = useLighting();
     const isRecording = Array.isArray(recording);
     const [shiftHeld, setShiftHeld] = useState(false);
     const [page, setPage] = useState(0);
@@ -59,6 +84,10 @@ export function CuesLauncher() {
         }
         return updates;
     }, []);
+    const cueDevicesById = useMemo(
+        () => new Map((sceneData?.devices ?? []).map((device) => [device.id, device])),
+        [sceneData],
+    );
 
     const completeColorRecords = useCallback((records: RecordingEntry[]): RecordingEntry[] => {
         const nextRecords = [...records];
@@ -84,7 +113,7 @@ export function CuesLauncher() {
                 const recordKey = `${device.id}:${channel.id}`;
                 if (entryKeys.has(recordKey)) return;
 
-                const channelId = resolveCueChannelId({
+                const channelId = resolveRecordingChannelId({
                     device,
                     channel,
                     value: 0,
@@ -168,7 +197,7 @@ export function CuesLauncher() {
 
         const updatesById = new Map<string, number>();
         cueRecords.forEach((entry) => {
-            const channelId = resolveCueChannelId(entry);
+            const channelId = resolveStoredCueChannelId(entry, cueDevicesById);
             if (!channelId) return;
             updatesById.set(channelId, entry.value);
         });
@@ -176,7 +205,7 @@ export function CuesLauncher() {
         if (updatesById.size === 0) return;
         const updates = Array.from(updatesById.entries()).map(([id, value]) => ({ id, value }));
         applyCueUpdates(updates);
-    }, [applyCueUpdates, completeColorRecords, cues, recording, saveCue, setRecording]);
+    }, [applyCueUpdates, completeColorRecords, cueDevicesById, cues, recording, saveCue, setRecording]);
 
     const goToPreviousPage = useCallback(() => {
         setPage((current) => Math.max(0, current - 1));

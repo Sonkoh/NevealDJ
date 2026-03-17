@@ -26,18 +26,32 @@ export type RecordingEntry = {
   value: number;
 };
 
+export type CueEntry = {
+  device: string;
+  channel: string;
+  value: number;
+};
+
 type RecordingState = false | RecordingEntry[];
-type CueMap = Record<string, RecordingEntry[]>;
+type CueMap = Record<string, CueEntry[]>;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
-function isRecordingEntry(value: unknown): value is RecordingEntry {
+function isLegacyCueEntry(value: unknown): value is RecordingEntry {
   if (!isObject(value)) return false;
   if (!Number.isFinite(value.value)) return false;
   if (!isObject(value.device) || typeof value.device.id !== "string") return false;
   if (!isObject(value.channel) || typeof value.channel.id !== "string") return false;
+  return true;
+}
+
+function isCompactCueEntry(value: unknown): value is CueEntry {
+  if (!isObject(value)) return false;
+  if (!Number.isFinite(value.value)) return false;
+  if (typeof value.device !== "string") return false;
+  if (typeof value.channel !== "string") return false;
   return true;
 }
 
@@ -48,13 +62,25 @@ function normalizeCueMap(value: unknown): CueMap {
   const next: CueMap = {};
   entries.forEach(([key, cue]) => {
     if (!Array.isArray(cue)) return;
-    const records = cue
-      .filter(isRecordingEntry)
-      .map((entry) => ({
-        device: entry.device,
-        channel: entry.channel,
-        value: Math.max(0, Math.min(255, Math.round(entry.value))),
-      }));
+    const records = cue.reduce<CueEntry[]>((acc, entry) => {
+      if (isCompactCueEntry(entry)) {
+        acc.push({
+          device: entry.device,
+          channel: entry.channel,
+          value: Math.max(0, Math.min(255, Math.round(entry.value))),
+        });
+        return acc;
+      }
+
+      if (isLegacyCueEntry(entry)) {
+        acc.push({
+          device: entry.device.id,
+          channel: entry.channel.id,
+          value: Math.max(0, Math.min(255, Math.round(entry.value))),
+        });
+      }
+      return acc;
+    }, []);
     if (records.length === 0) return;
     next[key] = records;
   });
@@ -286,9 +312,10 @@ export function LightingProvider({ children }: { children: ReactNode }) {
       const text = await readTextFile(path);
       const parsed = JSON.parse(text);
       const { data, raw } = normalizeScene(parsed);
-      setSceneRaw(raw);
+      const normalizedCues = normalizeCueMap(raw.cues);
+      setSceneRaw({ ...raw, cues: normalizedCues });
       setSceneData(data);
-      setCues(normalizeCueMap(raw.cues));
+      setCues(normalizedCues);
     } catch (error) {
       console.warn("failed to read scene", error);
       notify({ message: "Failed to read scene", kind: "error" });
@@ -309,8 +336,8 @@ export function LightingProvider({ children }: { children: ReactNode }) {
       delete nextCues[cueKey];
     } else {
       nextCues[cueKey] = records.map((entry) => ({
-        device: entry.device,
-        channel: entry.channel,
+        device: entry.device.id,
+        channel: entry.channel.id,
         value: Math.max(0, Math.min(255, Math.round(entry.value))),
       }));
     }
