@@ -38,10 +38,10 @@ export default class extends DeviceModel {
     public static LABEL = "Basic Beam";
     public static CATEGORY = BEAM;
     public static CHANNELS = [
+        Channels.Dimmer,
         Channels.Pan,
         Channels.Tilt,
-        Channels.Color,
-        Channels.Dimmer,
+        Channels.Color
     ];
 
     public static PLUGINS = {

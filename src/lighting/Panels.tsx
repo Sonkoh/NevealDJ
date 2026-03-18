@@ -7,6 +7,7 @@ import { WorkspacePanel } from "./panels/workspace/panel";
 import { InspectorPanel } from "./panels/Inspector";
 import { DevicesPanel } from "./panels/devices/panel";
 import { CuesLauncher } from "./panels/CuesLauncher";
+import { TimelinePanel } from "./panels/timeline/Panel";
 
 type LayoutKey = "columns" | "leftColumn" | "rightColumn" | "rightTopRow" | "rightBottomRow";
 type LayoutState = Partial<Record<LayoutKey, Layout>>;
@@ -254,7 +255,7 @@ function LightingPanels() {
               <Separator className="panel-resize-handle" />
 
               <Panel id="lighting-panel-c-2" defaultSize="50%" minSize={10} className="min-w-0 module-1">
-                c.2
+                <TimelinePanel />
               </Panel>
             </Group>
           </Panel>

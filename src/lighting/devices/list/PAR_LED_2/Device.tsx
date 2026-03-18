@@ -327,11 +327,13 @@ export default class extends DeviceModel {
         };
 
         const updateColorFromChannels = () => {
+            const dimmer = context.channels.getByType(Channels.Dimmer) / 255;
             const red = context.channels.getByType(Channels.Red) / 255;
             const green = context.channels.getByType(Channels.Green) / 255;
             const blue = context.channels.getByType(Channels.Blue) / 255;
-            const brightness = Math.max(red, green, blue);
-            const visible = brightness > 1e-3;
+            const colorStrength = Math.max(red, green, blue);
+            const alpha = Math.max(0, Math.min(1, dimmer));
+            const visible = colorStrength > 1e-3 && alpha > 1e-3;
             if (!visible) {
                 if (beam) {
                     beam.visible = false;
@@ -354,17 +356,17 @@ export default class extends DeviceModel {
                 return;
             }
 
-            const saturationScale = visible ? 1 / brightness : 0;
+            const saturationScale = colorStrength > 1e-3 ? 1 / colorStrength : 0;
             const saturatedRed = red * saturationScale;
             const saturatedGreen = green * saturationScale;
             const saturatedBlue = blue * saturationScale;
 
             beamMaterial.uniforms.uColor.value.setRGB(red, green, blue);
-            beamMaterial.uniforms.uStrength.value = this.BEAM_INTENSITY * brightness;
+            beamMaterial.uniforms.uStrength.value = this.BEAM_INTENSITY * alpha;
             beam.visible = visible;
 
             focusedLight.color.setRGB(red, green, blue);
-            focusedLight.intensity = this.REAL_LIGHT_INTENSITY * brightness;
+            focusedLight.intensity = this.REAL_LIGHT_INTENSITY * alpha;
             focusedLight.visible = visible;
 
             projectionDiskMaterial.color.setRGB(
@@ -374,7 +376,7 @@ export default class extends DeviceModel {
             );
             projectionDiskMaterial.opacity = visible
                 ? this.PROJECTION_DISK_MIN_OPACITY + (
-                    (this.PROJECTION_DISK_MAX_OPACITY - this.PROJECTION_DISK_MIN_OPACITY) * brightness
+                    (this.PROJECTION_DISK_MAX_OPACITY - this.PROJECTION_DISK_MIN_OPACITY) * alpha
                 )
                 : 0;
             projectionDisk.visible = visible;
