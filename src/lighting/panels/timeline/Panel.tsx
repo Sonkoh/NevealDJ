@@ -4,222 +4,77 @@ import type { RecordingEntry } from "@/lighting/Context";
 import { ChannelController } from "@/lighting/channels/ChannelSystem";
 import { TimelineContextMenu, type TimelineContextMenuAction } from "@/lighting/context_menu/Timeline";
 import { Channels as DeviceChannels } from "@/lighting/devices/Channel";
-import { getDeviceModelById } from "@/lighting/devices/List";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import {
+    BAR_BEATS,
+    BASE_PX_PER_BEAT,
+    CLIP_CANVAS_HEIGHT,
+    CLIP_CANVAS_TOP,
+    CLIP_POINT_MIN_GAP,
+    DISPLAY_SYNC_MS,
+    HISTORY_LIMIT,
+    KEYFRAME_VERTICAL_VALUE,
+    LEFT_GUTTER_WIDTH,
+    MIN_CLIP_LENGTH_BEATS,
+    MIN_TIMELINE_BARS,
+    RULER_HEIGHT,
+    ROW_HEIGHT,
+    SNAP_STEP,
+    TRAILING_BARS_AFTER_LAST_KEYFRAME,
+} from "./constants";
+import { resolveRecordingChannelId } from "./recording";
+import { TimelineControls } from "./TimelineControls";
+import { TimelineRows } from "./TimelineRows";
+import { TimelineRuler } from "./TimelineRuler";
+import type {
+    AutomationClip,
+    ClipboardKeyframe,
+    ClipResizeState,
+    DragState,
+    HoverPreview,
+    Keyframe,
+    LoopDragState,
+    PlayheadDragState,
+    TimelineContextMenuState,
+    TimelineEvent,
+    TimelineTrack,
+} from "./types";
+import {
+    clamp,
+    clampByte,
+    cloneTracks,
+    createEmptyTrack,
+    createDefaultAutomationClip,
+    createId,
+    enforceTrackRules,
+    evaluateClipAmount,
+    getGridStep,
+    isNearlyInteger,
+    makeSelectionKey,
+    normalizeClipPoints,
+    sortClipPoints,
+    sortKeyframes,
+    valueToY,
+} from "./utils";
 
-type KeyframeRecord = {
-    channelId: string;
-    value: number;
-};
-
-type Keyframe = {
-    id: string;
-    beat: number;
-    value: number;
-    records: KeyframeRecord[];
-};
-
-type TimelineTrack = {
-    id: string;
-    name: string;
-    color: string;
-    keyframes: Keyframe[];
-};
-
-type DragState = {
+type SelectionMarquee = {
     pointerId: number;
-    trackId: string;
-    keyframeId: string;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+    additive: boolean;
+    moved: boolean;
 };
 
-type LoopDragState = {
-    pointerId: number;
-    edge: "start" | "end";
+type SelectionRect = {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
 };
-
-type PlayheadDragState = {
-    pointerId: number;
-};
-
-type HoverPreview = {
-    trackId: string;
-    beat: number;
-};
-
-type TimelineContextMenuState = {
-    x: number;
-    y: number;
-    trackId: string | null;
-    keyframeId: string | null;
-};
-
-type ClipboardKeyframe = {
-    trackOffset: number;
-    beatOffset: number;
-    value: number;
-    records: KeyframeRecord[];
-};
-
-type TimelineEvent = {
-    beat: number;
-    trackIndex: number;
-    keyframeId: string;
-    records: KeyframeRecord[];
-};
-
-const BAR_BEATS = 4;
-const MIN_BPM = 20;
-const MAX_BPM = 300;
-const MIN_TIMELINE_BARS = 20;
-const TRAILING_BARS_AFTER_LAST_KEYFRAME = 4;
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 4;
-const BASE_PX_PER_BEAT = 28;
-const LEFT_GUTTER_WIDTH = 176;
-const RULER_HEIGHT = 34;
-const ROW_HEIGHT = 58;
-const ROW_VALUE_TOP = 5;
-const ROW_VALUE_HEIGHT = ROW_HEIGHT - (ROW_VALUE_TOP * 2);
-const DISPLAY_SYNC_MS = 90;
-const MIN_TRACK_ROWS = 2;
-const SNAP_STEP = 0.25;
-const HISTORY_LIMIT = 100;
-const MIN_CHANNEL_INDEX = 1;
-const MAX_CHANNEL_INDEX = 512;
-const KEYFRAME_VERTICAL_VALUE = 0.5;
-
-const TRACK_COLORS = [
-    "#60a5fa",
-    "#34d399",
-    "#f59e0b",
-    "#f472b6",
-    "#22d3ee",
-    "#a78bfa",
-    "#f87171",
-    "#4ade80",
-] as const;
-
-function clamp(value: number, min: number, max: number): number {
-    return Math.max(min, Math.min(max, value));
-}
-
-function createId(): string {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-        return crypto.randomUUID();
-    }
-    return `kf_${Math.random().toString(36).slice(2, 11)}`;
-}
-
-function sortKeyframes(keyframes: Keyframe[]): Keyframe[] {
-    return [...keyframes].sort((a, b) => {
-        if (a.beat === b.beat) return a.id.localeCompare(b.id);
-        return a.beat - b.beat;
-    });
-}
-
-function valueToY(value: number): number {
-    const normalized = clamp(value, 0, 1);
-    return ROW_VALUE_TOP + ((1 - normalized) * ROW_VALUE_HEIGHT);
-}
-
-function formatTransport(beat: number): string {
-    const clampedBeat = Math.max(0, beat);
-    const bar = Math.floor(clampedBeat / BAR_BEATS) + 1;
-    const beatInBar = Math.floor(clampedBeat % BAR_BEATS) + 1;
-    const ticks = Math.floor((clampedBeat % 1) * 1000);
-    return `${bar}.${beatInBar}.${ticks.toString().padStart(3, "0")}`;
-}
-
-function isNearlyInteger(value: number): boolean {
-    return Math.abs(value - Math.round(value)) <= 1e-6;
-}
-
-function getGridStep(zoom: number): number {
-    if (zoom >= 3) return 0.25;
-    if (zoom >= 1.75) return 0.5;
-    return 1;
-}
-
-function toSnapLabel(step: number): string {
-    if (step === 1) return "1/4";
-    if (step === 0.5) return "1/8";
-    return "1/16";
-}
-
-function clampByte(value: number): number {
-    return Math.max(0, Math.min(255, Math.round(value)));
-}
-
-function makeSelectionKey(trackId: string, keyframeId: string): string {
-    return `${trackId}::${keyframeId}`;
-}
-
-function cloneTracks(input: TimelineTrack[]): TimelineTrack[] {
-    return input.map((track) => ({
-        ...track,
-        keyframes: track.keyframes.map((keyframe) => ({
-            ...keyframe,
-            records: keyframe.records.map((record) => ({ ...record })),
-        })),
-    }));
-}
-
-function getTrackNameByIndex(index: number): string {
-    return `Row ${index + 1}`;
-}
-
-function createEmptyTrack(index: number): TimelineTrack {
-    return {
-        id: createId(),
-        name: getTrackNameByIndex(index),
-        color: TRACK_COLORS[index % TRACK_COLORS.length],
-        keyframes: [],
-    };
-}
-
-function enforceTrackRules(input: TimelineTrack[]): TimelineTrack[] {
-    const next = [...input];
-
-    while (next.length < MIN_TRACK_ROWS) {
-        next.push(createEmptyTrack(next.length));
-    }
-
-    while (next.length > MIN_TRACK_ROWS) {
-        const lastTrack = next[next.length - 1];
-        const penultimateTrack = next[next.length - 2];
-        if (lastTrack.keyframes.length === 0 && penultimateTrack.keyframes.length === 0) {
-            next.pop();
-            continue;
-        }
-        break;
-    }
-
-    const lastTrack = next[next.length - 1];
-    if (lastTrack?.keyframes.length > 0) {
-        next.push(createEmptyTrack(next.length));
-    }
-
-    return next;
-}
-
-function resolveRecordingChannelId(record: RecordingEntry): string | null {
-    const DeviceClass = getDeviceModelById(record.device.device_model);
-    if (!DeviceClass) return null;
-
-    const channelOffset = DeviceClass.CHANNELS.findIndex((channelType) => channelType.id === record.channel.id);
-    if (channelOffset < 0) return null;
-
-    const baseChannelRaw = Number.isFinite(record.device.channel)
-        ? Math.trunc(Number(record.device.channel))
-        : MIN_CHANNEL_INDEX;
-    const baseChannel = Math.max(MIN_CHANNEL_INDEX, Math.min(MAX_CHANNEL_INDEX, baseChannelRaw));
-    const absoluteChannel = baseChannel + channelOffset;
-    if (absoluteChannel < MIN_CHANNEL_INDEX || absoluteChannel > MAX_CHANNEL_INDEX) return null;
-
-    return `${record.device.channels_group}${absoluteChannel.toString().padStart(3, "0")}`;
-}
 
 export function TimelinePanel() {
     const [tempoBpm, setTempoBpm] = useState(128);
@@ -261,8 +116,9 @@ export function TimelinePanel() {
         let maxBeat = 0;
         tracks.forEach((track) => {
             track.keyframes.forEach((keyframe) => {
-                if (keyframe.beat > maxBeat) {
-                    maxBeat = keyframe.beat;
+                const keyframeEndBeat = keyframe.beat + (keyframe.clip?.lengthBeats ?? 0);
+                if (keyframeEndBeat > maxBeat) {
+                    maxBeat = keyframeEndBeat;
                 }
             });
         });
@@ -290,14 +146,16 @@ export function TimelinePanel() {
     const playheadBeatRef = useRef(0);
 
     const dragStateRef = useRef<DragState | null>(null);
-    const dragAnimationRef = useRef<number | null>(null);
-    const pendingDragRef = useRef<{ trackId: string; keyframeId: string; beat: number } | null>(null);
     const loopDragRef = useRef<LoopDragState | null>(null);
     const playheadDragRef = useRef<PlayheadDragState | null>(null);
+    const clipResizeRef = useRef<ClipResizeState | null>(null);
+    const marqueeRef = useRef<SelectionMarquee | null>(null);
+    const suppressTrackClickRef = useRef(false);
     const loopStartBeatRef = useRef(loopStartBeat);
     const loopEndBeatRef = useRef(loopEndBeat);
 
     const [viewport, setViewport] = useState({ left: 0, width: 1 });
+    const [selectionRect, setSelectionRect] = useState<SelectionRect | null>(null);
 
     const trackIndexById = useMemo(() => {
         const map = new Map<string, number>();
@@ -315,6 +173,7 @@ export function TimelinePanel() {
                     trackIndex,
                     keyframeId: keyframe.id,
                     records: keyframe.records,
+                    clip: keyframe.clip,
                 });
             });
         });
@@ -482,6 +341,33 @@ export function TimelinePanel() {
         return clamp(Number(snapped.toFixed(4)), 0, totalBeats);
     }, [totalBeats]);
 
+    const snapBeatDelta = useCallback((deltaBeat: number): number => {
+        const snapped = Math.round(deltaBeat / SNAP_STEP) * SNAP_STEP;
+        return Number(snapped.toFixed(4));
+    }, []);
+
+    const clientYToTrackIndex = useCallback((clientY: number) => {
+        const element = scrollRef.current;
+        if (!element) return 0;
+        const rect = element.getBoundingClientRect();
+        const contentY = element.scrollTop + (clientY - rect.top);
+        const rowY = contentY - RULER_HEIGHT;
+        const rawIndex = Math.floor(rowY / ROW_HEIGHT);
+        return clamp(rawIndex, 0, Math.max(0, tracks.length - 1));
+    }, [tracks.length]);
+
+    const clientToTimelinePosition = useCallback((clientX: number, clientY: number) => {
+        const element = scrollRef.current;
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const rawX = element.scrollLeft + (clientX - rect.left) - LEFT_GUTTER_WIDTH;
+        const rawY = element.scrollTop + (clientY - rect.top) - RULER_HEIGHT;
+        return {
+            x: clamp(rawX, 0, timelineWidth),
+            y: clamp(rawY, 0, Math.max(0, rowVirtualizer.getTotalSize())),
+        };
+    }, [rowVirtualizer, timelineWidth]);
+
     const completeColorRecords = useCallback((records: RecordingEntry[]): RecordingEntry[] => {
         const nextRecords = [...records];
         const entryKeys = new Set(
@@ -537,19 +423,291 @@ export function TimelinePanel() {
         return selected;
     }, [selectedKeyframeKeySet]);
 
-    const updateKeyframe = useCallback((trackId: string, keyframeId: string, beat: number) => {
+    const computeRectSelectionKeys = useCallback((rect: SelectionRect) => {
+        const minX = Math.min(rect.x1, rect.x2);
+        const maxX = Math.max(rect.x1, rect.x2);
+        const minY = Math.min(rect.y1, rect.y2);
+        const maxY = Math.max(rect.y1, rect.y2);
+
+        const hits: string[] = [];
+        tracks.forEach((track, trackIndex) => {
+            const rowOffsetY = trackIndex * ROW_HEIGHT;
+            track.keyframes.forEach((keyframe) => {
+                const key = makeSelectionKey(track.id, keyframe.id);
+                if (keyframe.clip) {
+                    const left = keyframe.beat * pxPerBeat;
+                    const right = left + (keyframe.clip.lengthBeats * pxPerBeat);
+                    const top = rowOffsetY + CLIP_CANVAS_TOP;
+                    const bottom = top + CLIP_CANVAS_HEIGHT;
+                    const intersects = left <= maxX && right >= minX && top <= maxY && bottom >= minY;
+                    if (intersects) hits.push(key);
+                    return;
+                }
+
+                const centerX = keyframe.beat * pxPerBeat;
+                const centerY = rowOffsetY + valueToY(KEYFRAME_VERTICAL_VALUE);
+                const half = 6;
+                const left = centerX - half;
+                const right = centerX + half;
+                const top = centerY - half;
+                const bottom = centerY + half;
+                const intersects = left <= maxX && right >= minX && top <= maxY && bottom >= minY;
+                if (intersects) hits.push(key);
+            });
+        });
+        return hits;
+    }, [pxPerBeat, tracks]);
+
+    const startDragFromKeyframe = useCallback((
+        pointerId: number,
+        clientX: number,
+        clientY: number,
+        trackId: string,
+        keyframeId: string,
+    ) => {
+        const clickedKey = makeSelectionKey(trackId, keyframeId);
+        const dragKeys = selectedKeyframeKeySet.has(clickedKey)
+            ? selectedKeyframeKeys
+            : [clickedKey];
+        if (!selectedKeyframeKeySet.has(clickedKey)) {
+            setSelectedKeyframeKeys([clickedKey]);
+        }
+
+        const dragKeySet = new Set(dragKeys);
+        const entries: DragState["entries"] = [];
+        tracks.forEach((track, trackIndex) => {
+            track.keyframes.forEach((keyframe) => {
+                if (!dragKeySet.has(makeSelectionKey(track.id, keyframe.id))) return;
+                entries.push({
+                    trackId: track.id,
+                    trackIndex,
+                    keyframeId: keyframe.id,
+                    beat: keyframe.beat,
+                });
+            });
+        });
+        if (entries.length === 0) return;
+
+        dragStateRef.current = {
+            pointerId,
+            startBeat: clientXToBeat(clientX),
+            startRowIndex: clientYToTrackIndex(clientY),
+            entries,
+            sourceTracks: cloneTracks(tracks),
+        };
+    }, [clientXToBeat, clientYToTrackIndex, selectedKeyframeKeySet, selectedKeyframeKeys, tracks]);
+
+    const applyDragMove = useCallback((dragState: DragState, deltaBeat: number, rowDelta: number) => {
+        const selectedSet = new Set(
+            dragState.entries.map((entry) => makeSelectionKey(entry.trackId, entry.keyframeId)),
+        );
+        const next = cloneTracks(dragState.sourceTracks);
+        const movingByKey = new Map<string, Keyframe>();
+
+        next.forEach((track) => {
+            track.keyframes.forEach((keyframe) => {
+                const key = makeSelectionKey(track.id, keyframe.id);
+                if (!selectedSet.has(key)) return;
+                movingByKey.set(key, keyframe);
+            });
+            track.keyframes = track.keyframes.filter((keyframe) => !selectedSet.has(makeSelectionKey(track.id, keyframe.id)));
+        });
+
+        const maxRawTargetIndex = dragState.entries.reduce(
+            (max, entry) => Math.max(max, entry.trackIndex + rowDelta),
+            next.length - 1,
+        );
+        while (next.length <= maxRawTargetIndex) {
+            next.push(createEmptyTrack(next.length));
+        }
+
+        dragState.entries.forEach((entry) => {
+            const key = makeSelectionKey(entry.trackId, entry.keyframeId);
+            const keyframe = movingByKey.get(key);
+            if (!keyframe) return;
+
+            const targetTrackIndex = clamp(entry.trackIndex + rowDelta, 0, next.length - 1);
+            const targetTrack = next[targetTrackIndex];
+            if (!targetTrack) return;
+
+            const moved: Keyframe = {
+                ...keyframe,
+                beat: clamp(entry.beat + deltaBeat, 0, totalBeats),
+            };
+            targetTrack.keyframes = sortKeyframes([...targetTrack.keyframes, moved]);
+        });
+
+        setTracks(enforceTrackRules(next));
+    }, [totalBeats]);
+
+    const updateClip = useCallback((
+        trackId: string,
+        keyframeId: string,
+        updater: (clip: AutomationClip) => AutomationClip,
+        withHistory: boolean,
+    ) => {
+        const applyUpdate = withHistory ? setTracksWithHistory : setTracksWithRules;
+        applyUpdate((current) =>
+            current.map((track) => {
+                if (track.id !== trackId) return track;
+                let changed = false;
+                const nextKeyframes = track.keyframes.map((keyframe) => {
+                    if (keyframe.id !== keyframeId || !keyframe.clip) return keyframe;
+                    const nextClipRaw = updater(keyframe.clip);
+                    const maxLength = Math.max(MIN_CLIP_LENGTH_BEATS, totalBeats - keyframe.beat);
+                    const nextClip: AutomationClip = {
+                        lengthBeats: clamp(nextClipRaw.lengthBeats, MIN_CLIP_LENGTH_BEATS, maxLength),
+                        points: normalizeClipPoints(nextClipRaw.points),
+                    };
+                    if (
+                        nextClip.lengthBeats === keyframe.clip.lengthBeats
+                        && JSON.stringify(nextClip.points) === JSON.stringify(keyframe.clip.points)
+                    ) {
+                        return keyframe;
+                    }
+                    changed = true;
+                    return { ...keyframe, clip: nextClip };
+                });
+                if (!changed) return track;
+                return { ...track, keyframes: sortKeyframes(nextKeyframes) };
+            }),
+        );
+    }, [setTracksWithHistory, setTracksWithRules, totalBeats]);
+
+    const convertKeyframeToClip = useCallback((trackId: string, keyframeId: string) => {
+        setTracksWithHistory((current) =>
+            current.map((track) => {
+                if (track.id !== trackId) return track;
+                const nextKeyframes = track.keyframes.map((keyframe) => {
+                    if (keyframe.id !== keyframeId || keyframe.clip) return keyframe;
+                    return {
+                        ...keyframe,
+                        clip: createDefaultAutomationClip(),
+                    };
+                });
+                return { ...track, keyframes: sortKeyframes(nextKeyframes) };
+            }),
+        );
+    }, [setTracksWithHistory]);
+
+    const addClipPoint = useCallback((trackId: string, keyframeId: string, position: number, amount: number) => {
+        updateClip(
+            trackId,
+            keyframeId,
+            (clip) => {
+                const points = normalizeClipPoints(clip.points);
+                const insertPos = clamp(position, 0, 1);
+                let leftIndex = -1;
+                for (let index = 0; index < points.length; index += 1) {
+                    if (points[index].position < insertPos) {
+                        leftIndex = index;
+                        continue;
+                    }
+                    break;
+                }
+                const rightIndex = leftIndex + 1;
+                const minPos = leftIndex >= 0 ? (points[leftIndex].position + CLIP_POINT_MIN_GAP) : CLIP_POINT_MIN_GAP;
+                const maxPos = rightIndex < points.length ? (points[rightIndex].position - CLIP_POINT_MIN_GAP) : (1 - CLIP_POINT_MIN_GAP);
+                if (minPos >= maxPos) return clip;
+                const nextPosition = clamp(insertPos, minPos, maxPos);
+                const nextPoints = sortClipPoints([
+                    ...points,
+                    { id: createId(), position: nextPosition, amount: clamp(amount, 0, 1) },
+                ]);
+                return { ...clip, points: normalizeClipPoints(nextPoints) };
+            },
+            true,
+        );
+    }, [updateClip]);
+
+    const removeClipPoint = useCallback((trackId: string, keyframeId: string, pointId: string) => {
+        updateClip(
+            trackId,
+            keyframeId,
+            (clip) => {
+                const points = normalizeClipPoints(clip.points);
+                const index = points.findIndex((point) => point.id === pointId);
+                if (index < 0) return clip;
+                if (index === 0 || index === points.length - 1) return clip;
+                const nextPoints = points.filter((point) => point.id !== pointId);
+                return { ...clip, points: normalizeClipPoints(nextPoints) };
+            },
+            true,
+        );
+    }, [updateClip]);
+
+    const moveClipPoint = useCallback((trackId: string, keyframeId: string, pointId: string, position: number, amount: number) => {
+        updateClip(
+            trackId,
+            keyframeId,
+            (clip) => {
+                const points = normalizeClipPoints(clip.points);
+                const index = points.findIndex((point) => point.id === pointId);
+                if (index < 0) return clip;
+                const isFirst = index === 0;
+                const isLast = index === points.length - 1;
+                const prevPoint = points[index - 1];
+                const nextPoint = points[index + 1];
+
+                let nextPosition = clamp(position, 0, 1);
+                if (isFirst) {
+                    nextPosition = 0;
+                } else if (isLast) {
+                    nextPosition = 1;
+                } else {
+                    const minPos = (prevPoint?.position ?? 0) + CLIP_POINT_MIN_GAP;
+                    const maxPos = (nextPoint?.position ?? 1) - CLIP_POINT_MIN_GAP;
+                    nextPosition = clamp(nextPosition, minPos, maxPos);
+                }
+
+                const nextPoints = [...points];
+                nextPoints[index] = {
+                    ...nextPoints[index],
+                    position: nextPosition,
+                    amount: clamp(amount, 0, 1),
+                };
+                return { ...clip, points: normalizeClipPoints(sortClipPoints(nextPoints)) };
+            },
+            false,
+        );
+    }, [updateClip]);
+
+    const resizeClipEdge = useCallback((trackId: string, keyframeId: string, edge: "start" | "end", beat: number) => {
         setTracksWithRules((current) =>
             current.map((track) => {
                 if (track.id !== trackId) return track;
-                const next = track.keyframes.map((kf) => {
-                    if (kf.id !== keyframeId) return kf;
+                let changed = false;
+                const nextKeyframes = track.keyframes.map((keyframe) => {
+                    if (keyframe.id !== keyframeId || !keyframe.clip) return keyframe;
+                    const endBeat = keyframe.beat + keyframe.clip.lengthBeats;
+                    if (edge === "start") {
+                        const nextStart = clamp(beat, 0, endBeat - MIN_CLIP_LENGTH_BEATS);
+                        if (nextStart === keyframe.beat) return keyframe;
+                        changed = true;
+                        return {
+                            ...keyframe,
+                            beat: nextStart,
+                            clip: {
+                                ...keyframe.clip,
+                                lengthBeats: endBeat - nextStart,
+                            },
+                        };
+                    }
+
+                    const nextEnd = clamp(beat, keyframe.beat + MIN_CLIP_LENGTH_BEATS, totalBeats);
+                    const nextLength = nextEnd - keyframe.beat;
+                    if (nextLength === keyframe.clip.lengthBeats) return keyframe;
+                    changed = true;
                     return {
-                        ...kf,
-                        beat: clamp(beat, 0, totalBeats),
-                        value: KEYFRAME_VERTICAL_VALUE,
+                        ...keyframe,
+                        clip: {
+                            ...keyframe.clip,
+                            lengthBeats: nextLength,
+                        },
                     };
                 });
-                return { ...track, keyframes: sortKeyframes(next) };
+                if (!changed) return track;
+                return { ...track, keyframes: sortKeyframes(nextKeyframes) };
             }),
         );
     }, [setTracksWithRules, totalBeats]);
@@ -590,7 +748,7 @@ export function TimelinePanel() {
                 if (track.id !== trackId) return track;
                 const next = sortKeyframes([
                     ...track.keyframes,
-                    { id, beat, value: KEYFRAME_VERTICAL_VALUE, records },
+                    { id, beat, value: KEYFRAME_VERTICAL_VALUE, records, clip: null },
                 ]);
                 return { ...track, keyframes: next };
             }),
@@ -599,36 +757,20 @@ export function TimelinePanel() {
         setRecording(false);
     }, [completeColorRecords, recordingEntries, setRecording, setTracksWithHistory]);
 
-    const flushPendingDrag = useCallback(() => {
-        const pending = pendingDragRef.current;
-        if (!pending) return;
-        pendingDragRef.current = null;
-        updateKeyframe(pending.trackId, pending.keyframeId, pending.beat);
-    }, [updateKeyframe]);
-
-    const scheduleDragUpdate = useCallback((trackId: string, keyframeId: string, beat: number) => {
-        pendingDragRef.current = { trackId, keyframeId, beat };
-        if (dragAnimationRef.current != null) return;
-        dragAnimationRef.current = requestAnimationFrame(() => {
-            dragAnimationRef.current = null;
-            flushPendingDrag();
-        });
-    }, [flushPendingDrag]);
-
     useEffect(() => {
         const handlePointerMove = (event: PointerEvent) => {
             const dragState = dragStateRef.current;
             if (!dragState || dragState.pointerId !== event.pointerId) return;
 
-            const beat = snapBeat(clientXToBeat(event.clientX));
-            scheduleDragUpdate(dragState.trackId, dragState.keyframeId, beat);
+            const beatDelta = snapBeatDelta(clientXToBeat(event.clientX) - dragState.startBeat);
+            const rowDelta = clientYToTrackIndex(event.clientY) - dragState.startRowIndex;
+            applyDragMove(dragState, beatDelta, rowDelta);
         };
 
         const clearDrag = (event: PointerEvent) => {
             const dragState = dragStateRef.current;
             if (!dragState || dragState.pointerId !== event.pointerId) return;
             dragStateRef.current = null;
-            flushPendingDrag();
         };
 
         window.addEventListener("pointermove", handlePointerMove);
@@ -640,13 +782,7 @@ export function TimelinePanel() {
             window.removeEventListener("pointerup", clearDrag);
             window.removeEventListener("pointercancel", clearDrag);
         };
-    }, [clientXToBeat, flushPendingDrag, scheduleDragUpdate, snapBeat]);
-
-    useEffect(() => {
-        return () => {
-            if (dragAnimationRef.current != null) cancelAnimationFrame(dragAnimationRef.current);
-        };
-    }, []);
+    }, [applyDragMove, clientXToBeat, clientYToTrackIndex, snapBeatDelta]);
 
     const undoTracks = useCallback(() => {
         const snapshot = historyRef.current.pop();
@@ -665,6 +801,12 @@ export function TimelinePanel() {
             beatOffset: entry.keyframe.beat - minBeat,
             value: KEYFRAME_VERTICAL_VALUE,
             records: entry.keyframe.records.map((record) => ({ ...record })),
+            clip: entry.keyframe.clip
+                ? {
+                    ...entry.keyframe.clip,
+                    points: entry.keyframe.clip.points.map((point) => ({ ...point })),
+                }
+                : null,
         }));
     }, [getSelectedKeyframes, tracks]);
 
@@ -703,6 +845,12 @@ export function TimelinePanel() {
                         beat: nextBeat,
                         value: KEYFRAME_VERTICAL_VALUE,
                         records: entry.records.map((record) => ({ ...record })),
+                        clip: entry.clip
+                            ? {
+                                ...entry.clip,
+                                points: entry.clip.points.map((point) => ({ ...point })),
+                            }
+                            : null,
                     },
                 ]);
                 nextSelection.push(makeSelectionKey(track.id, id));
@@ -759,6 +907,13 @@ export function TimelinePanel() {
             const target = event.target as HTMLElement | null;
             const tag = target?.tagName?.toLowerCase();
             if (tag === "input" || tag === "textarea" || target?.isContentEditable) return;
+
+            if (event.code === "Space" || event.key === " ") {
+                if (event.repeat) return;
+                event.preventDefault();
+                setIsPlaying((playing) => !playing);
+                return;
+            }
 
             if (event.key === "Delete" || event.key === "Backspace") {
                 if (selectedKeyframeKeySet.size === 0) return;
@@ -825,38 +980,44 @@ export function TimelinePanel() {
         setRecording(false);
     }, [setRecording]);
 
-    const triggerKeyframesBetween = useCallback((fromBeat: number, toBeat: number, includeStart: boolean) => {
-        if (toBeat < fromBeat) return;
-        const updatesById = new Map<string, number>();
-        for (const event of timelineEvents) {
-            if (event.beat > toBeat) break;
-            const isInRange = includeStart
-                ? event.beat >= fromBeat
-                : event.beat > fromBeat;
-            if (!isInRange) continue;
-            event.records.forEach((record) => {
-                updatesById.set(record.channelId, clampByte(record.value));
-            });
-        }
-
-        applyChannelUpdates(updatesById);
-    }, [applyChannelUpdates, timelineEvents]);
-
     const buildUpdatesAtBeat = useCallback((beat: number) => {
         const updatesById = new Map<string, number>();
+        const baselineByChannel = baselineByChannelRef.current;
+        const controller = ChannelController.getInstance();
+        const getBaselineValue = (channelId: string) => {
+            const baseline = baselineByChannel.get(channelId);
+            if (baseline != null) return baseline;
+            const current = clampByte(controller.getValue(channelId));
+            baselineByChannel.set(channelId, current);
+            return current;
+        };
+
         for (const event of timelineEvents) {
             if (event.beat > beat) break;
+            if (!event.clip) {
+                event.records.forEach((record) => {
+                    updatesById.set(record.channelId, clampByte(record.value));
+                });
+                continue;
+            }
+
+            const clipLength = Math.max(MIN_CLIP_LENGTH_BEATS, event.clip.lengthBeats);
+            const clipProgress = clamp((beat - event.beat) / clipLength, 0, 1);
+            const clipAmount = evaluateClipAmount(event.clip.points, clipProgress);
+
             event.records.forEach((record) => {
-                updatesById.set(record.channelId, clampByte(record.value));
+                const targetValue = clampByte(record.value);
+                const previousValue = updatesById.has(record.channelId)
+                    ? (updatesById.get(record.channelId) ?? targetValue)
+                    : getBaselineValue(record.channelId);
+                const interpolatedValue = previousValue + ((targetValue - previousValue) * clipAmount);
+                updatesById.set(record.channelId, clampByte(interpolatedValue));
             });
         }
 
-        const baselineByChannel = baselineByChannelRef.current;
         timelineChannelIds.forEach((channelId) => {
             if (updatesById.has(channelId)) return;
-            const baseline = baselineByChannel.get(channelId);
-            if (baseline == null) return;
-            updatesById.set(channelId, baseline);
+            updatesById.set(channelId, getBaselineValue(channelId));
         });
         return updatesById;
     }, [timelineChannelIds, timelineEvents]);
@@ -903,23 +1064,18 @@ export function TimelinePanel() {
                 const safeEnd = Math.max(loopStartBeat + 0.001, loopEndBeat);
                 const loopLength = safeEnd - loopStartBeat;
                 if (nextBeat >= safeEnd) {
-                    triggerKeyframesBetween(currentBeat, safeEnd, false);
                     nextBeat = loopStartBeat + ((nextBeat - loopStartBeat) % loopLength);
-                    triggerKeyframesBetween(loopStartBeat, nextBeat, true);
-                } else {
-                    triggerKeyframesBetween(currentBeat, nextBeat, false);
                 }
             } else if (nextBeat >= totalBeats) {
-                triggerKeyframesBetween(currentBeat, totalBeats, false);
                 nextBeat = totalBeats;
                 commitPlayhead(nextBeat, true);
+                applyChannelUpdates(buildUpdatesAtBeat(nextBeat));
                 stopPlayback(false);
                 return;
-            } else {
-                triggerKeyframesBetween(currentBeat, nextBeat, false);
             }
 
             commitPlayhead(nextBeat, false);
+            applyChannelUpdates(buildUpdatesAtBeat(nextBeat));
             if (timestamp - playbackDisplaySyncRef.current >= DISPLAY_SYNC_MS) {
                 playbackDisplaySyncRef.current = timestamp;
                 setPlayheadDisplay(playheadBeatRef.current);
@@ -937,7 +1093,7 @@ export function TimelinePanel() {
             }
             playbackLastTimeRef.current = null;
         };
-    }, [commitPlayhead, isPlaying, loopEnabled, loopEndBeat, loopStartBeat, stopPlayback, tempoBpm, totalBeats, triggerKeyframesBetween]);
+    }, [applyChannelUpdates, buildUpdatesAtBeat, commitPlayhead, isPlaying, loopEnabled, loopEndBeat, loopStartBeat, stopPlayback, tempoBpm, totalBeats]);
 
     useEffect(() => {
         return () => {
@@ -945,19 +1101,57 @@ export function TimelinePanel() {
         };
     }, []);
 
-    const handleKeyframePointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>, trackId: string, keyframeId: string) => {
+    const handleKeyframePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>, trackId: string, keyframeId: string, isClip: boolean) => {
         const trackExists = trackIndexById.has(trackId);
         if (!trackExists) return;
 
         event.preventDefault();
         event.stopPropagation();
-        dragStateRef.current = {
-            pointerId: event.pointerId,
-            trackId,
-            keyframeId,
-        };
-        setSelectedKeyframeKeys([makeSelectionKey(trackId, keyframeId)]);
-    }, [trackIndexById]);
+        if (isClip) {
+            const key = makeSelectionKey(trackId, keyframeId);
+            if (!selectedKeyframeKeySet.has(key)) {
+                setSelectedKeyframeKeys([key]);
+            }
+            return;
+        }
+        startDragFromKeyframe(event.pointerId, event.clientX, event.clientY, trackId, keyframeId);
+    }, [selectedKeyframeKeySet, startDragFromKeyframe, trackIndexById]);
+
+    const handleClipBarPointerDown = useCallback((
+        event: ReactPointerEvent<HTMLDivElement>,
+        trackId: string,
+        keyframeId: string,
+    ) => {
+        const trackExists = trackIndexById.has(trackId);
+        if (!trackExists) return;
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        startDragFromKeyframe(event.pointerId, event.clientX, event.clientY, trackId, keyframeId);
+    }, [startDragFromKeyframe, trackIndexById]);
+
+    const handleKeyframeDoubleClick = useCallback((event: ReactMouseEvent<HTMLElement>, trackId: string, keyframeId: string) => {
+        event.preventDefault();
+        event.stopPropagation();
+        convertKeyframeToClip(trackId, keyframeId);
+    }, [convertKeyframeToClip]);
+
+    const handleSelectKeyframe = useCallback((event: ReactMouseEvent<HTMLElement>, trackId: string, keyframeId: string) => {
+        const key = makeSelectionKey(trackId, keyframeId);
+        if (event.ctrlKey || event.metaKey || event.shiftKey) {
+            setSelectedKeyframeKeys((current) => {
+                const next = new Set(current);
+                if (next.has(key)) {
+                    next.delete(key);
+                } else {
+                    next.add(key);
+                }
+                return Array.from(next);
+            });
+            return;
+        }
+        setSelectedKeyframeKeys([key]);
+    }, []);
 
     const handleTimelineBackgroundClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
         if ((event.target as HTMLElement).dataset.keyframe === "true") return;
@@ -966,12 +1160,45 @@ export function TimelinePanel() {
         seekPlayheadAndApply(beat);
     }, [clientXToBeat, seekPlayheadAndApply, snapBeat]);
 
+    const handleTrackPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>, trackId: string) => {
+        void trackId;
+        if ((event.target as HTMLElement).dataset.keyframe === "true") return;
+        if (event.button !== 0) return;
+        if (canCreateRecordedKeyframe) return;
+
+        const start = clientToTimelinePosition(event.clientX, event.clientY);
+        if (!start) return;
+        event.preventDefault();
+        event.stopPropagation();
+
+        marqueeRef.current = {
+            pointerId: event.pointerId,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            startX: start.x,
+            startY: start.y,
+            additive: event.ctrlKey || event.metaKey || event.shiftKey,
+            moved: false,
+        };
+        setSelectionRect({
+            x1: start.x,
+            y1: start.y,
+            x2: start.x,
+            y2: start.y,
+        });
+    }, [canCreateRecordedKeyframe, clientToTimelinePosition]);
+
     const handleTrackClick = useCallback((event: ReactMouseEvent<HTMLDivElement>, trackId: string) => {
+        if (suppressTrackClickRef.current) {
+            suppressTrackClickRef.current = false;
+            return;
+        }
         if ((event.target as HTMLElement).dataset.keyframe === "true") return;
         if (event.button !== 0) return;
         if (!canCreateRecordedKeyframe) {
             const beat = snapBeat(clientXToBeat(event.clientX));
             seekPlayheadAndApply(beat);
+            setSelectedKeyframeKeys([]);
             return;
         }
         const beat = snapBeat(clientXToBeat(event.clientX));
@@ -1001,6 +1228,78 @@ export function TimelinePanel() {
         });
     }, []);
 
+    useEffect(() => {
+        const handlePointerMove = (event: PointerEvent) => {
+            const marquee = marqueeRef.current;
+            if (!marquee || marquee.pointerId !== event.pointerId) return;
+            const current = clientToTimelinePosition(event.clientX, event.clientY);
+            if (!current) return;
+
+            const moved = Math.abs(event.clientX - marquee.startClientX) > 3
+                || Math.abs(event.clientY - marquee.startClientY) > 3;
+            marquee.moved = marquee.moved || moved;
+            setSelectionRect({
+                x1: marquee.startX,
+                y1: marquee.startY,
+                x2: current.x,
+                y2: current.y,
+            });
+        };
+
+        const handlePointerUp = (event: PointerEvent) => {
+            const marquee = marqueeRef.current;
+            if (!marquee || marquee.pointerId !== event.pointerId) return;
+            marqueeRef.current = null;
+
+            const current = clientToTimelinePosition(event.clientX, event.clientY);
+            if (!current) {
+                setSelectionRect(null);
+                return;
+            }
+
+            if (!marquee.moved) {
+                const beat = snapBeat(clientXToBeat(event.clientX));
+                seekPlayheadAndApply(beat);
+                setSelectedKeyframeKeys([]);
+                suppressTrackClickRef.current = true;
+                setSelectionRect(null);
+                return;
+            }
+
+            const rect: SelectionRect = {
+                x1: marquee.startX,
+                y1: marquee.startY,
+                x2: current.x,
+                y2: current.y,
+            };
+            const hits = computeRectSelectionKeys(rect);
+            setSelectedKeyframeKeys((existing) => {
+                if (!marquee.additive) return hits;
+                const next = new Set(existing);
+                hits.forEach((key) => {
+                    if (next.has(key)) {
+                        next.delete(key);
+                    } else {
+                        next.add(key);
+                    }
+                });
+                return Array.from(next);
+            });
+            suppressTrackClickRef.current = true;
+            setSelectionRect(null);
+        };
+
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", handlePointerUp);
+        window.addEventListener("pointercancel", handlePointerUp);
+
+        return () => {
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", handlePointerUp);
+            window.removeEventListener("pointercancel", handlePointerUp);
+        };
+    }, [clientToTimelinePosition, clientXToBeat, computeRectSelectionKeys, seekPlayheadAndApply, snapBeat]);
+
     const openTimelineContextMenu = useCallback((event: ReactMouseEvent<HTMLElement>, trackId: string | null, keyframeId: string | null) => {
         event.preventDefault();
         event.stopPropagation();
@@ -1019,6 +1318,25 @@ export function TimelinePanel() {
         const beat = snapBeat(clientXToBeat(clientX));
         seekPlayheadAndApply(beat);
     }, [clientXToBeat, seekPlayheadAndApply, snapBeat]);
+
+    const handleClipResizePointerDown = useCallback((
+        event: ReactPointerEvent<HTMLDivElement>,
+        trackId: string,
+        keyframeId: string,
+        edge: "start" | "end",
+    ) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        clipResizeRef.current = {
+            pointerId: event.pointerId,
+            trackId,
+            keyframeId,
+            edge,
+        };
+        const beat = snapBeat(clientXToBeat(event.clientX));
+        resizeClipEdge(trackId, keyframeId, edge, beat);
+    }, [clientXToBeat, resizeClipEdge, snapBeat]);
 
     const handlePlayheadPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
         event.preventDefault();
@@ -1050,6 +1368,31 @@ export function TimelinePanel() {
             window.removeEventListener("pointercancel", handlePointerUp);
         };
     }, [updatePlayheadFromClientX]);
+
+    useEffect(() => {
+        const handlePointerMove = (event: PointerEvent) => {
+            const resizeState = clipResizeRef.current;
+            if (!resizeState || resizeState.pointerId !== event.pointerId) return;
+            const beat = snapBeat(clientXToBeat(event.clientX));
+            resizeClipEdge(resizeState.trackId, resizeState.keyframeId, resizeState.edge, beat);
+        };
+
+        const handlePointerUp = (event: PointerEvent) => {
+            const resizeState = clipResizeRef.current;
+            if (!resizeState || resizeState.pointerId !== event.pointerId) return;
+            clipResizeRef.current = null;
+        };
+
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", handlePointerUp);
+        window.addEventListener("pointercancel", handlePointerUp);
+
+        return () => {
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", handlePointerUp);
+            window.removeEventListener("pointercancel", handlePointerUp);
+        };
+    }, [clientXToBeat, resizeClipEdge, snapBeat]);
 
     const updateLoopEdgeFromClientX = useCallback((clientX: number, edge: "start" | "end") => {
         const beat = snapBeat(clientXToBeat(clientX));
@@ -1104,75 +1447,19 @@ export function TimelinePanel() {
 
     return (
         <main className="flex h-full min-h-0 flex-col gap-px">
-            <div className="flex h-6 shrink-0 items-center gap-px text-[11px]">
-                <button
-                    type="button"
-                    className={`bg-module h-full px-2 cursor-pointer text-gray-300 active:bg-module-1 border-0 border-t-2 items-center flex ${isPlaying ? "border-emerald-300" : ""}`}
-                    onClick={() => setIsPlaying((playing) => !playing)}
-                    title={isPlaying ? "Pause" : "Play"}
-                >
-                    <span className="material-symbols-outlined filled text-[16px]!">
-                        play_pause
-                    </span>
-                </button>
-                <button
-                    type="button"
-                    className="bg-module h-full px-2 cursor-pointer text-gray-300 active:bg-module-1 border-0 border-t-2 items-center flex active:border-red-400"
-                    onClick={() => stopPlayback(true)}
-                    title="Stop"
-                >
-                    <span className="material-symbols-outlined filled text-[16px]!">
-                        stop
-                    </span>
-                </button>
-                <button
-                    type="button"
-                    className={`bg-module h-full px-2 cursor-pointer text-gray-300 active:bg-module-1 border-0 border-t-2 items-center flex ${loopEnabled ? "border-emerald-300 text-emerald-300" : ""} active:bg-module-1`}
-                    onClick={() => setLoopEnabled((current) => !current)}
-                    title="Loop"
-                >
-                    <span className="material-symbols-outlined text-[16px]!">
-                        repeat
-                    </span>
-                </button>
-                <div className="bg-module flex h-full min-w-32 items-center px-2 font-mono text-gray-300">
-                    {formatTransport(playheadDisplay)}
-                </div>
-                <label className="bg-module flex h-full items-center gap-2 px-2 text-gray-300">
-                    <span className="font-semibold">BPM</span>
-                    <input
-                        type="number"
-                        min={MIN_BPM}
-                        max={MAX_BPM}
-                        value={tempoBpm}
-                        onChange={(event) => {
-                            const parsed = Number(event.target.value);
-                            if (!Number.isFinite(parsed)) return;
-                            setTempoBpm(clamp(Math.round(parsed), MIN_BPM, MAX_BPM));
-                        }}
-                        className="w-14 bg-transparent text-right outline-none"
-                    />
-                </label>
-                <div className="module-1 flex-1 h-full"></div>
-                <label className="bg-module flex h-full items-center gap-2 px-2 text-gray-300">
-                    <span className="font-semibold">Zoom</span>
-                    <input
-                        type="range"
-                        min={MIN_ZOOM}
-                        max={MAX_ZOOM}
-                        step={0.05}
-                        value={zoom}
-                        onChange={(event) => {
-                            const parsed = Number(event.target.value);
-                            if (!Number.isFinite(parsed)) return;
-                            setZoom(clamp(parsed, MIN_ZOOM, MAX_ZOOM));
-                        }}
-                    />
-                    <span className="w-10 text-right font-mono text-[10px] text-gray-400">
-                        {toSnapLabel(gridStep)}
-                    </span>
-                </label>
-            </div>
+            <TimelineControls
+                isPlaying={isPlaying}
+                loopEnabled={loopEnabled}
+                playheadDisplay={playheadDisplay}
+                tempoBpm={tempoBpm}
+                zoom={zoom}
+                gridStep={gridStep}
+                onTogglePlay={() => setIsPlaying((playing) => !playing)}
+                onStop={() => stopPlayback(true)}
+                onToggleLoop={() => setLoopEnabled((current) => !current)}
+                onTempoChange={setTempoBpm}
+                onZoomChange={setZoom}
+            />
 
             <div
                 ref={scrollRef}
@@ -1212,120 +1499,63 @@ export function TimelinePanel() {
                         })}
                     </div>
 
-                    <div
-                        className="sticky top-0 z-30 flex border-b border-gray-700/70 bg-[#131519]/95 backdrop-blur-[1px]"
-                        style={{ width: contentWidth, height: RULER_HEIGHT }}
-                        onClick={handleTimelineBackgroundClick}
-                    >
-                        <div className="sticky left-0 z-40 flex h-full w-[176px] items-center border-r border-gray-700/80 bg-module px-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-                        </div>
-                        <div className="relative h-full" style={{ width: timelineWidth }}>
-                            {barMarkers.map((marker) => (
-                                <div
-                                    key={`bar-${marker.beat}`}
-                                    className="absolute top-1 flex items-center gap-1 text-[10px] text-gray-300"
-                                    style={{ left: (marker.beat * pxPerBeat) + 3 }}
-                                >
-                                    <span className="font-semibold">{marker.label}</span>
-                                </div>
-                            ))}
-                            {loopEnabled && (
-                                <div
-                                    className="absolute inset-y-0 border border-emerald-400/40 bg-emerald-500/10"
-                                    style={{
-                                        left: loopStartBeat * pxPerBeat,
-                                        width: Math.max(2, (loopEndBeat - loopStartBeat) * pxPerBeat),
-                                    }}
-                                >
-                                    <div
-                                        className="absolute inset-y-0 left-0 w-2 -translate-x-1/2 cursor-ew-resize bg-emerald-300/45"
-                                        onPointerDown={(event) => handleLoopEdgePointerDown(event, "start")}
-                                        onClick={(event) => event.stopPropagation()}
-                                        title="Resize loop start"
-                                    />
-                                    <div
-                                        className="absolute inset-y-0 right-0 w-2 translate-x-1/2 cursor-ew-resize bg-emerald-300/45"
-                                        onPointerDown={(event) => handleLoopEdgePointerDown(event, "end")}
-                                        onClick={(event) => event.stopPropagation()}
-                                        title="Resize loop end"
-                                    />
-                                </div>
-                            )}
-                        </div>
-                    </div>
+                    <TimelineRuler
+                        contentWidth={contentWidth}
+                        timelineWidth={timelineWidth}
+                        pxPerBeat={pxPerBeat}
+                        barMarkers={barMarkers}
+                        loopEnabled={loopEnabled}
+                        loopStartBeat={loopStartBeat}
+                        loopEndBeat={loopEndBeat}
+                        onBackgroundClick={handleTimelineBackgroundClick}
+                        onLoopEdgePointerDown={handleLoopEdgePointerDown}
+                    />
 
-                    {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                        const track = tracks[virtualRow.index];
-                        if (!track) return null;
+                    <TimelineRows
+                        virtualRows={rowVirtualizer.getVirtualItems()}
+                        tracks={tracks}
+                        contentWidth={contentWidth}
+                        timelineWidth={timelineWidth}
+                        pxPerBeat={pxPerBeat}
+                        visibleStartBeat={visibleStartBeat}
+                        visibleEndBeat={visibleEndBeat}
+                        hoverPreview={hoverPreview}
+                        canCreateRecordedKeyframe={canCreateRecordedKeyframe}
+                        selectedKeyframeKeySet={selectedKeyframeKeySet}
+                        onTrackClick={handleTrackClick}
+                        onTrackPointerDown={handleTrackPointerDown}
+                        onTrackMouseMove={handleTrackMouseMove}
+                        onTrackMouseLeave={handleTrackMouseLeave}
+                        onTrackContextMenu={openTimelineContextMenu}
+                        onSelectKeyframe={handleSelectKeyframe}
+                        onKeyframePointerDown={handleKeyframePointerDown}
+                        onClipBarPointerDown={handleClipBarPointerDown}
+                        onKeyframeDoubleClick={handleKeyframeDoubleClick}
+                        onClipResizePointerDown={handleClipResizePointerDown}
+                        onAddClipPoint={addClipPoint}
+                        onRemoveClipPoint={removeClipPoint}
+                        onMoveClipPoint={moveClipPoint}
+                    />
 
-                        const keyframesInView = track.keyframes.filter(
-                            (kf) => kf.beat >= visibleStartBeat && kf.beat <= visibleEndBeat,
-                        );
-
-                        return (
-                            <div
-                                key={virtualRow.key}
-                                className="absolute left-0 top-0 flex border-b border-gray-700/70"
-                                style={{
-                                    width: contentWidth,
-                                    height: virtualRow.size,
-                                    transform: `translateY(${virtualRow.start}px)`,
-                                }}
-                            >
-                                <div className="sticky left-0 z-20 flex h-full w-[176px] shrink-0 flex-col justify-center border-r border-gray-700/80 bg-module px-2">
-                                    <div className="truncate text-[11px] font-semibold text-gray-200">{track.name}</div>
-                                    <div className="text-[10px] text-gray-500">Keyframes: {track.keyframes.length}</div>
-                                </div>
-                                <div
-                                    className="relative h-full cursor-crosshair"
-                                    style={{ width: timelineWidth }}
-                                    onClick={(event) => handleTrackClick(event, track.id)}
-                                    onMouseMove={(event) => handleTrackMouseMove(event, track.id)}
-                                    onMouseLeave={() => handleTrackMouseLeave(track.id)}
-                                    onContextMenu={(event) => openTimelineContextMenu(event, track.id, null)}
-                                >
-                                    <div className="pointer-events-none absolute left-0 right-0 top-1/2 h-px bg-gray-500/30" />
-                                    {hoverPreview?.trackId === track.id && (
-                                        <div
-                                            className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white bg-white/35"
-                                            style={{
-                                                left: hoverPreview.beat * pxPerBeat,
-                                                top: valueToY(KEYFRAME_VERTICAL_VALUE),
-                                            }}
-                                        />
-                                    )}
-                                    {keyframesInView.map((keyframe) => {
-                                        const selected = selectedKeyframeKeySet.has(makeSelectionKey(track.id, keyframe.id));
-                                        return (
-                                            <button
-                                                key={keyframe.id}
-                                                type="button"
-                                                data-keyframe="true"
-                                                className="absolute size-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white bg-white"
-                                                style={{
-                                                    left: keyframe.beat * pxPerBeat,
-                                                    top: valueToY(KEYFRAME_VERTICAL_VALUE),
-                                                    boxShadow: selected ? "0 0 0 2px rgba(248,250,252,0.9)" : undefined,
-                                                }}
-                                                onClick={(event) => {
-                                                    event.stopPropagation();
-                                                    setSelectedKeyframeKeys([makeSelectionKey(track.id, keyframe.id)]);
-                                                }}
-                                                onPointerDown={(event) => handleKeyframePointerDown(event, track.id, keyframe.id)}
-                                                onContextMenu={(event) => openTimelineContextMenu(event, track.id, keyframe.id)}
-                                                title={`${track.name} @ ${formatTransport(keyframe.beat)}`}
-                                            />
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        );
-                    })}
+                    {selectionRect && (
+                        <div
+                            className="pointer-events-none absolute z-50 border border-sky-300/85 bg-sky-300/10"
+                            style={{
+                                left: LEFT_GUTTER_WIDTH + Math.min(selectionRect.x1, selectionRect.x2),
+                                top: RULER_HEIGHT + Math.min(selectionRect.y1, selectionRect.y2),
+                                width: Math.max(1, Math.abs(selectionRect.x2 - selectionRect.x1)),
+                                height: Math.max(1, Math.abs(selectionRect.y2 - selectionRect.y1)),
+                            }}
+                        />
+                    )}
 
                     <div
                         ref={playheadLineRef}
-                        className="absolute top-0 bottom-0 z-40 w-[2px] cursor-ew-resize bg-red-400/95"
-                        style={{ transform: `translateX(${LEFT_GUTTER_WIDTH}px)` }}
+                        className="absolute bottom-0 z-40 w-[2px] cursor-ew-resize bg-red-400/95"
+                        style={{
+                            top: RULER_HEIGHT,
+                            transform: `translateX(${LEFT_GUTTER_WIDTH}px)`,
+                        }}
                         onPointerDown={handlePlayheadPointerDown}
                         onClick={(event) => event.stopPropagation()}
                     >
