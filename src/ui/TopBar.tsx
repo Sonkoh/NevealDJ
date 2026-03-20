@@ -1,12 +1,15 @@
-import {NavSelect} from "@/components/NavSelect";
+import { NavSelect } from "@/components/NavSelect";
 import { useConfig, config } from "@/config/ConfigContext";
 import { isDeckCount } from "@/config/config";
 import { invoke } from "@/tauri/invoke";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useFullscreen } from "@/hooks/useFullScreen";
 import { useI18n } from "../i18n";
-import { type MouseEvent, useEffect, useMemo, useRef } from "react";
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useMaximized } from "@/hooks/useMaximized";
+import RekordboxSyncWindow from "@/config/RekordboxSyncWindow";
+import ConfigWindow from "@/config/ConfigWindow";
+import { useLighting } from "@/lighting/Context";
 
 function TopBarCountDeckSelector() {
     const { t } = useI18n();
@@ -54,7 +57,7 @@ function TopBarModeSelector({ mode, setMode }: { mode: any, setMode: any }) {
                             data-tauri-drag-region="false"
                             type="button"
                             onClick={() => setMode(btn.key)}
-                            className={`no-drag bg-module border-0 border-t-2 text-sm px-4 cursor-pointer flex items-center justify-center h-full ${_%2==0?"float-end":null} ${active
+                            className={`no-drag bg-module border-0 border-t-2 text-sm px-4 cursor-pointer flex items-center justify-center h-full ${_ % 2 == 0 ? "float-end" : null} ${active
                                 ? "border-emerald-400 text-emerald-200"
                                 : "border-transparent text-gray-500 hover:text-gray-300"
                                 }`}
@@ -178,10 +181,31 @@ function TopBarButtons({ isMac }: { isMac: boolean }) {
     );
 }
 
-function TopBar({ mode, setMode, onOpenConfig }: { mode: any, setMode: any, onOpenConfig: () => void }) {
+function TopBar({ mode, setMode }: { mode: any, setMode: any }) {
     const { t } = useI18n();
     const isWindows = useMemo(() => /Windows/i.test(navigator.userAgent), []);
     const isMac = useMemo(() => /Mac/i.test(navigator.userAgent), []);
+    const { rekordboxVersion } = useLighting();
+    const [rekordboxConfigOpen, setRekordboxConfigOpen] = useState<boolean>(false);
+
+    const onOpenRekordboxConfig = () => {
+        setRekordboxConfigOpen(true);
+    };
+
+    const handleCloseRekordbox = () => {
+        setRekordboxConfigOpen(false)
+    }
+
+    const [configOpen, setConfigOpen] = useState(false);
+
+    const handleOpenConfig = () => {
+        setConfigOpen(true);
+    };
+
+    const handleCloseConfig = () => {
+        setConfigOpen(false);
+    };
+
     const handleMouseDown = async (event: MouseEvent<HTMLDivElement>) => {
         if (event.button !== 0) return;
         const target = event.target as HTMLElement | null;
@@ -193,31 +217,46 @@ function TopBar({ mode, setMode, onOpenConfig }: { mode: any, setMode: any, onOp
             // ignore
         }
     };
+
     return (
-        <div
-            className="module-1 h-[27px] grid grid-cols-[1fr_auto_1fr] select-none drag-region"
-            data-tauri-drag-region
-            style={{ WebkitAppRegion: "drag" }}
-            onMouseDown={handleMouseDown}
-        >
-            <div className="px-2 flex gap-2 items-center">
-                <TopBarAppTitle title={useMemo(() => { return t("app.name") }, [t])} isMac={isMac} isWindows={isWindows} />
-                <TopBarCountDeckSelector />
-                <button
-                    data-tauri-drag-region="false"
-                    type="button"
-                    onClick={onOpenConfig}
-                    className="no-drag border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.8em] cursor-pointer relative top-px"
-                    style={{ WebkitAppRegion: "no-drag" }}
-                >
-                    {useMemo(() => { return t("topbar.config") }, [t])}
-                </button>
+        <>
+            <div
+                className="module-1 h-[27px] grid grid-cols-[1fr_auto_1fr] select-none drag-region"
+                data-tauri-drag-region
+                style={{ WebkitAppRegion: "drag" }}
+                onMouseDown={handleMouseDown}
+            >
+                <div className="px-2 flex gap-2 items-center">
+                    <TopBarAppTitle title={useMemo(() => { return t("app.name") }, [t])} isMac={isMac} isWindows={isWindows} />
+                    <TopBarCountDeckSelector />
+                    <button
+                        data-tauri-drag-region="false"
+                        type="button"
+                        onClick={handleOpenConfig}
+                        className="no-drag border-0 outline-0 bg-transparent appearance-none text-gray-600 hover:text-gray-400 font-bold text-[.8em] cursor-pointer relative top-px"
+                        style={{ WebkitAppRegion: "no-drag" }}
+                    >
+                        {useMemo(() => { return t("topbar.config") }, [t])}
+                    </button>
+                    <button
+                        data-tauri-drag-region="false"
+                        type="button"
+                        onClick={onOpenRekordboxConfig}
+                        style={{ WebkitAppRegion: "no-drag" }}
+                        className="no-drag bg-white/10 px-2 flex items-center h-full cursor-pointer hover:bg-white/20 gap-1"
+                    >
+                        <img src="./rekordbox.png" className="size-5" />
+                        <span className={`text-[.7em] relative top-0.5 ${rekordboxVersion ? "text-green-400" : "text-red-500"}`}>{rekordboxVersion ? "CONNECTED" : "DISCONNECTED"}</span>
+                    </button>
+                </div>
+                <TopBarModeSelector mode={mode} setMode={setMode} />
+                <div>
+                    <TopBarButtons isMac={isMac} />
+                </div>
             </div>
-            <TopBarModeSelector mode={mode} setMode={setMode} />
-            <div>
-                <TopBarButtons isMac={isMac} />
-            </div>
-        </div>
+            <ConfigWindow open={configOpen} onClose={handleCloseConfig} />
+            <RekordboxSyncWindow open={rekordboxConfigOpen} onClose={handleCloseRekordbox} />
+        </>
     );
 }
 

@@ -13,6 +13,7 @@ import { appConfigDir, join } from "@tauri-apps/api/path";
 import { mkdir, readDir, readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { useNotify } from "@/notifications/NotificationsContext";
 import { EMPTY_SCENE, normalizeScene, serializeScene, type SceneData, type SceneRaw, type SceneDevice } from "@/lighting/scenes/SceneSystem";
+import { invoke } from "@/tauri/invoke";
 import type { ChannelType } from "./devices/Channel";
 
 type SceneEntry = {
@@ -34,6 +35,13 @@ export type CueEntry = {
 
 type RecordingState = false | RecordingEntry[];
 type CueMap = Record<string, CueEntry[]>;
+type RekordboxVersion = "6.8.5" | "7.2.2";
+
+export type RekordboxDeckTime = {
+  deck: number;
+  elapsedSeconds: number;
+  trackTitle: string;
+};
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
@@ -102,6 +110,8 @@ type LightingContextValue = {
   saveCue: (index: number, records: RecordingEntry[]) => Promise<void>;
   recording: RecordingState;
   setRecording: Dispatch<SetStateAction<RecordingState>>;
+  rekordboxVersion: RekordboxVersion | null;
+  rekordboxDeckTimes: RekordboxDeckTime[];
 };
 
 type DeviceSelectionStore = {
@@ -260,6 +270,8 @@ export function LightingProvider({ children }: { children: ReactNode }) {
   const [sceneLoading, setSceneLoading] = useState(false);
   const [cues, setCues] = useState<CueMap>({});
   const [recording, setRecording] = useState<RecordingState>(false);
+  const [rekordboxVersion, setRekordboxVersion] = useState<RekordboxVersion | null>(null);
+  const [rekordboxDeckTimes, setRekordboxDeckTimes] = useState<RekordboxDeckTime[]>([]);
   const deviceSelectionStoreRef = useRef<DeviceSelectionStore | null>(null);
   const inspectorStoreRef = useRef<InspectorStore | null>(null);
   if (!inspectorStoreRef.current) {
@@ -382,6 +394,68 @@ export function LightingProvider({ children }: { children: ReactNode }) {
     inspectorStore.clear();
   }, [selectedScenePath, deviceSelectionStore, inspectorStore]);
 
+  useEffect(() => {
+    let active = true;
+
+    const syncRekordboxVersion = async () => {
+      try {
+        const response = await invoke<string | null>("get_rekordbox_version");
+        if (!active) return;
+        const normalized = response === "6.8.5" || response === "7.2.2"
+          ? response
+          : null;
+        setRekordboxVersion((current) => (current === normalized ? current : normalized));
+      } catch {
+        if (!active) return;
+        setRekordboxVersion(null);
+      }
+    };
+
+    void syncRekordboxVersion();
+    const intervalId = setInterval(() => {
+      void syncRekordboxVersion();
+    }, 2000);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    if (!rekordboxVersion) {
+      setRekordboxDeckTimes([]);
+      return () => {
+        active = false;
+      };
+    }
+
+    const syncDeckTimes = async () => {
+      try {
+        const response = await invoke<RekordboxDeckTime[]>("get_rekordbox_deck_times", {
+          version: rekordboxVersion,
+        });
+        if (!active) return;
+        setRekordboxDeckTimes(Array.isArray(response) ? response : []);
+      } catch {
+        if (!active) return;
+        setRekordboxDeckTimes([]);
+      }
+    };
+
+    void syncDeckTimes();
+    const intervalId = setInterval(() => {
+      void syncDeckTimes();
+    }, 600);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+    };
+  }, [rekordboxVersion]);
+
   const value = useMemo(
     () => ({
       scenesDir,
@@ -398,8 +472,10 @@ export function LightingProvider({ children }: { children: ReactNode }) {
       saveCue,
       recording,
       setRecording,
+      rekordboxVersion,
+      rekordboxDeckTimes,
     }),
-    [scenesDir, scenes, selectedScenePath, editMode, refreshScenes, sceneData, sceneLoading, saveScene, cues, saveCue, recording],
+    [scenesDir, scenes, selectedScenePath, editMode, refreshScenes, sceneData, sceneLoading, saveScene, cues, saveCue, recording, rekordboxVersion, rekordboxDeckTimes],
   );
 
   return (

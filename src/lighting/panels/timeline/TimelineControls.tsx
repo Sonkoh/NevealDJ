@@ -1,3 +1,4 @@
+import Fader from "@/components/Fader";
 import {
     MAX_BPM,
     MAX_ZOOM,
@@ -65,7 +66,7 @@ export function TimelineControls({
                     repeat
                 </span>
             </button>
-            <div className="bg-module flex h-full min-w-32 items-center px-2 font-mono text-gray-300">
+            <div className="bg-module flex h-full items-center px-2 font-mono text-gray-300">
                 {formatTransport(playheadDisplay)}
             </div>
             <label className="bg-module flex h-full items-center gap-2 px-2 text-gray-300">
@@ -80,27 +81,26 @@ export function TimelineControls({
                         if (!Number.isFinite(parsed)) return;
                         onTempoChange(clamp(Math.round(parsed), MIN_BPM, MAX_BPM));
                     }}
-                    className="w-14 bg-transparent text-right outline-none"
+                    className="bg-transparent text-right outline-none"
                 />
             </label>
             <div className="module-1 flex-1 h-full"></div>
-            <label className="bg-module flex h-full items-center gap-2 px-2 text-gray-300">
+            <label className="bg-module flex h-full items-center gap-2 px-2 text-gray-300 w-48">
                 <span className="font-semibold">Zoom</span>
-                <input
-                    type="range"
+                <span className="font-mono text-[10px] text-gray-500">{toSnapLabel(gridStep)}</span>
+                <Fader
+                    orientation="horizontal"
+                    className="w-full! max-w-full!"
                     min={MIN_ZOOM}
                     max={MAX_ZOOM}
-                    step={0.05}
+                    height="100%"
                     value={zoom}
-                    onChange={(event) => {
-                        const parsed = Number(event.target.value);
+                    onChange={(next) => {
+                        const parsed = Number(next);
                         if (!Number.isFinite(parsed)) return;
                         onZoomChange(clamp(parsed, MIN_ZOOM, MAX_ZOOM));
                     }}
                 />
-                <span className="w-10 text-right font-mono text-[10px] text-gray-400">
-                    {toSnapLabel(gridStep)}
-                </span>
             </label>
         </div>
     );

@@ -63,7 +63,9 @@ pub fn run() {
         lighting::commands::state::get_lighting_state,
         lighting::commands::state::set_lighting_state,
         lighting::commands::channels::get_lighting_channels,
-        lighting::commands::channels::set_lighting_channels
+        lighting::commands::channels::set_lighting_channels,
+        lighting::commands::rekordbox::get_rekordbox_version,
+        lighting::commands::rekordbox::get_rekordbox_deck_times
     ]);
 
     builder

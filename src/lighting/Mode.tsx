@@ -1,12 +1,7 @@
-import { LightingProvider } from "./Context";
 import LightingPanels from "./Panels";
 
 function LightingMode() {
-  return (
-    <LightingProvider>
-      <LightingPanels />
-    </LightingProvider>
-  );
+  return <LightingPanels />;
 }
 
 export default LightingMode;
