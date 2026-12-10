@@ -229,17 +229,23 @@ float beamSingle(vec2 q) {
 }
 
 float beamProfile(vec2 q) {
-  int n = int(fD.y + 0.5);
-  if (n > 8) n = 8;
-  if (n < 2) return beamSingle(q);
-  float s = 0.0;
-  float step = 6.2831853 / float(n);
-  for (int i = 0; i < 8; i++) {
-    if (i >= n) break;
-    float a = fD.z + float(i) * step;
-    s += beamSingle(q - fE.z * vec2(cos(a), sin(a)));
+  // single exit point: early returns + loop breaks trigger an HLSL "uninitialized variable" warning on ANGLE/D3D
+  int n = clamp(int(fD.y + 0.5), 1, 8);
+  float r = 0.0;
+  if (n < 2) {
+    r = beamSingle(q);
+  } else {
+    float s = 0.0;
+    float stp = 6.2831853 / float(n);
+    for (int i = 0; i < 8; i++) {
+      if (i < n) {
+        float a = fD.z + float(i) * stp;
+        s += beamSingle(q - fE.z * vec2(cos(a), sin(a)));
+      }
+    }
+    r = s * (1.6 / float(n));
   }
-  return s * (1.6 / float(n));
+  return r;
 }
 `;
 

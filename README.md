@@ -1,0 +1,50 @@
+# Neveal 3
+
+Controlador de iluminación DMX y pantallas con visualizador 3D en tiempo real. Es una app de escritorio hecha con Tauri 2, TypeScript y Rust.
+
+- **Construir:** armas el escenario (truss, tarimas, pantallas LED, público) y agregas equipos reales de cualquier marca, tomados de la Open Fixture Library (653 modelos). Además hay 16 genéricos Neveal.
+- **Programar:** controlas las luces con valores reales (colores, grados, Hz, gobos, prismas) en vez de canales 0–255. Puedes seleccionar por FID (`1 thru 10 + 15`), apuntar luces a un punto del escenario, usar 21 plantillas de efectos y abanicos, y guardar presets.
+- **Show:** cue lists con tracking, executors con fader y GO/ATRÁS/FLASH, una grilla de lanzamiento, TAP de tempo, gran master y blackout.
+- **Media:** pantallas LED con videos, imágenes y generadores, capas y FX. Se envían a pantalla completa en otros monitores y sirven como fuente de pixel mapping.
+- **Salida DMX** en un hilo dedicado de Rust, por Enttec DMX USB Pro (o compatibles), Enttec Open DMX / FTDI, Art-Net o sACN.
+- **Rendimiento:** con 1000 cabezas móviles con haz volumétrico, humo y láseres se mantiene en 60 fps en una GPU media. El motor tarda ~1 ms por ciclo.
+
+## Requisitos
+
+- Node 24 o superior
+- Rust 1.92 o superior (MSVC en Windows)
+- WebView2 (ya viene en Windows 11)
+
+## Uso
+
+```bash
+npm install
+npm run tauri dev        # app de escritorio en modo desarrollo
+npm run tauri build      # instalador / ejecutable de release
+npm run dev              # solo la interfaz web, en el navegador (sin DMX real)
+```
+
+Para probar todo sin armar nada, usa **Archivo → Cargar show de demostración**.
+
+### Controles del visor 3D
+
+- **Clic derecho + WASD:** volar. **Q/E:** bajar/subir. **Shift:** más rápido.
+- **Botón medio o Alt + clic:** orbitar. **Rueda:** acercar o alejar.
+- **V / G / R:** seleccionar, mover, rotar. **N:** activar/desactivar snap.
+- **F1–F6:** cambiar de espacio de trabajo. **Ctrl+Z / Ctrl+S / Ctrl+D:** deshacer, guardar, duplicar.
+
+## Desarrollo
+
+```bash
+npm run typecheck                                       # TypeScript
+node --test "tests/engine/*.test.ts" "tests/viz/*.test.ts"   # tests del motor y la cinemática
+cd src-tauri && cargo test                              # tests de salida DMX
+npm run library -- --ofl <ruta-a-open-fixture-library>  # regenerar la librería de equipos
+```
+
+- **Demo del visualizador:** corre `npx vite` y abre `/viz-demo.html?n=1000&quality=high`.
+- **Arquitectura y contratos entre módulos:** ver [DESIGN.md](DESIGN.md).
+
+## Licencias
+
+La librería de equipos viene de la [Open Fixture Library](https://github.com/OpenLightingProject/open-fixture-library) (MIT); ver `public/library/LICENSE-OFL.txt`.
