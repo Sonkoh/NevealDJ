@@ -25,7 +25,7 @@ export function onVizReady(cb: (v: Visualizer | null) => void): () => void {
 }
 
 export function onVizEvent<K extends EvName>(name: K, cb: (...a: EvArgs<K>) => void): () => void {
-  const set = (listeners[name] ??= new Set()) as Set<(...a: EvArgs<K>) => void>;
+  const set = (listeners[name] ??= new Set() as never) as Set<(...a: EvArgs<K>) => void>;
   set.add(cb);
   return () => set.delete(cb);
 }

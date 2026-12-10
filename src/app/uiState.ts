@@ -1,0 +1,48 @@
+/**
+ * Small shell-level runtime state that is not part of the show document:
+ * blackout, output panic, engine/viz status, throttled viz stats, DMX output status.
+ */
+import { create } from "zustand";
+import type { VizStats } from "../viz/api.ts";
+
+export type ModuleStatus = "loading" | "ok" | "missing" | "error";
+
+export interface DmxStatusInfo {
+  ok: boolean;
+  /** short text per output (from platform.dmxStatus) */
+  outputs: { id: string; ok: boolean; text: string; fps?: number }[];
+  /** true when running without a desktop backend (browser dev) */
+  simulated: boolean;
+  raw?: unknown;
+}
+
+export interface UiState {
+  blackout: boolean;
+  /** "Blackout all outputs": send zeros on every DMX output, regardless of the engine */
+  dmxPanic: boolean;
+  /** effects speed multiplier (sent with master) */
+  fxSpeed: number;
+  engine: ModuleStatus;
+  engineError?: string;
+  viz: ModuleStatus;
+  vizError?: string;
+  vizStats: VizStats | null;
+  dmx: DmxStatusInfo | null;
+  /** last frame time from the engine (performance.now ms) for the "engine alive" indicator */
+  lastFrameAt: number;
+}
+
+export const useUi = create<UiState>(() => ({
+  blackout: false,
+  dmxPanic: false,
+  fxSpeed: 1,
+  engine: "loading",
+  viz: "loading",
+  vizStats: null,
+  dmx: null,
+  lastFrameAt: 0,
+}));
+
+export function toggleBlackout(): void {
+  useUi.setState((s) => ({ blackout: !s.blackout }));
+}

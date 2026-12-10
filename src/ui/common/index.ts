@@ -1,0 +1,21 @@
+/** Neveal common UI widgets (UI shell module). Other modules may import from here. */
+export { Icon, ICON_NAMES } from "./icons.tsx";
+export { Button, IconButton, ButtonGroup, Segmented } from "./Button.tsx";
+export { Tabs } from "./Tabs.tsx";
+export type { TabDef } from "./Tabs.tsx";
+export { Panel, Field, Empty } from "./Panel.tsx";
+export { NumberField, Vec3Field, parseNum } from "./NumberField.tsx";
+export type { EditPhase } from "./NumberField.tsx";
+export { Fader, SliderRow } from "./Fader.tsx";
+export { Select, Toggle, Checkbox, ColorSwatch, SearchInput, TextField, Kbd, Badge, SWATCHES } from "./inputs.tsx";
+export type { SelectOption } from "./inputs.tsx";
+export { Modal, DialogHost, confirmDialog, choiceDialog, promptDialog, alertDialog } from "./Modal.tsx";
+export { ContextMenuHost, openContextMenu, closeContextMenu } from "./ContextMenu.tsx";
+export type { MenuItem } from "./ContextMenu.tsx";
+export { TooltipHost, Tooltip } from "./Tooltip.tsx";
+export { Splitter } from "./Splitter.tsx";
+export { ToastHost, toast } from "./Toasts.tsx";
+export type { ToastKind } from "./Toasts.tsx";
+export { FloatingWindow, FloatingLayer, DockSlot } from "./FloatingWindow.tsx";
+export { useFloating, registerPanel, getPanel, getPanels, openFloating, closeFloating, toggleFloating } from "./floating.ts";
+export type { PanelDef, WinState } from "./floating.ts";
