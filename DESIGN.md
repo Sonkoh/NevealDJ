@@ -126,14 +126,50 @@ MediaFx) so cues/effects control them like lights.
   `list_serial_ports`, `save_text_file`, `read_text_file`, plus dialog plugin.
 - JS bridge `src/platform/index.ts` with browser fallbacks (download/upload, no DMX) so the app runs in a browser for dev/tests.
 
+## Cross-module APIs (contracts)
+
+- **Profiles** (engine module): `src/core/profile/ofl.ts` exports `parseOfl(id: string, raw: unknown): FixtureProfile`.
+  `src/core/profile/builtin.ts` exports `BUILTIN_PROFILES: Record<string, unknown>` (raw OFL-format JSON by id) with
+  at least these ids: `neveal:beam-7r`, `neveal:spot`, `neveal:wash-zoom`, `neveal:par-rgbw`, `neveal:par-rgbwauv`,
+  `neveal:pixel-bar-12`, `neveal:matrix-5x5`, `neveal:strobe`, `neveal:blinder-2`, `neveal:laser-rgb`, `neveal:smoke`,
+  `neveal:hazer`, `neveal:led-screen`, `neveal:flower`, `neveal:dimmer`, `neveal:scanner`.
+  `src/core/profile/library.ts` exports `loadLibraryIndex(): Promise<LibraryEntry[]>` (fetches `/library/index.json`),
+  `loadRawProfile(id: string): Promise<unknown>` (builtin or fetched OFL json), and
+  `profilesFromShow(raw: Record<string, unknown>): Map<string, FixtureProfile>` (cached parse).
+- **Engine**: `src/engine/Engine.ts` exports class `Engine` (pure, no worker APIs; `handle(msg: ToEngine)`,
+  `tick(nowSeconds)`), `src/engine/worker.ts` is the worker entry. `src/engine/templates.ts` exports
+  `EFFECT_TEMPLATES: { id: string; nameKey: string; family: AttrFamily; make(fixtureIds: string[]): EffectInstance }[]`.
+- **Engine access from UI**: `src/app/engineBridge.ts` (`sendToEngine`, `onEngineFrame`, `useLive`, `getLayout`).
+  The engine client `src/app/engineClient.ts` (UI shell) owns the worker and feeds the bridge, the viz and DMX output.
+- **Visualizer access**: `src/app/vizBridge.ts` (`getViz`, `onVizReady`, `onVizEvent`).
+  Implementation entry: `src/viz/Visualizer.ts` exports `createVisualizer: CreateVisualizer`.
+- **Programmer** (UI program module): `src/app/programmer.ts` zustand store mirroring programmer values
+  (fixtureId -> element -> attr -> value) + actions (`setAttr(attr, value | perFixtureFn)`, `clear()`, `applyPreset`...),
+  sending deltas with `sendToEngine`.
+- **Media**: `src/media/api.ts` (`createMediaEngine` exported by `src/media/MediaEngine.ts`);
+  `src/media/ui/MediaWorkspace.ts(x)` exports `MediaWorkspace: WorkspaceDef`;
+  `src/media/ui/OutputWindow.tsx` default-exports the component rendered when `location.hash` starts with `#/output/`.
+- **Workspaces**: `src/ui/workspace.ts` `WorkspaceDef`. Program module exports `ProgramWorkspace` and `ShowWorkspace`
+  from `src/ui/program/index.ts`. Shell module owns `BuildWorkspace`, `PatchWorkspace`, `SettingsWorkspace`.
+- **Platform**: `src/platform/index.ts` exports `platform` with: `isDesktop`, `sendDmx(universes: number[], data: Uint8Array)`,
+  `configureDmx(outputs: DmxOutput[], rateHz: number)`, `dmxStatus()`, `listSerialPorts()`, `saveShowDialog(json, suggestedName, currentPath?)`
+  -> path|null, `openShowDialog()` -> {path, json}|null, `pickMediaFile()` -> {path, url}|null, `listMonitors()`,
+  `openOutputWindow(opts)`, `closeOutputWindow(label)`.
+- Styles: `src/styles/tokens.css` CSS variables; each module ships its own CSS file imported by its components,
+  with class names prefixed by module (`nv-build-…`, `nv-prog-…`, `nv-media-…`).
+
 ## Directory ownership (parallel development)
 
 | Area | Files |
 |---|---|
-| Engine & codec & library | `src/core/profile/ofl.ts`, `src/core/profile/builtin.ts`, `src/core/codec/**`, `src/core/color.ts`, `src/engine/**` (except protocol.ts), `scripts/build-library.mjs`, `public/library/**`, `tests/engine/**` |
+| Engine & codec & library | `src/core/profile/ofl.ts`, `builtin.ts`, `library.ts`, `src/core/codec/**`, `src/core/color.ts`, `src/engine/**` (except protocol.ts), `scripts/build-library.mjs`, `public/library/**`, `tests/engine/**` |
 | Visualizer | `src/viz/**` (implements `src/viz/api.ts`), `viz-demo.html`, `tests/viz/**` |
 | Rust / platform | `src-tauri/**`, `src/platform/**` |
-| UI shell & app logic | `src/main.tsx`, `src/App.tsx`, `src/ui/**`, `src/app/**` (keep store core API), `src/styles/**`, `src/i18n/**` (keep API) |
-| Media / screens | `src/media/**` (incl. its React panels in `src/media/ui/**`), `output.html` if needed |
+| UI shell | `src/main.tsx`, `src/App.tsx`, `src/ui/shell/**`, `src/ui/common/**`, `src/ui/build/**`, `src/ui/patch/**`, `src/ui/settings/**`, `src/app/engineClient.ts`, `src/app/*` except programmer/cues files, `src/styles/app.css`, `src/i18n/shell.ts` |
+| UI program/show | `src/ui/program/**`, `src/ui/show/**`, `src/app/programmer.ts`, `src/app/cues.ts`, `src/app/selection.ts`, `src/i18n/program.ts` |
+| Media / screens | `src/media/**` (incl. `src/media/ui/**`), `src/i18n/media.ts` |
 
-Shared contract files listed above are owned by the lead; propose changes instead of silently changing them.
+Shared contract files (attributes, profile/types, layout, show/types, engine/protocol, viz/api, app/store,
+app/engineBridge, app/vizBridge, media/api, ui/workspace, i18n/index, styles/tokens.css, DESIGN.md) are owned by the
+lead; propose changes in your final report instead of changing them (tiny additive fixes are OK if unavoidable —
+report them).
