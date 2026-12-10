@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Neveal 3 — visualizer demo</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+      #viz { width: 100vw; height: 100vh; display: block; outline: none; }
+      #hud { position: fixed; left: 8px; top: 8px; color: #cfe3ff; font: 12px/1.35 ui-monospace, Consolas, monospace; background: rgba(0, 0, 0, 0.55); padding: 6px 9px; border-radius: 4px; pointer-events: none; white-space: pre; }
+      #help { position: fixed; right: 8px; bottom: 8px; color: #8aa; font: 11px/1.4 system-ui; background: rgba(0, 0, 0, 0.45); padding: 6px 9px; border-radius: 4px; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="viz" tabindex="0"></canvas>
+    <div id="hud">loading…</div>
+    <div id="help">MMB/Alt+LMB orbit · Shift+MMB pan · wheel dolly · hold RMB + WASD/QE fly · 1-6 presets · M mode cycle · Ctrl+Q quality cycle · G move gizmo</div>
+    <script type="module" src="/src/viz/demo.ts"></script>
+  </body>
+</html>
