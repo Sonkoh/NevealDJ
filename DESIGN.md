@@ -1,0 +1,139 @@
+# Neveal 2 — Architecture
+
+Neveal 2 is a desktop **lighting (DMX) + screens** control application with a real-time 3D stage
+visualizer. Users build a stage (truss, decks, LED screens, fixtures), patch real fixtures from the
+Open Fixture Library, and program them with **semantic attributes** (colour, position in degrees,
+strobe in Hz, gobos...) instead of 0-255 channels. Output goes to real fixtures through **USB-DMX
+interfaces** (Enttec DMX USB Pro protocol and Enttec Open DMX / FTDI), optionally Art-Net/sACN.
+Neveal is the **source** of DMX: there is NO DMX input.
+
+v1 (Tauri + React + three.js) died on performance: every fixture was a real `THREE.SpotLight`
+with its own materials + skinned FBX models, so 100 moving lights killed the GPU, and smoke was
+hard to do. v2 is designed for **1000+ fixtures at 60 fps on a mid-range GPU (GTX 1660 / RTX 3060)**.
+
+UI languages: Spanish (primary) and English, via `src/i18n`. UI style: hybrid (dark, modern,
+intuitive, but dense enough for big shows). Docked panels + optional floating windows + cue launcher grid.
+
+**Out of scope now:** DJ/decks/Rekordbox, automation timeline, MIDI/OSC/audio control. **Future** (keep
+architecture ready): a tracklist is analysed ahead of time, the app auto-generates shows per track, and
+at show time it syncs to the incoming audio. => the engine must be drivable by an external clock and
+programmatic cue/effect triggers (all engine control goes through `ToEngine` messages, so a future
+"show sequencer" can drive it exactly like the UI does). `Show.tracks` is reserved.
+
+## Stack
+
+| Layer | Tech |
+|---|---|
+| Desktop shell, DMX output, files, monitors | **Tauri 2** (Rust) — `src-tauri/` |
+| UI | React 19 + zustand, plain CSS (CSS variables), no UI kit |
+| Engine | TypeScript in a **dedicated Web Worker** (`src/engine/worker.ts`) |
+| Visualizer | three.js r187 used as a thin WebGL2 wrapper with a **custom deferred pipeline** (`src/viz`) |
+| Fixture library | Open Fixture Library (MIT) bundled in `public/library` by `scripts/build-library.mjs` |
+
+Code rules:
+- TypeScript strict. **All relative imports use explicit `.ts`/`.tsx` extensions** and `import type` for types
+  (tsconfig `verbatimModuleSyntax`, `erasableSyntaxOnly`) — no TS `enum`, no parameter properties, no namespaces.
+  This lets Node 24 run core/engine code directly (`node --test tests/...`) with type stripping.
+- No new npm dependencies without need. Installed: react, react-dom, three, zustand, @tauri-apps/api,
+  @tauri-apps/plugin-dialog. Do **not** run `npm install` of new packages yourself unless your task says so.
+- Hot paths (engine tick, viz frame) must not allocate: typed arrays, preallocated scratch objects, no closures
+  created per frame, no `Array.map` in loops, no React state per frame.
+- Every user-visible string goes through `t()` with keys registered for `es` and `en`.
+
+## Data model (contracts — do not change without updating every user)
+
+- `src/core/attributes.ts` — logical attributes `A` (stride `L_STRIDE`=32) and visual state `V` (stride `V_STRIDE`=32).
+- `src/core/profile/types.ts` — normalized `FixtureProfile` (parsed from OFL JSON), `VisualKind`, `Capability`...
+- `src/core/layout.ts` — `buildLayout(fixtures, profiles)` => dense global **element** indices (element = fixture head or matrix pixel).
+- `src/show/types.ts` — `Show` document (saved as `.neveal` JSON with embedded raw OFL profiles).
+- `src/engine/protocol.ts` — main thread <-> engine worker messages.
+- `src/viz/api.ts` — visualizer public API.
+- `src/app/store.ts` — zustand store core API (show, undo/redo, selection, workspace).
+- `src/i18n/index.ts` — `t()`, `useT()`, `registerMessages()`.
+
+### Data flow
+
+```
+ UI (React) ──actions──> store (Show doc, programmer mirror) ──ToEngine msgs──> ENGINE WORKER (60 Hz)
+                                                                                 │ merge: playbacks(HTP/LTP) + effects + programmer + highlight + pixelmap + GM
+                                                                                 │ ENCODE logical -> DMX bytes (per fixture compiled channel plan)
+                                                                                 │ DECODE DMX -> visual state (what the real fixture does)
+                                            <──── frame {logical, visual, dmx} (transferables, recycled)
+  main thread: viz.pushVisual(visual) | DMX bytes -> Rust (invoke raw bytes) -> USB/Art-Net thread | UI live values (throttled)
+```
+
+The visualizer consumes ONLY the decoded visual state => it shows what the real fixture would do with
+that DMX (a colour-wheel-only fixture shows the wheel colour, a fixture without zoom keeps its fixed angle, etc).
+The viz adds physics per frame: pan/tilt motor acceleration & max speed (scaled by `PTSpeed`), strobe phase,
+gobo/prism rotation phase, halogen thermal dimming lag, colour-wheel transition.
+
+### Codec (core/codec)
+Compiled once per fixture at patch time into a flat "channel plan" (closures / small structs). Per tick:
+- **Encode:** for each mode channel choose the best capability given the element's logical attributes
+  (e.g. strobe>0 picks a `ShutterStrobe Strobe` range and interpolates Hz; `Gobo`=k picks the k-th Gobo `WheelSlot`;
+  colour: additive emitters solved from target RGB (white extraction, amber/lime/UV), CMY subtractive, or nearest
+  colour-wheel/ColorPreset slot when the fixture has no mixing; pan/tilt degrees -> 16-bit).
+- **Decode:** per channel 256-entry (or range-searched for 16-bit) lookup -> capability -> visual contribution.
+
+### Engine (src/engine)
+- Programmer: dense `Float32Array values` + `Uint8Array mask` per element/attr, optional programmer fade.
+- Cue lists (tracking): a cue's target state = merge of cues[0..k] (+releases). GO fades from current playback
+  output to target with per-cue fade/delay; discrete attributes snap at 50% of the fade. Chases loop steps at a rate
+  (BPM-syncable). Fader level scales HTP intensity contribution; LTP: last activated playback wins.
+  Flash = temporary full level. Off fades out by `offFade`.
+- Effects: waveform layers on attributes, phase spread over targets (order / X / Z / radial / random), blocks,
+  groups, wings; rate in Hz or BPM-synced; `abs` or `rel` (relative to underlying value). Templates in
+  `src/engine/templates.ts` (circle, figure 8, pan sweep, tilt wave, dimmer chase/sine/random, rainbow, colour chase,
+  strobe random, ballyhoo, fly-out...).
+- Merge order per tick: defaults -> playbacks (by activation order) -> playback effects -> programmer values ->
+  programmer effects -> highlight -> pixel map -> grand master & blackout (intensity only).
+
+### Visualizer (src/viz) — performance design
+- **G-buffer pass** (MRT: albedo / normal / emissive + depth). All geometry is **instanced** & procedural:
+  one `InstancedMesh` per (visual kind, part), e.g. moving-head base / yoke / head / lens. Per-frame CPU work is
+  only writing instance matrices + per-instance colours into typed arrays.
+- **Deferred spot lights**: every active beam is ONE instance of a cone volume mesh; the fragment shader reconstructs
+  world position from depth, applies cone falloff, gobo (texture array), prism facets, distance attenuation, N·L
+  into an HDR light buffer with additive blending. Cost ~ screen area of cones, not lights×pixels. No shadow maps.
+- **Volumetric beams**: same instance data, half-resolution pass, analytic ray/cone intersection + short ray-march
+  (8–16 steps) sampling a **3D haze density texture**, gobo pattern & prism visible in haze, depth-clipped
+  against the scene. One draw call for all beams.
+- **Haze / smoke**: low-res 3D density grid (e.g. 64×24×64) over the stage; smoke machines emit CPU particles that
+  splat into the grid (jet, rise/fall, diffusion, decay); hazers raise a smooth background level; global `haze`
+  setting adds ambient density. Uploaded as a `Data3DTexture` ≤ 30 Hz. A half-res fog pass makes smoke visible.
+- **Lasers**: instanced thin additive ribbons, manually depth tested against the G-buffer depth, visible according
+  to haze density.
+- **LED screens**: emissive textured quads in the G-buffer (media texture per screen) + a few soft area-approx spot
+  lights with the screen's average colour.
+- Composite: HDR + volumetrics + bloom (dual-filter mip chain) + ACES tonemap + FXAA. Overlays (gizmo, selection,
+  helpers) rendered last.
+- Camera: orbit + **WASD/QE fly** (right mouse look, shift = fast), top/front/side presets, fixture POV.
+- Picking: ray vs per-object OBB (CPU), marquee via projected positions.
+- Quality presets scale render resolution, volumetric steps/resolution, bloom, haze grid.
+
+### Screens / media (src/media)
+Media engine on the main thread: media items (video/image/generators), banks of clips per screen, layers & FX,
+renders per-screen canvases/textures for the viz (`setScreenSource`), fullscreen output windows on physical monitors
+(Tauri WebviewWindow, route `#/output/<outputId>`, state synced over `BroadcastChannel`), and **pixel mapping**
+(sample a screen/media at fixture pixel positions -> `pixelmap` engine message).
+Screens are also patched as virtual fixtures (`neveal:led-screen` profile: dimmer, RGB tint, MediaClip, MediaSpeed,
+MediaFx) so cues/effects control them like lights.
+
+### Rust (src-tauri)
+- DMX output thread at fixed rate (default 40 Hz) sending the latest universes to each configured output:
+  Enttec USB Pro (serial, label 6), Open DMX FTDI (serial break + 250 kbaud 8N2), Art-Net (ArtDmx UDP 6454), sACN (E1.31).
+- Commands: `dmx_frame` (raw body: u16 LE count + [u16 universe + 512 bytes]*count), `dmx_configure`, `dmx_status`,
+  `list_serial_ports`, `save_text_file`, `read_text_file`, plus dialog plugin.
+- JS bridge `src/platform/index.ts` with browser fallbacks (download/upload, no DMX) so the app runs in a browser for dev/tests.
+
+## Directory ownership (parallel development)
+
+| Area | Files |
+|---|---|
+| Engine & codec & library | `src/core/profile/ofl.ts`, `src/core/profile/builtin.ts`, `src/core/codec/**`, `src/core/color.ts`, `src/engine/**` (except protocol.ts), `scripts/build-library.mjs`, `public/library/**`, `tests/engine/**` |
+| Visualizer | `src/viz/**` (implements `src/viz/api.ts`), `viz-demo.html`, `tests/viz/**` |
+| Rust / platform | `src-tauri/**`, `src/platform/**` |
+| UI shell & app logic | `src/main.tsx`, `src/App.tsx`, `src/ui/**`, `src/app/**` (keep store core API), `src/styles/**`, `src/i18n/**` (keep API) |
+| Media / screens | `src/media/**` (incl. its React panels in `src/media/ui/**`), `output.html` if needed |
+
+Shared contract files listed above are owned by the lead; propose changes instead of silently changing them.
