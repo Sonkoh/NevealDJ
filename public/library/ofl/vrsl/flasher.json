@@ -1,0 +1,1 @@
+{"manufacturer":"VR Stage Lighting","name":"Flasher","categories":["Blinder"],"availableChannels":{"Dimmer":{"capability":{"type":"Intensity"}}},"modes":[{"name":"1-channel","shortName":"1ch","channels":["Dimmer"]}]}

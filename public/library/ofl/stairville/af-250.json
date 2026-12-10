@@ -1,0 +1,1 @@
+{"manufacturer":"Stairville","name":"AF-250","categories":["Smoke"],"physical":{"dimensions":[310,190,430],"weight":7.1,"power":1300,"DMXconnector":"3-pin"},"availableChannels":{"Fog":{"precedence":"HTP","capability":{"type":"Fog","fogType":"Fog","fogOutputStart":"0m^3/min","fogOutputEnd":"180m^3/min"}}},"modes":[{"name":"1-channel","shortName":"1ch","channels":["Fog"]}]}

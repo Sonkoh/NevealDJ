@@ -1,0 +1,1 @@
+{"manufacturer":"Eliminator Lighting","name":"VF1600 EP","categories":["Smoke"],"physical":{"dimensions":[324,187,510],"weight":7.2,"power":1600,"DMXconnector":"3-pin"},"availableChannels":{"Fog":{"capability":{"type":"Fog","fogType":"Fog"}}},"modes":[{"name":"1-channel","shortName":"1ch","channels":["Fog"]}]}

@@ -1,0 +1,1 @@
+{"manufacturer":"Elation","name":"UNI BAR","categories":["Dimmer"],"physical":{"dimensions":[200,66.8,82],"weight":1.1,"power":1200,"DMXconnector":"3-pin"},"availableChannels":{"Dimmer":{"capability":{"type":"Intensity"}}},"modes":[{"name":"Dimmer","channels":["Dimmer"]}]}

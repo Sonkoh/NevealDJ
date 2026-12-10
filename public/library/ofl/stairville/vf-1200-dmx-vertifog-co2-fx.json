@@ -1,0 +1,1 @@
+{"manufacturer":"Stairville","name":"VF-1200 DMX VertiFog CO2 FX","shortName":"VF-1200","categories":["Smoke"],"physical":{"dimensions":[305,170,390],"weight":6.6,"power":1250,"DMXconnector":"3-pin"},"availableChannels":{"Fog":{"capability":{"type":"Fog","fogType":"Fog","fogOutputStart":"off","fogOutputEnd":"strong"}}},"modes":[{"name":"1ch","channels":["Fog"]}]}
