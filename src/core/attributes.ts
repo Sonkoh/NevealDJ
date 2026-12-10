@@ -1,5 +1,5 @@
 /**
- * Neveal2 attribute model.
+ * Neveal 3 attribute model.
  *
  * The user never works with 0-255 channels. Every fixture element (a fixture head or a pixel)
  * exposes LOGICAL attributes in real units (degrees, Hz, 0..1, RGB). The engine merges

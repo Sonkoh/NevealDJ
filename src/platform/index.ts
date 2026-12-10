@@ -62,7 +62,7 @@ export type MediaKind = "video" | "image" | "any";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 const SHOW_EXT = "neveal";
-const AUTOSAVE_KEY = "neveal2.autosave";
+const AUTOSAVE_KEY = "neveal3.autosave";
 const VIDEO_EXT = ["mp4", "webm", "mov", "m4v", "mkv", "ogv"];
 const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"];
 

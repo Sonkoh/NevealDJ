@@ -145,7 +145,7 @@ pub fn artnet_next_sequence(seq: u8) -> u8 {
 
 pub const SACN_PORT: u16 = 5568;
 pub const SACN_PACKET_LEN: usize = 126 + DMX_SLOTS; // 638
-pub const SACN_SOURCE_NAME: &str = "Neveal 2";
+pub const SACN_SOURCE_NAME: &str = "Neveal 3";
 pub const SACN_DEFAULT_PRIORITY: u8 = 100;
 
 const ACN_PACKET_ID: [u8; 12] = *b"ASC-E1.17\0\0\0";
@@ -302,7 +302,7 @@ mod tests {
         // framing: 0x7000 | 600
         assert_eq!(u16::from_be_bytes([p[38], p[39]]), 0x7000 | 600);
         assert_eq!(&p[40..44], &[0, 0, 0, 2]);
-        assert_eq!(&p[44..52], b"Neveal 2");
+        assert_eq!(&p[44..52], b"Neveal 3");
         assert!(p[52..108].iter().all(|&b| b == 0));
         assert_eq!(p[108], 100);
         assert_eq!(&p[109..111], &[0, 0]);

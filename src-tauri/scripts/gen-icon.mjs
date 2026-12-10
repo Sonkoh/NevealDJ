@@ -1,4 +1,4 @@
-// Generates the Neveal 2 app icon (1024x1024 PNG): a violet light beam cone on a dark rounded tile.
+// Generates the Neveal 3 app icon (1024x1024 PNG): a violet light beam cone on a dark rounded tile.
 // Usage: node src-tauri/scripts/gen-icon.mjs [out.png]   then   npx tauri icon <out.png>
 import { deflateSync } from "node:zlib";
 import { writeFileSync } from "node:fs";

@@ -4,7 +4,7 @@ export const uid = (): string => crypto.randomUUID();
 
 export function createEmptyShow(name = "Nuevo show"): Show {
   return {
-    format: "neveal2",
+    format: "neveal3",
     version: 1,
     name,
     profiles: {},

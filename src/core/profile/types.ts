@@ -79,6 +79,11 @@ export interface ModeChannel {
   name: string; // OFL channel key (e.g. "Pan", "Red 3")
   /** 0 = master head, 1..P = matrix pixel (in matrix pixel order) */
   element: number;
+  /**
+   * Set only when the channel drives a partial pixel GROUP (OFL pixelGroups): every element it
+   * controls (sorted, `element` is the first). Encode reads `element`, decode writes all of them.
+   */
+  elements?: number[];
   /** default value in full resolution */
   defaultValue: number;
   /** highlight value in full resolution, if defined */

@@ -111,6 +111,8 @@ export interface EffectLayer {
   phase: number;
   /** duty cycle 0..1 for square/pulse */
   duty: number;
+  /** cycle multiplier relative to the effect rate (default 1), e.g. 2 for the tilt layer of a figure 8 */
+  freq?: number;
   /** colour layer: list of linear RGB colours the effect steps/fades through */
   colors?: [number, number, number][];
   /** colour layer: fade between colours (true) or hard step (false) */
@@ -270,7 +272,7 @@ export interface ShowSettings {
 }
 
 export interface Show {
-  format: "neveal2";
+  format: "neveal3";
   version: 1;
   name: string;
   /** raw OFL json by profile id; embedded so show files are portable */

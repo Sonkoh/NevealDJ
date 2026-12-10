@@ -1,4 +1,4 @@
-//! Neveal 2 desktop backend: DMX output engine + file helpers.
+//! Neveal 3 desktop backend: DMX output engine + file helpers.
 
 pub mod commands;
 pub mod dmx;
@@ -22,7 +22,7 @@ pub fn run() {
             commands::app_data_dir,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Neveal 2");
+        .expect("error while building Neveal 3");
 
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = event {

@@ -1,6 +1,6 @@
-# Neveal 2 — Architecture
+# Neveal 3 — Architecture
 
-Neveal 2 is a desktop **lighting (DMX) + screens** control application with a real-time 3D stage
+Neveal 3 (internally the third generation: v1 and v2 are older versions on other branches) is a desktop **lighting (DMX) + screens** control application with a real-time 3D stage
 visualizer. Users build a stage (truss, decks, LED screens, fixtures), patch real fixtures from the
 Open Fixture Library, and program them with **semantic attributes** (colour, position in degrees,
 strobe in Hz, gobos...) instead of 0-255 channels. Output goes to real fixtures through **USB-DMX

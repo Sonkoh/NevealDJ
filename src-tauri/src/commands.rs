@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn atomic_write_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("neveal2-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("neveal3-test-{}", std::process::id()));
         let p = dir.join("sub").join("a.neveal");
         write_text_atomic(&p, "{\"a\":1}").unwrap();
         write_text_atomic(&p, "{\"a\":2}").unwrap();

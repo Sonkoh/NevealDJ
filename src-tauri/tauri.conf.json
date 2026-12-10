@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Neveal 2",
+  "productName": "Neveal 3",
   "version": "0.1.0",
   "identifier": "com.neveal.app",
   "build": {
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Neveal 2",
+        "title": "Neveal 3",
         "width": 1600,
         "height": 960,
         "minWidth": 1100,
