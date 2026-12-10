@@ -1,0 +1,39 @@
+/* Neveal 2 design tokens (hybrid dark UI). Every module uses these variables. */
+:root {
+  --bg-0: #0b0c0f;      /* app background */
+  --bg-1: #121419;      /* panels */
+  --bg-2: #181b22;      /* raised: cards, inputs */
+  --bg-3: #20242d;      /* hover */
+  --bg-4: #2a2f3a;      /* active / pressed */
+  --line: #262a33;      /* borders */
+  --line-2: #343a46;
+  --text-0: #e8ebf1;    /* primary text */
+  --text-1: #a9b0bd;    /* secondary */
+  --text-2: #6b7280;    /* disabled / hints */
+  --accent: #7c5cff;    /* brand violet */
+  --accent-2: #a48bff;
+  --accent-soft: rgba(124, 92, 255, 0.16);
+  --ok: #2ecc71;
+  --warn: #f5a524;
+  --danger: #ff4d5e;
+  /* attribute family colours */
+  --fam-intensity: #f5d742;
+  --fam-color: #ff5fa2;
+  --fam-position: #43b0ff;
+  --fam-beam: #39d98a;
+  --fam-gobo: #ff9f43;
+  --fam-fx: #b38cff;
+  --fam-control: #8892a6;
+  --fam-media: #22d3ee;
+  --radius: 8px;
+  --radius-sm: 5px;
+  --gap: 8px;
+  --font: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  --topbar-h: 44px;
+}
