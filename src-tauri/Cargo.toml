@@ -1,0 +1,31 @@
+[package]
+name = "neveal2"
+version = "0.1.0"
+description = "Neveal 2 - DMX lighting + screens controller"
+authors = ["Neveal"]
+edition = "2021"
+# MSRV-aware dependency resolution (picks crate versions compatible with this toolchain)
+rust-version = "1.92"
+resolver = "3"
+
+[lib]
+name = "neveal2_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serialport = "4"
+parking_lot = "0.12"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"
