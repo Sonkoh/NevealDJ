@@ -135,6 +135,9 @@ MediaFx) so cues/effects control them like lights.
 - `director.ts`: long-term state (arc, reserve, fatigue, novelty, contrast, darkness), sections, drop reflex, scenes, palettes.
   `scene.ts`: scene invention / memory (repetition). `nets.ts`: PatternNet (a CPPN run per light) and TasteNet (learns from likes).
 - `renderer.ts`: per-element patterns, darkness control loop, beam geometry in world space, whole-room flash limiter.
+- Symmetry: `rig.twin` pairs lights across the middle; in a mirrored scene the right half copies level, colour and (reflected) target.
+- Room light (`ambient`): a slow loop holds the mean level of the `filler` lights; it sits under the show and is not counted as "lit" by the darkness loop.
+- Frame: stage object `area` (lines only, not pickable) -> `venue.area`; every target is clamped to it. `params.outdoor` = false forbids hung lights to aim up.
 - `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
 ### Aim calibration (src/viz/calibrate.ts, src/app/calibration.ts, CalibPanel)

@@ -7,7 +7,7 @@ import { useT } from "../../i18n/index.ts";
 import { Button, confirmDialog, Icon, IconButton } from "../common/index.ts";
 import { Meter, useReport } from "./Meter.tsx";
 
-const HINT: ShowKey[] = ["arc", "reserve", "fatigue", "darkness", "variety"];
+const HINT: ShowKey[] = ["arc", "reserve", "fatigue", "darkness", "room", "variety"];
 const SEC_COLOR = ["#3a3a3c", "#5b7a99", "#3f7f55", "#b8791f", "#c2375a", "#6b56b0"];
 
 function Transport() {

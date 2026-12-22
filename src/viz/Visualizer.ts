@@ -114,6 +114,9 @@ class VisualizerImpl implements Visualizer {
   private ghostSpec: { size: Vec3; kind: "fixture" | "stage"; hang: boolean } | null = null;
   private crosshair: THREE.Group;
   private aimMode = false;
+  /** frame of the light show (stage objects of type "area"), as lines over the picture */
+  private areas: { id: string; o: StageObject; line: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial> }[] = [];
+  private areaShown = true;
   private marquee: HTMLDivElement;
   private raf = 0;
   private last = 0;
@@ -210,11 +213,12 @@ class VisualizerImpl implements Visualizer {
       this.stageById.set(o.id, o);
       if (o.hidden) continue;
       const lt = this.live?.stage[o.id];
-      const owner = w.addOwner({ kind: "stage", id: o.id, index: i, type: o.type, pickable: true, hangable: false }, lt ?? o.transform, true);
+      const owner = w.addOwner({ kind: "stage", id: o.id, index: i, type: o.type, pickable: o.type !== "area", hangable: false }, lt ?? o.transform, true);
       this.stageOwner.set(o.id, owner);
       const info = buildStageObject(w, o, owner);
       if (info) infos.push(info);
     }
+    this.buildAreas(show);
     this.fixtures.build(w, show, layout);
     for (let i = 0; i < this.fixtures.n; i++) this.fixtureOwner.set(this.fixtures.ids[i], this.fixtures.owner[i]);
     this.applySelectionFlags();
@@ -223,6 +227,29 @@ class VisualizerImpl implements Visualizer {
     this.buildScreens(infos);
     this.beams.setCapacity(this.q.maxBeams + this.screens.length + 64);
     this.updateGizmo();
+  }
+
+  private buildAreas(show: Show): void {
+    for (const a of this.areas) { this.overlay.remove(a.line); a.line.geometry.dispose(); a.line.material.dispose(); }
+    this.areas = show.stage.filter((o) => o.type === "area" && !o.hidden).map((o) => {
+      const box = new THREE.BoxGeometry(Number(o.params.w) || 1, Number(o.params.h) || 1, Number(o.params.d) || 1).translate(0, (Number(o.params.h) || 1) / 2, 0);
+      const line = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: o.color ?? "#ff9f0a", transparent: true }));
+      box.dispose();
+      this.overlay.add(line);
+      return { id: o.id, o, line };
+    });
+  }
+
+  /** follows gizmo drags; brighter while selected */
+  private updateAreas(): void {
+    for (const a of this.areas) {
+      const l = a.line, t = this.live?.stage[a.id] ?? a.o.transform, D = Math.PI / 180;
+      l.visible = this.areaShown;
+      l.material.opacity = this.mode !== "build" ? 0.2 : this.selS.has(a.id) ? 1 : 0.55;
+      l.position.set(...t.position);
+      l.rotation.set(t.rotation[0] * D, t.rotation[1] * D, t.rotation[2] * D, "XYZ");
+      l.scale.set(...(t.scale ?? [1, 1, 1]));
+    }
   }
 
   private configureHaze(): void {
@@ -358,8 +385,9 @@ class VisualizerImpl implements Visualizer {
     }
   }
 
-  setMode(mode: ViewMode): void {
+  setMode(mode: ViewMode, area = false): void {
     this.mode = mode;
+    this.areaShown = area || mode === "build";
     this.updateGizmo();
   }
 
@@ -872,6 +900,7 @@ class VisualizerImpl implements Visualizer {
     const c = pipe.common;
     c.uHazeGlobal.value = (this.hazeLevel + this.haze.hazerLevel * 0.7) * 0.5;
     c.uHazeScale.value = HAZE_FMAX * 0.8;
+    this.updateAreas();
     pipe.render(this.cam.camera, this.world.scene, beams.count, this.lasers.count, { mode: this.mode, time: this.time, frame: this.frameNo, hazeGlobal: c.uHazeGlobal.value, near: this.cam.camera.near, exposure: 1, dt }, this.overlay);
     pipe.endGpuTimer();
 

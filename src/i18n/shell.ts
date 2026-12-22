@@ -52,7 +52,7 @@ const es: Record<string, string> = {
   // stage objects & params
   "stage.floor": "Suelo", "stage.deck": "Tarima", "stage.truss": "Truss", "stage.trussTower": "Torre de truss", "stage.screen": "Pantalla LED",
   "stage.wall": "Pared", "stage.box": "Caja", "stage.cylinder": "Cilindro", "stage.stairs": "Escalera", "stage.person": "Persona",
-  "stage.crowd": "Público", "stage.djBooth": "Cabina DJ", "stage.speaker": "Altavoz",
+  "stage.crowd": "Público", "stage.djBooth": "Cabina DJ", "stage.speaker": "Altavoz", "stage.area": "Marco del show",
   "param.width": "Ancho", "param.depth": "Fondo", "param.height": "Alto", "param.length": "Largo", "param.section": "Sección",
   "param.pixelPitch": "Pitch", "param.curvature": "Curvatura", "param.radius": "Radio", "param.steps": "Peldaños", "param.density": "Densidad",
   "param.color": "Color",
@@ -195,7 +195,7 @@ const en: Record<string, string> = {
 
   "stage.floor": "Floor", "stage.deck": "Deck", "stage.truss": "Truss", "stage.trussTower": "Truss tower", "stage.screen": "LED screen",
   "stage.wall": "Wall", "stage.box": "Box", "stage.cylinder": "Cylinder", "stage.stairs": "Stairs", "stage.person": "Person",
-  "stage.crowd": "Crowd", "stage.djBooth": "DJ booth", "stage.speaker": "Speaker",
+  "stage.crowd": "Crowd", "stage.djBooth": "DJ booth", "stage.speaker": "Speaker", "stage.area": "Show frame",
   "param.width": "Width", "param.depth": "Depth", "param.height": "Height", "param.length": "Length", "param.section": "Section",
   "param.pixelPitch": "Pitch", "param.curvature": "Curvature", "param.radius": "Radius", "param.steps": "Steps", "param.density": "Density",
   "param.color": "Colour",

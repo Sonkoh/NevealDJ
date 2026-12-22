@@ -105,6 +105,11 @@ export const STAGE_TYPES: Record<StageObjectType, StageTypeDef> = {
     defaults: { h: 4, w: 0.8, d: 0.7 },
     params: [num("h", "param.height", 0.1, 0.3, 20), num("w", "param.width", 0.05, 0.2, 5), num("d", "param.depth", 0.05, 0.2, 5)],
   },
+  area: {
+    type: "area", icon: "target", label: "stage.area", color: "#ff9f0a",
+    defaults: { w: 12, d: 12, h: 5 },
+    params: [num("w", "param.width", 0.5, 1, 500), num("d", "param.depth", 0.5, 1, 500), num("h", "param.height", 0.25, 1, 100)],
+  },
 };
 
 function num(key: string, label: string, step: number, min: number, max: number, unit: string = M): ParamDef {
@@ -112,7 +117,7 @@ function num(key: string, label: string, step: number, min: number, max: number,
 }
 
 /** palette order */
-export const STAGE_TOOL_ORDER: StageObjectType[] = ["floor", "deck", "truss", "truss-tower", "screen", "wall", "box", "cylinder", "stairs", "dj-booth", "speaker", "person", "crowd"];
+export const STAGE_TOOL_ORDER: StageObjectType[] = ["floor", "deck", "truss", "truss-tower", "screen", "wall", "box", "cylinder", "stairs", "dj-booth", "speaker", "person", "crowd", "area"];
 
 const n = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
 
@@ -137,6 +142,7 @@ export function stageObjectSize(type: StageObjectType, p: Record<string, number 
       return [n(p.w, 4), n(p.h, 2.25), 0.1];
     case "wall":
     case "box":
+    case "area":
       return [n(p.w, 1), n(p.h, 1), n(p.d, 1)];
     case "cylinder":
       return [n(p.r, 0.5) * 2, n(p.h, 1), n(p.r, 0.5) * 2];

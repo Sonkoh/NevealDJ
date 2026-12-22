@@ -30,6 +30,9 @@ export interface RigFixture {
   zoomMin: number; zoomMax: number;
   gobos: number;
   strobes: boolean;
+  /** light that fills the room (washes and wide heads), and the fixture it copies in a mirrored scene */
+  filler: boolean;
+  twin: number;
   /** element range in the emitter arrays */
   e0: number; e1: number;
 }
@@ -40,6 +43,8 @@ export interface Rig {
   elem: Int32Array;
   owner: Int32Array;
   nx: Float32Array; ny: Float32Array; nz: Float32Array;
+  /** emitter each one copies in a mirrored scene: its partner on the left half, or itself */
+  twin: Int32Array;
   /** 0..1 left to right over the emitters of the same fixture role */
   u: Float32Array;
   /** emitters without smoke / haze machines */
@@ -98,7 +103,7 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
     list.push({
       role, base: lf.elementBase, count: lf.elementCount, hasColor, movable: p.movable, scanner: p.kind === "scanner", hazer: p.kind === "hazer",
       u: 0, index: 0, n: 1, row: 0, x: x + m[1] * py0, y: y + m[5] * py0, z: z + m[9] * py0, inv, panHalf: p.physical.panRange / 2, tiltHalf: p.physical.tiltRange / 2,
-      invertPan: !!f.invertPan, invertTilt: !!f.invertTilt, swap: !!f.swapPanTilt, zoomMin: p.physical.beamAngle[0], zoomMax: p.physical.beamAngle[1], gobos, strobes, e0, e1: elem.length,
+      invertPan: !!f.invertPan, invertTilt: !!f.invertTilt, swap: !!f.swapPanTilt, zoomMin: p.physical.beamAngle[0], zoomMax: p.physical.beamAngle[1], gobos, strobes, filler: false, twin: list.length, e0, e1: elem.length,
     });
   }
   // order inside each role
@@ -117,7 +122,7 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
   const rig: Rig = {
     fixtures: list, elem: Int32Array.from(elem), owner: Int32Array.from(owner),
     nx: Float32Array.from(px, (v) => (v - sx[0]) / sx[1]), ny: Float32Array.from(py, (v) => (v - sy[0]) / sy[1]), nz: Float32Array.from(pz, (v) => (v - sz[0]) / sz[1]),
-    u: new Float32Array(n), count: n, center: [sx[0], sy[0], sz[0]], size: [sx[1], sy[1], sz[1]],
+    u: new Float32Array(n), twin: new Int32Array(n), count: n, center: [sx[0], sy[0], sz[0]], size: [sx[1], sy[1], sz[1]],
   };
   for (const role of new Set(list.map((f) => f.role))) {
     const es: number[] = [];
@@ -125,6 +130,24 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
     es.sort((a, b) => px[a] - px[b]);
     es.forEach((e, i) => { rig.u[e] = es.length > 1 ? i / (es.length - 1) : 0.5; });
   }
+  // partners across the middle line, matched by position (rigs are rarely hung to the centimetre)
+  const tol = Math.max(0.5, sx[1] * 0.08);
+  const partner = (count: number, role: (i: number) => RoleId, x: (i: number) => number, y: (i: number) => number, z: (i: number) => number, i: number): number => {
+    if (x(i) <= sx[0] + 0.05) return i;
+    let best = i, bd = tol;
+    for (let j = 0; j < count; j++) {
+      if (role(j) !== role(i) || x(j) > sx[0]) continue;
+      const dd = Math.hypot(x(j) + x(i) - 2 * sx[0], y(j) - y(i), z(j) - z(i));
+      if (dd < bd) { bd = dd; best = j; }
+    }
+    return best;
+  };
+  for (let i = 0; i < n; i++) rig.twin[i] = partner(n, (j) => list[owner[j]].role, (j) => px[j], (j) => py[j], (j) => pz[j], i);
+  list.forEach((f, i) => { f.twin = partner(list.length, (j) => list[j].role, (j) => list[j].x, (j) => list[j].y, (j) => list[j].z, i); });
+  // who fills the room: washes and wide heads; without them, whatever there is
+  const can = list.filter((f) => f.role === "heads" || f.role === "wash" || f.role === "pixels");
+  const wide = can.filter((f) => f.role === "wash" || (f.role === "heads" && f.zoomMax >= 30));
+  for (const f of wide.length ? wide : can) f.filler = true;
   return rig;
 }
 

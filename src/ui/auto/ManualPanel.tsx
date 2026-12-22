@@ -1,15 +1,16 @@
-import { chooseType, setParams, useAutoDoc } from "../../app/autoshow.ts";
+import { chooseType, editArea, setParams, useAutoDoc } from "../../app/autoshow.ts";
+import { useApp } from "../../app/store.ts";
 import { PALETTES, ROLES, SHOW_TYPES, type AutoParams, type Knob, type Moment, type ShowType } from "../../auto/types.ts";
 import { useT } from "../../i18n/index.ts";
-import { ColorSwatch, Fader, Field, IconButton, NumberField, Panel, Select, Toggle } from "../common/index.ts";
+import { Button, ColorSwatch, Fader, Field, IconButton, NumberField, Panel, Select, Toggle } from "../common/index.ts";
 
-const ENDS: Knob[] = ["sync", "inhuman", "repeat", "focus", "colorVar"];
+const ENDS: Knob[] = ["sync", "inhuman", "repeat", "focus", "symmetry", "ambient", "colorVar"];
 const HINTS: Knob[] = [...ENDS, "darkness"];
 const GROUPS: { id: string; color: string; knobs: Knob[] }[] = [
   { id: "energy", color: "var(--fam-gobo)", knobs: ["intensity", "speed"] },
-  { id: "light", color: "var(--fam-intensity)", knobs: ["brightness", "darkness", "contrast"] },
+  { id: "light", color: "var(--fam-intensity)", knobs: ["brightness", "darkness", "ambient", "contrast"] },
   { id: "music", color: "var(--fam-beam)", knobs: ["sync", "repeat"] },
-  { id: "space", color: "var(--fam-position)", knobs: ["focus", "inhuman"] },
+  { id: "space", color: "var(--fam-position)", knobs: ["focus", "symmetry", "inhuman"] },
   { id: "color", color: "var(--fam-color)", knobs: ["colorVar", "colorRate"] },
   { id: "impact", color: "var(--fam-fx)", knobs: ["strobe", "blinder", "haze"] },
 ];
@@ -52,6 +53,7 @@ function Palette({ p }: { p: AutoParams }) {
 export function ManualPanel() {
   const t = useT();
   const p = useAutoDoc().params;
+  const framed = useApp((s) => s.show.stage.some((o) => o.type === "area"));
   return (
     <Panel title={t("auto.manual")} icon="sliders" fill>
       <div className="nv-auto-col">
@@ -64,6 +66,14 @@ export function ManualPanel() {
           </Field>
           <Field label={t("auto.duration")}>
             <NumberField value={p.duration} min={5} max={1440} step={5} precision={0} onChange={(duration) => setParams({ duration })} />
+          </Field>
+        </div>
+        <div className="nv-auto-two">
+          <div data-tip={t("auto.placeHint")}><Field label={t("auto.place")}>
+            <Select value={p.outdoor ? "out" : "in"} options={[{ value: "in", label: t("auto.indoor") }, { value: "out", label: t("auto.outdoor") }]} onChange={(v) => setParams({ outdoor: v === "out" })} />
+          </Field></div>
+          <Field label={t("stage.area")}>
+            <Button icon="target" tip={t("auto.frameHint")} onClick={editArea}>{t(framed ? "auto.frameEdit" : "auto.frameAdd")}</Button>
           </Field>
         </div>
         {GROUPS.map((g) => (

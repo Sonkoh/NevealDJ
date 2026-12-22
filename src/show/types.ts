@@ -72,7 +72,8 @@ export type StageObjectType =
   | "person" // human silhouette for scale / audience (count for crowd arrays)
   | "crowd" // audience block (w, d, density)
   | "dj-booth" // simple table (w, d, h)
-  | "speaker"; // line array / speaker stack (h)
+  | "speaker" // line array / speaker stack (h)
+  | "area"; // where the light show happens: Autoshow only aims inside it (w, d, h). Drawn as lines, not a solid
 
 export interface StageObject {
   id: string;

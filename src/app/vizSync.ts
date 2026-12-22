@@ -67,7 +67,7 @@ export function attachViz(viz: Visualizer): () => void {
   const st0 = useApp.getState();
   pushShow();
   viz.setSelection(st0.selection.fixtures, st0.selection.stage);
-  viz.setMode(viewMode(st0.workspace));
+  viz.setMode(viewMode(st0.workspace), st0.workspace === "auto");
   viz.setQuality(st0.show.settings.quality);
   viz.setHaze(st0.show.settings.haze);
   if (st0.show.settings.camera) viz.setCamera(st0.show.settings.camera);
@@ -83,7 +83,7 @@ export function attachViz(viz: Visualizer): () => void {
       }
       if (st.selection !== prev.selection) viz.setSelection(st.selection.fixtures, st.selection.stage);
       if (st.workspace !== prev.workspace) {
-        viz.setMode(viewMode(st.workspace));
+        viz.setMode(viewMode(st.workspace), st.workspace === "auto");
         if (st.workspace !== "build") {
           viz.beginPlace(null);
           viz.setTool("select");

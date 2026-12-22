@@ -2,6 +2,9 @@
  * Autoshow <-> app: manual controls and scenes live in `show.autoshow` (saved with the file, outside undo); the
  * worker does the work and reports its state here.
  */
+import type { Venue } from "../auto/renderer.ts";
+import { addStageObjects, makeStageObject } from "./sceneOps.ts";
+import { objectSize } from "./stageCatalog.ts";
 import { create } from "zustand";
 import { applyShowType, normalizeDoc, type AutoParams, type AutoReport, type AutoshowDoc, type Scene, type ShowType, type Suggestion } from "../auto/types.ts";
 import type { Show, StageObject } from "../show/types.ts";
@@ -69,20 +72,63 @@ export function runShow(on: boolean): void {
   useAuto.setState({ running: on });
 }
 
-/** where the performer and the audience are, from the stage objects of the show */
-export function findVenue(stage: StageObject[], fixtures: Show["fixtures"]): { stage: [number, number, number]; crowd: [number, number, number] } | null {
-  const mid = (types: string[]): [number, number, number] | null => {
+type Area = NonNullable<Venue["area"]>;
+/** the frame of the light show, if the operator placed one */
+export function showArea(stage: StageObject[]): Area | undefined {
+  const o = stage.find((x) => x.type === "area");
+  if (!o) return undefined;
+  const k = o.transform.scale ?? [1, 1, 1], [x, y, z] = o.transform.position, n = (v: unknown, s: number): number => Math.max(0.5, (Number(v) || 1) * Math.abs(s));
+  return { x, y, z, w: n(o.params.w, k[0]), h: n(o.params.h, k[1]), d: n(o.params.d, k[2]), yaw: o.transform.rotation[1] };
+}
+
+/** where the performer and the audience are, from the stage objects of the show; inside the frame when there is one */
+export function findVenue(stage: StageObject[], fixtures: Show["fixtures"]): Venue | null {
+  type P = [number, number, number];
+  const mid = (types: string[]): P | null => {
     const l = stage.filter((o) => types.includes(o.type));
-    return l.length ? [0, 1, 2].map((i) => l.reduce((a, o) => a + o.transform.position[i], 0) / l.length) as [number, number, number] : null;
+    return l.length ? [0, 1, 2].map((i) => l.reduce((a, o) => a + o.transform.position[i], 0) / l.length) as P : null;
   };
   const deck = stage.find((o) => o.type === "deck");
   const deckTop = deck ? deck.transform.position[1] + Number(deck.params.h ?? 0) : 0;
-  const act = mid(["dj-booth"]) ?? (deck ? [deck.transform.position[0], deckTop, deck.transform.position[2]] as [number, number, number] : null);
-  const crowd = mid(["crowd"]);
-  if (!act && !crowd) return null;
+  const act = mid(["dj-booth"]) ?? (deck ? [deck.transform.position[0], deckTop, deck.transform.position[2]] as P : null);
+  const crowd = mid(["crowd"]), area = showArea(stage);
+  if (!act && !crowd && !area) return null;
+  const yaw = ((area?.yaw ?? 0) * Math.PI) / 180, c = Math.cos(yaw), si = Math.sin(yaw);
+  /** a point of the frame: k = 0 its back .. 1 its front */
+  const at = (a: Area, k: number, y: number): P => [a.x + si * (k - 0.5) * a.d, a.y + Math.min(y, a.h * 0.8), a.z + c * (k - 0.5) * a.d];
+  const inside = (p: P): boolean => {
+    if (!area) return true;
+    const dx = p[0] - area.x, dz = p[2] - area.z;
+    return Math.abs(c * dx - si * dz) <= area.w / 2 && Math.abs(si * dx + c * dz) <= area.d / 2;
+  };
   const x = fixtures.length ? fixtures.reduce((a, f) => a + f.transform.position[0], 0) / fixtures.length : 0;
-  const s: [number, number, number] = act ? [act[0], Math.max(act[1], deckTop) + 1.5, act[2]] : [x, 1.6, crowd![2] - 12];
-  return { stage: s, crowd: crowd ? [crowd[0], 1.7, crowd[2]] : [s[0], 1.7, s[2] + 12] };
+  let s: P = act ? [act[0], Math.max(act[1], deckTop) + 1.5, act[2]] : [x, 1.6, crowd ? crowd[2] - 12 : 0];
+  let m: P = crowd ? [crowd[0], 1.7, crowd[2]] : [s[0], 1.7, s[2] + 12];
+  if (area && (!act || !inside(s))) s = at(area, 0.15, 1.6);
+  if (area && (!crowd || !inside(m))) m = at(area, 0.65, 1.7);
+  return { stage: s, crowd: m, ...(area ? { area } : {}) };
+}
+
+/** select the frame in Build, creating it around the lights, the stage and the audience the first time */
+export function editArea(): void {
+  const st = useApp.getState();
+  let o = st.show.stage.find((x) => x.type === "area");
+  if (!o) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y1 = 2.5;
+    const grow = (x: number, y: number, z: number): void => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); y1 = Math.max(y1, y); };
+    for (const f of st.show.fixtures) grow(...f.transform.position);
+    for (const g of st.show.stage) {
+      if (g.type === "floor") continue;
+      const [w, h, d] = objectSize(g), a = (g.transform.rotation[1] * Math.PI) / 180, [x, y, z] = g.transform.position;
+      const ex = (Math.abs(Math.cos(a)) * w + Math.abs(Math.sin(a)) * d) / 2, ez = (Math.abs(Math.sin(a)) * w + Math.abs(Math.cos(a)) * d) / 2;
+      grow(x - ex, y, z - ez); grow(x + ex, y + h, z + ez);
+    }
+    if (x0 > x1) { x0 = -6; x1 = 6; z0 = -6; z1 = 6; y1 = 5; }
+    const r = (v: number): number => Math.round(v * 2) / 2;
+    o = makeStageObject("area", [r((x0 + x1) / 2), 0, r((z0 + z1) / 2)], { w: Math.max(3, r(x1 - x0 + 1)), d: Math.max(3, r(z1 - z0 + 1)), h: r(y1 + 0.5) });
+    addStageObjects([o]);
+  } else st.setSelection({ stage: [o.id], fixtures: [] });
+  st.setWorkspace("build");
 }
 
 let started = false;
@@ -97,8 +143,7 @@ export function startAutoshow(): void {
       sendToEngine({ t: "auto.load", scenes: d.scenes, taste: d.taste });
     }
     if (!p || s.stage !== p.stage || (s.fixtures !== p.fixtures && s.fixtures.length !== p.fixtures.length)) {
-      const v = findVenue(s.stage, s.fixtures);
-      if (v) sendToEngine({ t: "auto.venue", ...v });
+      sendToEngine({ t: "auto.venue", venue: findVenue(s.stage, s.fixtures) });
     }
   };
   send(useApp.getState().show, null);

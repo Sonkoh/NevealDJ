@@ -47,7 +47,8 @@ export interface Visualizer {
   /** latest visual state from the engine (elementCount * V_STRIDE). Called at engine rate; viz interpolates/simulates per frame */
   pushVisual(visual: Float32Array, engineTime: number): void;
   setSelection(fixtureIds: string[], stageIds: string[]): void;
-  setMode(mode: ViewMode): void;
+  /** `area`: also show the frame of the light show outside the build mode */
+  setMode(mode: ViewMode, area?: boolean): void;
   setTool(tool: TransformTool): void;
   setSnap(snap: { enabled: boolean; grid: number; angle: number }): void;
   /** "place" mode: next click on a surface fires onPlace. ghost = preview footprint in metres (w,h,d) */

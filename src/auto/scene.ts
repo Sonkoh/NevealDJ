@@ -33,16 +33,22 @@ function pick(w: number[], humanCount: number, h: number, r: Rng): number {
 }
 const of = <T,>(a: readonly T[], r: Rng): T => a[Math.min(a.length - 1, Math.floor(r() * a.length))];
 
+/** does the right half of this scene mirror the left one? the control decides live, each scene keeps its own luck */
+export function isMirror(seed: number, symmetry: number): boolean {
+  return (Math.imul(seed ^ 0x2545f491, 0x9e3779b1) >>> 0) / 4294967296 < symmetry * 1.0001;
+}
+
 export function inventScene(section: SceneSection, p: AutoParams, r: Rng): Scene {
   const h = p.inhuman;
   const rates: Record<SceneSection, number[]> = {
     calm: [0.125, 0.25], break: [0.125, 0.25, 0.5], groove: h > 0.6 ? [1, 1, 2, 2, 4] : [0.5, 1, 1, 2], build: [1, 1, 2], drop: h > 0.6 ? [1, 2, 2, 4, 4] : [1, 1, 2],
   };
   const cycles: Record<SceneSection, number[]> = { calm: [32, 64], break: [16, 32, 64], groove: [8, 16, 16], build: [16, 32], drop: h > 0.6 ? [4, 8, 8, 16] : [8, 16] };
+  const seed = Math.floor(r() * 2 ** 31);
   return {
     id: Math.floor(r() * 2 ** 32).toString(36) + Math.floor(r() * 2 ** 20).toString(36),
     section,
-    seed: Math.floor(r() * 2 ** 31),
+    seed,
     dim: DIMS[pick(DIM_W[section], HUMAN_DIMS, h, r)],
     dim2: DIMS[pick(DIM_W[section], HUMAN_DIMS, h, r)],
     rate: of(rates[section], r),
@@ -52,7 +58,7 @@ export function inventScene(section: SceneSection, p: AutoParams, r: Rng): Scene
     spread: 0.25 + r() * 0.75,
     color: COLOR_MODES[pick(COL_W[section], HUMAN_COLORS, h, r)],
     lead: r(),
-    mirror: r() < 0.75 - h * 0.35,
+    mirror: isMirror(seed, p.symmetry),
     gobo: r() < (section === "drop" ? 0.15 : 0.45) ? 1 + Math.floor(r() * 6) : 0,
     zoom: section === "calm" || section === "break" ? 0.3 + r() * 0.7 : r() * 0.6,
     used: 0,
@@ -65,8 +71,9 @@ export function varyScene(s: Scene, p: AutoParams, amount: number, r: Rng): Scen
   const fresh = inventScene(s.section, p, r);
   const c = { ...s, id: s.id, pinned: s.pinned };
   const mix = c as unknown as Record<string, unknown>, from = fresh as unknown as Record<string, unknown>;
-  for (const k of ["dim2", "rate", "form", "cycle", "color", "lead", "gobo", "mirror", "seed"]) if (r() < amount * 0.45) mix[k] = from[k];
+  for (const k of ["dim2", "rate", "form", "cycle", "color", "lead", "gobo", "seed"]) if (r() < amount * 0.45) mix[k] = from[k];
   for (const k of ["duty", "spread", "zoom"]) mix[k] = (s as unknown as Record<string, number>)[k] * (1 - amount * 0.5) + (fresh as unknown as Record<string, number>)[k] * amount * 0.5;
+  c.mirror = isMirror(c.seed, p.symmetry);
   return c;
 }
 

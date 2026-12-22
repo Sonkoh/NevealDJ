@@ -81,6 +81,7 @@ export class Advisor {
     S("tightSync", this.conf > 0.75 && this.robotic > 0.7 && p.sync < 0.5 && p.type !== "wedding" && p.type !== "lounge", 45, "advice", () => ({ args: { bpm: Math.round(a.bpm) }, change: set("sync", p.sync + 0.3) }));
     S("repeatDown", this.varietyLow > 0 && p.repeat > 0.5 && min > 6, 20, "advice", () => ({ args: { variety: pct(d.rep.variety()) }, change: set("repeat", p.repeat - 0.25) }));
     S("repeatUp", d.taste.samples >= 4 && d.rep.scenes.some((s) => s.pinned) && p.repeat < 0.2, 30, "info", () => ({ args: {}, change: set("repeat", p.repeat + 0.25) }));
+    S("roomUp", d.moment === "closing" && p.ambient < 0.4, 20, "advice", () => ({ args: { now: pct(p.ambient) }, change: set("ambient", p.ambient + 0.3) }));
     S("slower", this.music < 0.4 && p.speed > 0.65 && this.rhythmic < 0.4, 45, "advice", () => ({ args: {}, change: set("speed", p.speed - 0.25) }));
   }
 }

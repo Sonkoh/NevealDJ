@@ -38,6 +38,8 @@ export function buildStageObject(world: World, o: StageObject, owner: number): S
     return col;
   };
   switch (o.type) {
+    case "area":
+      return null; // only lines, drawn by the Visualizer overlay
     case "floor": {
       const w = num(p, "w", 20), d = num(p, "d", 20);
       const c = C(0.012, 0.013, 0.016);

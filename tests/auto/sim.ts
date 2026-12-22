@@ -38,7 +38,7 @@ export function start(params: Partial<AutoParams> & { type?: ShowType }, seed: n
   auto.onTempo = (b, k) => engine.followClock(b, k);
   const r = rigFixtures();
   engine.handle({ t: "patch", ...r });
-  auto.handle({ t: "auto.venue", stage: [0, 2.7, -4], crowd: [0, 1.7, 10] });
+  auto.handle({ t: "auto.venue", venue: { stage: [0, 2.7, -4], crowd: [0, 1.7, 10] } });
   auto.handle({ t: "auto.audio", rate: tr.rate });
   auto.handle({ t: "auto.run", on: true });
   return { auto, engine, out: new Float32Array(0), tr };

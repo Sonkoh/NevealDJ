@@ -8,6 +8,7 @@ import type { Analyzer } from "./analyzer.ts";
 import type { Director } from "./director.ts";
 import { mulberry, PatternNet } from "./nets.ts";
 import { aimDir, type Rig } from "./rig.ts";
+import { isMirror } from "./scene.ts";
 import type { AutoParams, DimPattern, RoleId } from "./types.ts";
 
 const TAU = Math.PI * 2;
@@ -22,6 +23,8 @@ export interface Venue {
   stage: [number, number, number];
   /** middle of the audience, at head height */
   crowd: [number, number, number];
+  /** the frame placed by the operator: beams only go to points inside it. x, z = centre, y = its floor, yaw in degrees */
+  area?: { x: number; y: number; z: number; w: number; h: number; d: number; yaw: number };
 }
 
 export class Renderer {
@@ -30,6 +33,8 @@ export class Renderer {
   /** fraction of the lights that are on, and mean level (weighted by how much light each kind gives) */
   lit = 0;
   light = 0;
+  /** mean level of the lights that fill the room (last seconds) */
+  room = 0;
   /** whole-room flashes in the last second (for tests and the UI) */
   flashes = 0;
   /** current pan / tilt per fixture */
@@ -37,6 +42,11 @@ export class Renderer {
   readonly tilt: Float32Array;
   readonly level: Float32Array;
 
+  /** the show alone, without the ambient light under it */
+  private shown: Float32Array;
+  private amb = 0;
+  private ambGate = 1;
+  private mirror = false;
   private rgb: Float32Array;
   private target: Float32Array;
   private snapL: Float32Array;
@@ -73,7 +83,7 @@ export class Renderer {
     this.rig = rig;
     this.venue = venue;
     const n = rig.count, f = rig.fixtures.length;
-    this.level = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
+    this.level = new Float32Array(n); this.shown = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
     this.netB = new Float32Array(n); this.netH = new Float32Array(n);
     this.rgb = new Float32Array(n * 3).fill(1); this.snapC = new Float32Array(n * 3).fill(1);
     this.pan = new Float32Array(f); this.tilt = new Float32Array(f); this.fixLevel = new Float32Array(f); this.crowdMix = new Float32Array(f).fill(0.5);
@@ -87,7 +97,7 @@ export class Renderer {
 
   /** start from black */
   clear(): void {
-    this.level.fill(0); this.snapL.fill(0); this.fade = 1; this.sceneNo = -1;
+    this.level.fill(0); this.shown.fill(0); this.amb = 0; this.room = 0; this.snapL.fill(0); this.fade = 1; this.sceneNo = -1;
   }
 
   private setPalette(c: string[]): void {
@@ -103,20 +113,24 @@ export class Renderer {
   private newScene(d: Director, p: AutoParams): void {
     this.sceneNo = d.sceneNo;
     const s = d.scene!;
-    this.snapL.set(this.level);
+    this.snapL.set(this.shown);
     this.snapC.set(this.rgb);
     this.fade = d.section === "drop" ? (p.sync > 0.4 ? 0 : 0.5) : 0;
     if (p.repeat > 0.5 || this.morphIn === 0) this.pn.seed(s.seed);
     else this.pn.target(s.seed);
     this.morphIn = 8;
+    this.ranks(s.seed, p);
+  }
+
+  private ranks(seed: number, p: AutoParams): void {
     // which lights go dark first: whole groups for a human show, single (symmetric) lights for an inhuman one
-    const fx = this.rig.fixtures, r = mulberry(s.seed ^ 0x51ed);
+    const fx = this.rig.fixtures, r = mulberry(seed ^ 0x51ed);
     const roleKey: Record<string, number> = {};
     const v = fx.map((f) => {
       roleKey[f.role] ??= r();
-      const pair = s.mirror ? Math.min(f.index, f.n - 1 - f.index) : f.index;
+      const pair = this.mirror ? Math.min(f.index, f.n - 1 - f.index) : f.index;
       const block = Math.floor(pair / Math.max(1, Math.round(lerp(4, 1, p.inhuman))));
-      return roleKey[f.role] * (1.1 - p.inhuman * 0.8) + hash(s.seed + block * 7919 + f.role.length * 131) * (0.25 + p.inhuman);
+      return roleKey[f.role] * (1.1 - p.inhuman * 0.8) + hash(seed + block * 7919 + f.role.length * 131) * (0.25 + p.inhuman);
     });
     const order = v.map((_, i) => i).filter((i) => fx[i].role !== "smoke").sort((a, b) => v[a] - v[b]);
     // lights with the same value share the rank so that pairs switch together
@@ -184,7 +198,10 @@ export class Renderer {
     const { rig, level, target, rgb } = this;
     const p = d.params, s = d.scene;
     if (!s) return;
+    const mir = isMirror(s.seed, p.symmetry), turned = mir !== this.mirror;
+    this.mirror = mir;
     if (this.sceneNo !== d.sceneNo) this.newScene(d, p);
+    else if (turned) this.ranks(s.seed, p);
     if (this.palRef !== d.colors) this.setPalette(d.colors);
     const n = rig.count, fx = rig.fixtures;
     const sync = p.sync, h = p.inhuman, E = d.energy, sec = d.section;
@@ -215,7 +232,7 @@ export class Renderer {
       x[5] = a.groups[0] * 1.2 - 0.6 + a.hits[0] * 0.5; x[6] = a.groups[2] * 1.2 - 0.6; x[7] = a.groups[4] * 1.2 - 0.6;
       x[8] = Math.sin(TAU * rel * 0.25 * Math.min(1, sync * 1.5));
       for (let i = 0; i < n; i++) {
-        x[0] = s.mirror ? Math.abs(rig.nx[i]) * 1.6 - 0.8 : rig.nx[i] * 1.2; x[1] = rig.ny[i]; x[2] = rig.nz[i];
+        x[0] = mir ? Math.abs(rig.nx[i]) * 1.6 - 0.8 : rig.nx[i] * 1.2; x[1] = rig.ny[i]; x[2] = rig.nz[i];
         this.pn.run();
         this.netB[i] = this.pn.out[0]; this.netH[i] = this.pn.out[1];
       }
@@ -245,6 +262,19 @@ export class Renderer {
     const single = p.colorVar < 0.15;
     const palIsWhite = Math.min(this.pal[0], this.pal[1], this.pal[2]) > 0.55;
 
+    // ---- ambient light: a steady base under the show, on the lights that fill the room. A slow loop moves it until
+    // their mean level is the requested one. Bright rooms keep it even in the blackout before a drop.
+    const keep = d.blackout ? smooth(0.5, 0.9, p.ambient) : 1;
+    this.ambGate += (keep - this.ambGate) * Math.min(1, dt / 0.06);
+    const roomWant = p.ambient * p.brightness;
+    if (!d.blackout) this.amb = roomWant < 0.005 ? Math.max(0, this.amb - dt * 0.3) : Math.max(0, Math.min(p.brightness, this.amb + (roomWant - this.room) * dt * 0.35));
+    const floorA = this.amb * this.ambGate, floorB = floorA * 0.6 * smooth(0.6, 1, p.ambient);
+    const floorOf = (f: Rig["fixtures"][number]): number => {
+      if (!p.roles[f.role] || f.role === "strobes" || f.role === "blinders" || f.role === "lasers" || f.role === "screens" || f.role === "smoke") return 0;
+      if (single && !f.hasColor && !palIsWhite) return 0;
+      return f.filler ? floorA : floorB;
+    };
+
     let mean = 0;
     for (let i = 0; i < n; i++) {
       const k = rig.owner[i], f = fx[k];
@@ -255,9 +285,10 @@ export class Renderer {
         else if (f.role === "screens") v = this.roleGain(f.role, d, p, s.lead) * (d.blackout ? 0 : 1) * p.brightness;
         else {
           const pat = (f.role === "heads") === s.lead < 0.5 ? s.dim : s.dim2;
-          v = this.dim(pat, i, k, rel, rate, duty, a, s.seed, s.mirror);
+          const j = mir ? rig.twin[i] : i, kj = rig.owner[j];
+          v = this.dim(pat, j, kj, rel, rate, duty, a, s.seed, mir);
           v = Math.max((v < 0 ? 0 : v > 1 ? 1 : v) ** sharp, this.fill * 0.4);
-          v *= smooth(this.cut - 0.04, this.cut + 0.04, this.rank[k]) * this.roleGain(f.role, d, p, s.lead) * punch * master;
+          v *= smooth(this.cut - 0.04, this.cut + 0.04, this.rank[kj]) * this.roleGain(f.role, d, p, s.lead) * punch * master;
           if (d.hit > 0.35 && sync > 0.4 && !d.blackout) v = Math.max(v, (d.hit - 0.35) * 1.4 * p.brightness * p.contrast);
         }
         // a one-colour show has no place for lamps that can only be white
@@ -265,7 +296,7 @@ export class Renderer {
       }
       if (this.fade < 1) v = lerp(this.snapL[i], v, smooth(0, 1, this.fade));
       target[i] = v > 1 ? 1 : v;
-      mean += target[i] * this.weight[i];
+      mean += Math.max(target[i], floorOf(f)) * this.weight[i];
     }
 
     // ---- whole-room flash limiter (photosensitive safety)
@@ -293,25 +324,27 @@ export class Renderer {
     const base = d.colorStep / Math.max(1, this.palN);
     const white = p.colorVar > 0.35 ? clamp01(d.hit * 1.2 - 0.3) * p.colorVar : 0;
     const varK = clamp01(p.colorVar * 2);
-    let lit = 0, litN = 0, light = 0;
+    let lit = 0, litN = 0, light = 0, fill = 0, fillN = 0;
     this.fixLevel.fill(0);
     for (let i = 0; i < n; i++) {
       const k = rig.owner[i], f = fx[k];
       const t = target[i] * g;
-      let v = level[i];
-      v += (t - v) * (t > v ? up : down);
-      level[i] = v < 0.002 ? 0 : v;
+      const sh = this.shown[i] + (t - this.shown[i]) * (t > this.shown[i] ? up : down);
+      this.shown[i] = sh < 0.002 ? 0 : sh;
+      const v = level[i] = Math.max(this.shown[i], floorOf(f));
+      if (f.filler && p.roles[f.role]) { fill += v / (f.e1 - f.e0); fillN += 1 / (f.e1 - f.e0); }
       light += v * this.weight[i];
-      if (f.role !== "strobes" && f.role !== "blinders" && f.role !== "screens" && f.role !== "lasers") { litN += 1 / (f.e1 - f.e0); if (v > 0.06) lit += 1 / (f.e1 - f.e0); }
+      if (f.role !== "strobes" && f.role !== "blinders" && f.role !== "screens" && f.role !== "lasers") { litN += 1 / (f.e1 - f.e0); if (sh > 0.06) lit += 1 / (f.e1 - f.e0); }
       if (v > this.fixLevel[k]) this.fixLevel[k] = v;
+      const j = mir ? rig.twin[i] : i;
       let q = base;
       const pn = this.palN;
       switch (s.color) {
         case "roles": q += (f.role === "heads" ? 0 : f.role === "pixels" ? 2 : 1) / pn; break;
-        case "alternate": q += (f.index & 1) / pn; break;
-        case "gradient": q += (s.mirror ? Math.abs(rig.nx[i]) : rig.u[i]) * 0.99; break;
-        case "travel": q += rig.u[i] * 0.7 - travel; break;
-        case "neural": q += this.netH[i] * 0.8 + travel * 0.3; break;
+        case "alternate": q += (fx[rig.owner[j]].index & 1) / pn; break;
+        case "gradient": q += (mir ? Math.abs(rig.nx[i]) : rig.u[i]) * 0.99; break;
+        case "travel": q += rig.u[j] * 0.7 - travel; break;
+        case "neural": q += this.netH[j] * 0.8 + travel * 0.3; break;
         default: break;
       }
       this.paletteAt(q, varK);
@@ -321,6 +354,7 @@ export class Renderer {
       }
     }
     this.light = light;
+    if (fillN > 0) this.room += (fill / fillN - this.room) * Math.min(1, dt / 2);
     if (litN > 0) this.lit += (lit / litN - this.lit) * Math.min(1, dt * 2.5);
 
     // ---- write
@@ -339,21 +373,28 @@ export class Renderer {
   private aim(out: Float32Array, dt: number, d: Director, p: AutoParams, mix: number): void {
     const { rig, venue, pan, tilt, pt } = this;
     const s = d.scene!, fx = rig.fixtures, st = venue.stage, cr = venue.crowd;
-    const ph = this.motion * TAU, W = Math.max(3, rig.size[0]) * (0.35 + 0.9 * s.spread);
+    const ar = venue.area, yaw = ((ar?.yaw ?? 0) * Math.PI) / 180, cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
+    const wide = Math.max(3, rig.size[0]) * (0.35 + 0.9 * s.spread);
+    // figures shrink to the frame instead of piling up on its edges
+    const ph = this.motion * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
     const maxV = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy);
+    const mir = this.mirror, axis = rig.center[0];
+    // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
+    const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
     const room = venue.crowd[2] - venue.stage[2];
     for (let k = 0; k < fx.length; k++) {
-      const f = fx[k];
-      const e0 = rig.elem[f.e0], o = f.base * L_STRIDE;
+      const me = fx[k];
+      const f = mir ? fx[me.twin] : me; // a mirrored light draws its partner's figure
+      const e0 = rig.elem[me.e0], o = me.base * L_STRIDE;
       // element 0 is the master of pixel fixtures
-      if (e0 !== f.base) {
-        out[o + A.Dimmer] = (p.roles[f.role] ? 1 : 0) * mix;
-        out[o + A.ColorR] = this.rgb[f.e0 * 3]; out[o + A.ColorG] = this.rgb[f.e0 * 3 + 1]; out[o + A.ColorB] = this.rgb[f.e0 * 3 + 2];
+      if (e0 !== me.base) {
+        out[o + A.Dimmer] = (p.roles[me.role] ? 1 : 0) * mix;
+        out[o + A.ColorR] = this.rgb[me.e0 * 3]; out[o + A.ColorG] = this.rgb[me.e0 * 3 + 1]; out[o + A.ColorB] = this.rgb[me.e0 * 3 + 2];
       }
-      if (!f.movable || !p.roles[f.role]) continue;
+      if (!me.movable || !p.roles[me.role]) continue;
       const ux = f.n > 1 ? f.u * 2 - 1 : 0, par = f.index & 1 ? -1 : 1, side = ux < 0 ? -1 : 1;
       // who looks at the stage and who at the audience (symmetric pairs)
-      const pair = Math.min(f.index, f.n - 1 - f.index);
+      const pair = mir ? Math.min(f.index, f.n - 1 - f.index) : f.index;
       const hh = hash(s.seed * 3 + pair * 977);
       const wantCrowd = smooth(-0.12, 0.12, p.focus * 1.24 - 0.12 - hh + (d.section === "drop" ? 0.12 * p.focus : 0));
       this.crowdMix[k] += (wantCrowd - this.crowdMix[k]) * Math.min(1, dt * (0.4 + 3 * p.speed));
@@ -394,13 +435,36 @@ export class Renderer {
         }
         default: {
           const q = this.pn.in;
-          q[0] = s.mirror ? Math.abs(ux) : ux; q[1] = f.row * 0.5; q[2] = Math.sin(ph); q[3] = Math.cos(ph); q[4] = Math.sin(ph * 0.5); q[5] = 0; q[6] = 0; q[7] = 0; q[8] = 0;
+          q[0] = mir ? Math.abs(ux) : ux; q[1] = f.row * 0.5; q[2] = Math.sin(ph); q[3] = Math.cos(ph); q[4] = Math.sin(ph * 0.5); q[5] = 0; q[6] = 0; q[7] = 0; q[8] = 0;
           this.pn.run();
-          x = cx + this.pn.out[2] * w * 1.5 * (s.mirror ? side : 1); y = cy + (this.pn.out[3] * 0.5 + 0.5) * 5 * m; z = cz + this.pn.out[1] * 4 * m;
+          x = cx + this.pn.out[2] * w * 1.5 * (mir ? side : 1); y = cy + (this.pn.out[3] * 0.5 + 0.5) * 5 * m; z = cz + this.pn.out[1] * 4 * m;
         }
       }
-      if (y < 0.3) y = 0.3;
-      if (aimDir(f, x - f.x, y - f.y, z - f.z, pan[k], tilt[k], pt)) {
+      if (flood > 0 && me.filler) {
+        // an even grid over the floor, from the stage to the back of the audience
+        const gz = fract(0.2 + (mir ? Math.min(f.index, f.n - 1 - f.index) : f.index) * 0.618);
+        if (ar) {
+          const lx = ux * ar.w * 0.42, lz = (gz - 0.5) * ar.d * 0.85;
+          x = lerp(x, ar.x + cYaw * lx + sYaw * lz, flood); y = lerp(y, ar.y + 0.1, flood); z = lerp(z, ar.z - sYaw * lx + cYaw * lz, flood);
+        } else {
+        x = lerp(x, axis + ux * Math.max(3, rig.size[0]) * 1.1, flood);
+        y = lerp(y, 0.5, flood);
+        z = lerp(z, lerp(st[2], cr[2] + room * 0.3, gz), flood);
+        }
+      }
+      if (mir) {
+        if (me !== f) x = 2 * axis - x;
+        else if (Math.abs(me.x - axis) < 0.05) x = axis;
+      }
+      if (ar) {
+        const dx = x - ar.x, dz = z - ar.z, hw = Math.max(0.1, ar.w / 2 - 0.3), hd = Math.max(0.1, ar.d / 2 - 0.3);
+        const lx = Math.max(-hw, Math.min(hw, cYaw * dx - sYaw * dz)), lz = Math.max(-hd, Math.min(hd, sYaw * dx + cYaw * dz));
+        x = ar.x + cYaw * lx + sYaw * lz; z = ar.z - sYaw * lx + cYaw * lz;
+        y = Math.max(ar.y + 0.1, p.outdoor ? y : Math.min(y, ar.y + ar.h - 0.2));
+      } else if (y < 0.3) y = 0.3;
+      // under a roof a light that hangs has nothing to look for above itself (inv[5] = how upright its base stands)
+      if (!p.outdoor && (me.inv[5] < 0 || me.y > 2.5)) y = Math.min(y, me.y - 0.3 - 0.1 * Math.hypot(x - me.x, z - me.z));
+      if (aimDir(me, x - me.x, y - me.y, z - me.z, pan[k], tilt[k], pt)) {
         // in the dark the heads travel fast to be in place when the light comes back
         const lim = maxV * dt * (this.fixLevel[k] < 0.03 ? 2.5 : 1);
         const dp = pt[0] - pan[k], dtl = pt[1] - tilt[k];
@@ -409,8 +473,8 @@ export class Renderer {
         pan[k] += dp * kk; tilt[k] += dtl * kk;
       }
       out[o + A.Pan] = pan[k]; out[o + A.Tilt] = tilt[k];
-      if (f.zoomMax - f.zoomMin > 1) out[o + A.Zoom] = lerp(f.zoomMin, f.zoomMax, clamp01(s.zoom * (0.7 + 0.3 * Math.sin(ph + ux))));
-      if (f.gobos > 0 && s.gobo > 0) out[o + A.Gobo] = 1 + ((s.gobo - 1) % f.gobos);
+      if (me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, lerp(clamp01(s.zoom * (0.7 + 0.3 * Math.sin(ph + ux))), 1, me.filler ? flood : 0));
+      if (me.gobos > 0 && s.gobo > 0 && !(me.filler && flood > 0.3)) out[o + A.Gobo] = 1 + ((s.gobo - 1) % me.gobos);
     }
   }
 

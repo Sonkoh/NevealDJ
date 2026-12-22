@@ -80,6 +80,77 @@ test("focus aims at the stage or at the audience", () => {
   assert.ok(z[1] - z[0] > 0.35, z.join());
 });
 
+test("symmetry: 1 mirrors light, colour and beams; 0 does not", () => {
+  const diff: number[][] = [];
+  for (const symmetry of [1, 0]) {
+    const sim = start({ symmetry, inhuman: 1 }, 12, fest), v = [0, 0, 0], w = [0, 0, 0];
+    let light = 0, beam = 0, n = 0;
+    watch(sim, 40, 20, 8, () => {
+      const r = sim.auto.renderer!, g = r.rig;
+      for (let i = 0; i < g.count; i++) {
+        const j = g.twin[i];
+        if (i === j || g.fixtures[g.owner[i]].role === "smoke") continue;
+        n++;
+        light += Math.abs(r.level[i] - r.level[j]) + Math.abs(sim.out[g.elem[i] * L_STRIDE + A.ColorR] - sim.out[g.elem[j] * L_STRIDE + A.ColorR]);
+        const a = g.owner[i], b = g.owner[j];
+        if (!g.fixtures[a].movable) continue;
+        panTiltDir(r.pan[a], r.tilt[a], v); panTiltDir(r.pan[b], r.tilt[b], w);
+        beam += Math.hypot(v[0] + w[0], v[1] - w[1], v[2] - w[2]);
+      }
+    });
+    assert.ok(n > 1000);
+    diff.push([light / n, beam / n]);
+  }
+  assert.ok(diff[0][0] < 0.01 && diff[0][1] < 0.03, `mirrored ${diff[0]}`);
+  assert.ok(diff[1][0] > 0.05 && diff[1][1] > 0.03, `free ${diff[1]}`);
+});
+
+test("frame: indoors every beam ends inside it and none goes up; open air may use the sky", () => {
+  const up: number[] = [];
+  for (const outdoor of [false, true]) {
+    const area = { x: 0, y: 0, z: 1, w: 16, h: 7.5, d: 18, yaw: 10 }, ar = (area.yaw * Math.PI) / 180;
+    let ups = 0, out = 0, n = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const sim = start({ outdoor, inhuman: 0.9, focus: 0.8, speed: 1 }, seed, fest), v = [0, 0, 0];
+      sim.auto.handle({ t: "auto.venue", venue: { stage: [0, 2.7, -4], crowd: [0, 1.7, 5], area } });
+      watch(sim, 30, 45, 6, () => {
+        const r = sim.auto.renderer!;
+        r.rig.fixtures.forEach((f, i) => {
+          if (!f.movable) return;
+          panTiltDir(r.pan[i], r.tilt[i], v);
+          const dx = v[0], dy = -v[1], dz = -v[2]; // hung: rotated 180 degrees about X
+          n++;
+          if (dy > 0.02) { ups++; return; }
+          // where it meets the floor or, before that, the walls of the frame
+          const at = (k: number) => { const x = f.x + dx * k - area.x, z = f.z + dz * k - area.z; return [Math.abs(Math.cos(ar) * x - Math.sin(ar) * z), Math.abs(Math.sin(ar) * x + Math.cos(ar) * z)]; };
+          let hit = false;
+          for (let k = 0.5; k < 40 && !hit; k += 0.25) { const [a, b] = at(k); hit = f.y + dy * k < 7.5 && a < area.w / 2 + 0.3 && b < area.d / 2 + 0.3; }
+          if (!hit) out++;
+        });
+      });
+    }
+    up.push(ups / n);
+    if (!outdoor) assert.ok(out / n < 0.01, `outside ${out / n}`);
+  }
+  assert.ok(up[0] < 0.01, `indoors up ${up[0]}`);
+  assert.ok(up[1] > 0.02, `open air up ${up[1]}`);
+});
+
+test("room light: the fill lights average what was asked, without changing the darkness of the show", () => {
+  const rooms: number[] = [];
+  for (const ambient of [0, 0.5, 0.9]) {
+    const sim = start({ ambient, brightness: 1, darkness: 0.5 }, 5, fest);
+    let room = 0, n = 0, low = 1, flashes = 0;
+    play(sim, 60, (t) => { const r = sim.auto.renderer!; flashes = Math.max(flashes, r.flashes); if (t > 20) { room += r.room; n++; low = Math.min(low, r.room); } });
+    rooms.push(room / n);
+    if (ambient > 0) assert.ok(Math.abs(room / n - ambient) < 0.12, `room ${room / n} / ${ambient}`);
+    if (ambient === 0.9) assert.ok(low > 0.6, `never dark: ${low}`);
+    assert.ok(Math.abs(sim.auto.director.dark - 0.5) < 0.17, `dark ${sim.auto.director.dark}`);
+    assert.ok(flashes <= 4);
+  }
+  assert.ok(rooms[0] < 0.35, rooms.join());
+});
+
 test("sync: exact shows jump on the hit, loose shows glide", () => {
   const jump: number[] = [];
   for (const sync of [1, 0]) {

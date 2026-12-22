@@ -18,7 +18,7 @@ export type AutoMsg =
   /** repertoire and learned taste of the show file, and where performer and audience are */
   | { t: "auto.load"; scenes: Scene[]; taste?: number[] }
   | { t: "auto.scenes"; scenes: Scene[] }
-  | { t: "auto.venue"; stage: [number, number, number]; crowd: [number, number, number] }
+  | { t: "auto.venue"; venue: Venue | null }
   | { t: "auto.run"; on: boolean }
   | { t: "auto.audio"; rate: number; analog?: boolean; port?: MessagePort }
   | { t: "auto.pcm"; pcm: Float32Array }
@@ -95,8 +95,8 @@ export class AutoShow {
         d.rep.scenes = m.scenes.map((s) => ({ ...s, used: d.rep.scenes.find((k) => k.id === s.id)?.used ?? s.used }));
         break;
       case "auto.venue":
-        this.venue = { stage: m.stage, crowd: m.crowd };
-        if (this.renderer) this.renderer.venue = this.venue;
+        this.venue = m.venue;
+        if (this.renderer) this.renderer.venue = this.venue ?? this.guessVenue();
         break;
       case "auto.run":
         if (m.on && !this.running) {
@@ -234,7 +234,7 @@ export class AutoShow {
         energy: src[2], tension: src[0], drop: src[1], robotic: src[3], rhythmic: src[4], melodic: src[5], vocal: src[6], aggressive: src[7],
         bass: a.groups[0], brightness: f[11], density: Math.min(1, f[13] * 0.4 + f[14] * 0.4 + f[15] * 0.4), repetition: a.repetition, syncopation: a.syncopation,
       },
-      show: { energy: d.energy, arc: d.arc, tension: d.section === "build" ? Math.max(0.3, e[0]) : e[0], reserve: d.reserve, fatigue: d.fatigue, novelty: d.novelty, contrast: d.contrast, darkness: d.dark, variety: d.rep.variety() },
+      show: { energy: d.energy, arc: d.arc, tension: d.section === "build" ? Math.max(0.3, e[0]) : e[0], reserve: d.reserve, fatigue: d.fatigue, novelty: d.novelty, contrast: d.contrast, darkness: d.dark, room: r?.room ?? 0, variety: d.rep.variety() },
       elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, blackout: d.blackout, palette: d.colors,
       suggestions: this.advisor.active, history: this.hist.slice(), lit: r?.lit ?? 0, drops: d.drops,
     };
