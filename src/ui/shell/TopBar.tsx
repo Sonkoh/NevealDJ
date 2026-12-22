@@ -5,7 +5,7 @@ import { onEngineFrame } from "../../app/engineBridge.ts";
 import { tapTempo } from "../../app/engineClient.ts";
 import { setSettings } from "../../app/edit.ts";
 import { loadDemoShow, newShow, openShow, restoreAutosave, saveShow } from "../../app/fileOps.ts";
-import { ShowName, useWindowActive, WindowLights } from "./TitleBar.tsx";
+import { ShowName, useWindowActive, WindowButtons } from "./TitleBar.tsx";
 import { WORKSPACE_ORDER } from "../../app/shortcuts.ts";
 import { useWorkspaces, WS_META } from "./workspaces.ts";
 import { getLang, setLang, useT } from "../../i18n/index.ts";
@@ -34,6 +34,15 @@ function FileMenu() {
             { sep: true },
             { label: t("file.loadDemo"), icon: "star", onClick: () => void loadDemoShow() },
             { label: t("file.restoreAutosave"), icon: "refresh", onClick: () => void restoreAutosave() },
+            // what the bar has no room for in a small window
+            ...(window.innerWidth <= 1200
+              ? [
+                  { sep: true as const },
+                  { label: t("edit.undo"), icon: "undo", shortcut: "Ctrl+Z", disabled: !useApp.getState().past.length, onClick: () => useApp.getState().undo() },
+                  { label: t("edit.redo"), icon: "redo", shortcut: "Ctrl+Y", disabled: !useApp.getState().future.length, onClick: () => useApp.getState().redo() },
+                  { label: t("top.language") + ": " + (getLang() === "es" ? "English" : "Español"), icon: "globe", onClick: () => setLang(getLang() === "es" ? "en" : "es") },
+                ]
+              : []),
           ],
           230,
         )
@@ -201,7 +210,6 @@ export function TopBar() {
   const active = useWindowActive();
   return (
     <header className={"nv-topbar" + (active ? "" : " is-inactive")} data-tauri-drag-region>
-      <WindowLights />
       <ShowName />
       <FileMenu />
       <UndoRedo />
@@ -213,6 +221,7 @@ export function TopBar() {
       <Status />
       <WindowsMenu />
       <LangToggle />
+      <WindowButtons />
     </header>
   );
 }

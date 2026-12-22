@@ -139,3 +139,5 @@
 .nv-show-src-row b { color: var(--text-2); font-weight: 600; width: 64px; font-size: 10px; }
 .nv-show-src { --cell-color: var(--accent); background: var(--bg-2); border: 1px solid var(--line-2); border-left: 3px solid var(--cell-color); border-radius: 4px; padding: 2px 7px; cursor: grab; }
 .nv-show-src:hover { background: var(--bg-3); }
+.nv-show-exec-row { overflow-y: auto; }
+.nv-show-excard { min-height: 178px; }

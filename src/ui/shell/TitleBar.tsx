@@ -4,7 +4,7 @@ import { renameShow } from "../../app/fileOps.ts";
 import { platform } from "../../platform/index.ts";
 import { useT } from "../../i18n/index.ts";
 import { promptDialog } from "../common/Modal.tsx";
-import { WindowLight } from "../common/WindowLight.tsx";
+import { WindowButton } from "../common/WindowButton.tsx";
 
 /** false while another window has the focus */
 export function useWindowActive(): boolean {
@@ -22,16 +22,16 @@ export function useWindowActive(): boolean {
   return active;
 }
 
-/** close / minimize / zoom. The desktop window has no system frame; in the browser there is nothing to control. */
-export function WindowLights() {
+/** minimize / maximize / close. The desktop window has no system frame; in the browser there is nothing to control. */
+export function WindowButtons() {
   const t = useT();
   const win = platform.mainWindow;
   if (!win) return null;
   return (
-    <div className="nv-lights">
-      <WindowLight kind="close" label={t("win.close")} onClick={() => void win.close()} />
-      <WindowLight kind="min" label={t("win.minimize")} onClick={() => void win.minimize()} />
-      <WindowLight kind="max" label={t("win.maximize")} onClick={() => void win.toggleMaximize()} />
+    <div className="nv-winbtns">
+      <WindowButton kind="min" label={t("win.minimize")} onClick={() => void win.minimize()} />
+      <WindowButton kind="max" label={t("win.maximize")} onClick={() => void win.toggleMaximize()} />
+      <WindowButton kind="close" label={t("win.close")} onClick={() => void win.close()} />
     </div>
   );
 }

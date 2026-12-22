@@ -3,7 +3,7 @@ import { useFloating, getPanel, type WinState } from "./floating.ts";
 import { Icon } from "./icons.tsx";
 import { IconButton } from "./Button.tsx";
 import { Panel } from "./Panel.tsx";
-import { WindowLight } from "./WindowLight.tsx";
+import { WindowButton } from "./WindowButton.tsx";
 import { useT } from "../../i18n/index.ts";
 
 export interface FloatingWindowProps {
@@ -54,9 +54,9 @@ export function FloatingWindow({ title, rect, onRect, onClose, onFocus, onDock, 
   return (
     <div className="nv-float" style={{ left: rect.x, top: Math.max(TOP, rect.y), width: rect.w, height: rect.h, zIndex: 100 + rect.z }} onPointerDownCapture={onFocus}>
       <div className="nv-float-head" onPointerDown={begin("move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={onDock}>
-        <WindowLight kind="close" label={t("common.close")} onClick={onClose} />
         <span className="nv-float-title">{title}</span>
         <div className="nv-float-actions">{onDock && <IconButton icon="dock" tip={t("common.dock")} onClick={onDock} size={13} />}</div>
+        <WindowButton kind="close" label={t("common.close")} onClick={onClose} />
       </div>
       <div className="nv-float-body">{children}</div>
       {handles.map((h) => (

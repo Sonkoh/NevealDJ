@@ -84,17 +84,14 @@ body.is-dragging-window * { user-select: none !important; }
 .nv-ovl-placing .nv-ovl-btn { background: rgba(0, 0, 0, 0.25); color: #fff; }
 
 /* ------------------------------------------------------------------ window controls and title */
-.nv-lights {    height: 100%; display: flex; align-items: center; padding: 0 6px 0 0; margin-left: -1px; }
-.nv-light { width: 20px; height: 100%; display: flex; align-items: center; justify-content: center; border: 0; padding: 0; background: none; }
-.nv-light svg { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--light); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
-.nv-light path { stroke: rgba(0, 0, 0, 0.62); stroke-width: 1.3; fill: none; stroke-linecap: round; opacity: 0; }
-.nv-lights:hover path, .nv-float-head .nv-light:hover path { opacity: 1; }
-.nv-light:active svg { filter: brightness(0.75); }
-.nv-light-close { --light: #ff5f57; }
-.nv-light-min { --light: #febc2e; }
-.nv-light-max { --light: #28c840; }
+.nv-winbtns { align-self: stretch; display: flex; flex: none; margin: 0 -10px 0 2px; }
+.nv-winbtn { width: 42px; align-self: stretch; display: flex; align-items: center; justify-content: center; flex: none; border: 0; padding: 0; background: none; color: var(--text-1); }
+.nv-winbtn path { stroke: currentColor; stroke-width: 1.1; fill: none; }
+.nv-winbtn:hover { background: rgba(255, 255, 255, 0.1); color: var(--text-0); }
+.nv-winbtn.is-close:hover { background: #c42b1c; color: #fff; }
+.nv-float-head .nv-winbtn { width: 34px; margin-right: -8px; }
 .nv-topbar.is-inactive { background: #2c2c2d; }
-.nv-topbar.is-inactive .nv-lights:not(:hover) .nv-light { --light: #5c5c5c; }
+.nv-topbar.is-inactive .nv-winbtn:not(:hover) { color: var(--text-2); }
 .nv-topbar.is-inactive .nv-showname { color: var(--text-2); }
 .nv-showname { max-width: 230px; height: 28px; display: inline-flex; align-items: flex-start; gap: 0; padding: 0 8px; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-0); font-size: var(--fs-md); flex-direction: column; justify-content: center; line-height: 1.15; font-weight: 600; }
 .nv-showname:hover { background: rgba(255, 255, 255, 0.08); }
@@ -362,18 +359,36 @@ button.nv-statusitem:hover { background: var(--bg-3); }
 body.nv-output-body { background: #000; }
 
 /* top bar: progressively compact on narrower windows */
-@media (max-width: 1560px) {
+@media (max-width: 1800px) { .nv-fps-gpu, .nv-tempo-unit, .nv-gm-value { display: none; } .nv-masters .nv-fader { width: 70px !important; } }
+@media (max-width: 1700px) {
   .nv-wstab { padding: 0 9px; }
-  .nv-tempo-unit, .nv-gm-value { display: none; }
-  .nv-masters .nv-fader { width: 70px !important; }
+  .nv-topbar .nv-fps, .nv-topbtn span, .nv-statusitem span:not(.nv-led) { display: none; }
+  .nv-showname { max-width: 150px; }
 }
-@media (max-width: 1380px) {
-  .nv-showname { max-width: 130px; }
-  .nv-wstab:not(.is-active) span { display: none; }
-  .nv-topbtn span, .nv-statusitem:not(.nv-fps) span:not(.nv-led) { display: none; }
-}
+@media (max-width: 1480px) { .nv-wstab:not(.is-active) span { display: none; } }
+/* undo, language: in the File menu; master fader: in Show */
 @media (max-width: 1200px) {
-  .nv-topbar .nv-fps { display: none; }
   .nv-showname { max-width: 110px; }
+  .nv-topbar { gap: 5px; }
+  .nv-topgroup, .nv-lang, .nv-topbar .nv-gm-label, .nv-topbar .nv-masters .nv-fader { display: none; }
+  .nv-topbar .nv-masters { padding: 0; }
+  .nv-topbtn { padding: 0 7px; }
 }
-@media (max-width: 1700px) { .nv-fps-gpu { display: none; } }
+@media (max-width: 930px) {
+  .nv-wstab span, .nv-beatdot { display: none; }
+  .nv-wstab { padding: 0 8px; }
+  .nv-statusitem { padding: 0 4px; }
+  .nv-winbtn { width: 36px; }
+  .nv-topbar .nv-status { display: none; }
+}
+@media (max-width: 800px) { .nv-topbar .nv-showname { display: none; } .nv-wstab { padding: 0 7px; } .nv-winbtn { width: 34px; } }
+
+@media (max-width: 700px) { .nv-topbar > .nv-iconbtn { display: none; } .nv-topbar-flex { min-width: 0; } }
+
+/* docks that do not fit open over the centre */
+.nv-body-top { position: relative; }
+.nv-rail-drawer { width: 24px; color: var(--text-0); background: var(--bg-2); }
+.nv-rail-drawer.is-open { background: var(--accent-soft); }
+.nv-drawer { position: absolute; top: 0; bottom: 0; z-index: 15; box-shadow: 0 0 24px rgba(0, 0, 0, 0.6); }
+.nv-drawer-left { left: 24px; border-right: 1px solid var(--edge); }
+.nv-drawer-right { right: 24px; border-left: 1px solid var(--edge); }
