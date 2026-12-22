@@ -36,6 +36,25 @@ export interface Fixture {
   swapPanTilt?: boolean;
   /** optional UI colour tag */
   tag?: string;
+  /** aim calibration against the real room; only valid while `transform` is still the pose it produced */
+  calib?: FixtureCalib;
+}
+
+/** with this pan / tilt (degrees, as programmed) the real beam hits `at` */
+export interface CalibPoint {
+  at: Vec3;
+  pan: number;
+  tilt: number;
+}
+export interface FixtureCalib {
+  /** the pose as drawn, before correcting it */
+  drawn: Transform;
+  /** the corrected pose */
+  pose: Transform;
+  points: CalibPoint[];
+  /** mean miss in metres before / after */
+  before: number;
+  after: number;
 }
 
 // ------------------------------------------------------------------ stage
@@ -296,6 +315,8 @@ export interface Show {
   settings: ShowSettings;
   /** room planner draft: room, unpositioned inventory, goal and what the last proposal created */
   planner?: PlannerDoc;
+  /** known points of the room used to calibrate the aim (besides the stage corners) */
+  calibPoints?: { id: string; name: string; at: Vec3 }[];
   /** Autoshow: manual controls, scenes the program created and what it learned from the operator */
   autoshow?: AutoshowDoc;
   /**

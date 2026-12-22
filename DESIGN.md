@@ -137,6 +137,11 @@ MediaFx) so cues/effects control them like lights.
 - `renderer.ts`: per-element patterns, darkness control loop, beam geometry in world space, whole-room flash limiter.
 - `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
+### Aim calibration (src/viz/calibrate.ts, src/app/calibration.ts, CalibPanel)
+- Measured pan/tilt at known points -> least squares for position + rotation, with a prior on the drawn pose (one point is enough to improve).
+- The solved pose is written to `fixture.transform`, so every aiming path uses it. `fixture.calib` keeps the drawn pose and the points; it is
+  ignored once the fixture is moved by hand. Pan/tilt values already stored in presets and cues are not rewritten.
+
 ### Rust (src-tauri)
 - DMX output thread at fixed rate (default 40 Hz) sending the latest universes to each configured output:
   Enttec USB Pro (serial, label 6), Open DMX FTDI (serial break + 250 kbaud 8N2), Art-Net (ArtDmx UDP 6454), sACN (E1.31).

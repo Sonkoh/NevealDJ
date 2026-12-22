@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { A } from "../../../core/attributes.ts";
 import { currentValue, getTargets, useProgrammer } from "../../../app/programmer.ts";
+import { calibratable, startCalibration, useCalib } from "../../../app/calibration.ts";
 import { onVizReady } from "../../../app/vizBridge.ts";
 import { useT } from "../../../i18n/index.ts";
 import { useProgTick } from "../hooks.ts";
@@ -9,6 +10,7 @@ import { useProgUi } from "../uiState.ts";
 import { XYPad } from "../widgets/XYPad.tsx";
 import { AttrRow } from "../widgets/AttrRow.tsx";
 import { PresetPool } from "../PresetPools.tsx";
+import { CalibPanel } from "./CalibPanel.tsx";
 
 export function useVizAvailable(): boolean {
   const [ok, setOk] = useState(false);
@@ -17,6 +19,10 @@ export function useVizAvailable(): boolean {
 }
 
 export function PositionTab({ info }: { info: SelInfo }) {
+  return useCalib((s) => s.heads.length > 0) ? <CalibPanel /> : <PositionControls info={info} />;
+}
+
+function PositionControls({ info }: { info: SelInfo }) {
   const t = useT();
   const values = useProgTick();
   const aim = useProgrammer((s) => s.aim);
@@ -64,6 +70,7 @@ export function PositionTab({ info }: { info: SelInfo }) {
         <button className={"nv-prog-btn sm" + (xyFine ? " on" : "")} onClick={() => useProgUi.setState({ xyFine: !xyFine })} title={t("prog.pos.fineHint")}>{t("prog.pos.fine")}</button>
         <button className="nv-prog-btn sm" onClick={() => prog.home(["position"])} title={t("prog.pos.homeHint")}>{t("prog.pos.home")}</button>
       </div>
+      <button className="nv-prog-btn" disabled={!calibratable(info.fixtures.map((l) => l.id)).length} onClick={() => startCalibration(info.fixtures.map((l) => l.id))} title={t("calib.tip")}>{t("calib.title")}</button>
       {aim && <div className="nv-prog-aimhint">{t("prog.pos.aimActive")}</div>}
       <XYPad
         panMax={panMax}

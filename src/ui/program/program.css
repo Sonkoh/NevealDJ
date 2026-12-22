@@ -337,3 +337,24 @@ input.nv-prog-text { background: var(--bg-0); color: var(--text-0); font: inheri
 .nv-prog-ov-chip.hl { border-color: #fff; }
 .nv-prog-ov-chip.fan { border-color: var(--accent); color: var(--accent-2); }
 .nv-prog-ov-chip.cmd { font-family: var(--mono); color: var(--accent-2); }
+
+/* aim calibration */
+.nv-calib { display: flex; flex-direction: column; gap: 10px; }
+.nv-calib p { margin: 0; color: var(--text-1); font-size: var(--fs-sm); line-height: 1.45; }
+.nv-calib-head { display: flex; flex-direction: row !important; gap: 6px; align-items: center; }
+.nv-calib-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.nv-calib-head > div span { color: var(--text-2); font-size: var(--fs-xs); }
+.nv-calib-points { display: flex; flex-direction: column; gap: 3px; }
+.nv-calib-point { display: flex; flex-direction: row !important; align-items: center; border-radius: var(--radius-sm); background: var(--bg-2); }
+.nv-calib-point.on { background: var(--accent); }
+.nv-calib-point > button:first-child { flex: 1; display: flex; gap: 6px; text-align: left; background: none; border: 0; color: var(--text-0); font: var(--fs-sm) var(--font); padding: 6px 8px; cursor: pointer; }
+.nv-calib-point i { width: 12px; font-style: normal; }
+.nv-calib-pad { display: grid; grid-template-columns: repeat(3, 60px); gap: 4px; justify-content: center; }
+.nv-calib-pad > :nth-child(1) { grid-area: 1 / 2; }
+.nv-calib-pad > :nth-child(2) { grid-area: 2 / 1; }
+.nv-calib-pad > :nth-child(3) { grid-area: 2 / 2; }
+.nv-calib-pad > :nth-child(4) { grid-area: 2 / 3; }
+.nv-calib-pad > :nth-child(5) { grid-area: 3 / 2; }
+.nv-calib-pad .nv-btn { justify-content: center; height: 32px; }
+.nv-calib-actions { display: flex; flex-direction: row !important; flex-wrap: wrap; gap: 6px; }
+.nv-calib .nv-calib-bad { color: var(--warn, #ffb340); }
