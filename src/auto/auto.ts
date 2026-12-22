@@ -236,8 +236,8 @@ export class AutoShow {
   private boundary(before: string): void {
     const d = this.director;
     if (d.section === "drop" && before !== "drop" && this.analyzer.confidence > 0.2) {
-      // a known song keeps its own bar
-      d.sectionBeat = this.memory.sure && !this.memory.own ? Math.round(this.analyzer.beatPos) : this.analyzer.markBoundary();
+      // a known song keeps its own bar, and a very clear one is not moved by a hit in the wrong place
+      d.sectionBeat = (this.memory.sure && !this.memory.own) || this.analyzer.bar.certainty > 0.9 ? Math.round(this.analyzer.beatPos) : this.analyzer.markBoundary();
     }
   }
 
@@ -301,7 +301,7 @@ export class AutoShow {
         bass: a.groups[0], brightness: f[11], density: Math.min(1, f[13] * 0.4 + f[14] * 0.4 + f[15] * 0.4), repetition: a.repetition, syncopation: a.syncopation,
       },
       show: { energy: d.energy, arc: d.arc, tension: d.section === "build" ? Math.max(0.3, e[0]) : e[0], reserve: d.reserve, fatigue: d.fatigue, novelty: d.novelty, contrast: d.contrast, darkness: d.dark, room: r?.room ?? 0, variety: d.rep.variety() },
-      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, blackout: d.blackout, palette: d.colors,
+      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, few: d.few, riff: d.riff !== null, clapping: d.clapping, blackout: d.blackout, palette: d.colors,
       suggestions: this.advisor.active, history: this.hist.slice(), lit: r?.lit ?? 0, drops: d.drops,
     };
   }

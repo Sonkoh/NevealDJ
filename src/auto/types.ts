@@ -9,8 +9,10 @@ export const ROLES: readonly RoleId[] = ["heads", "wash", "pixels", "strobes", "
  * manual sliders, all 0..1. focus: 0 = the stage, 1 = the audience. colorVar: 0 = always the first colour of the
  * palette, 0.5 = the whole palette, above 0.7 the program may also change to other palettes. symmetry: share of the
  * scenes whose right half mirrors the left one. ambient: mean level of the lights that fill the room, on top of the show.
+ * few: how often only two or three beams stay on and travel.
+ * riff: how often the lights play a repeated two-bar sentence written on the accents of the song.
  */
-export const KNOBS = ["intensity", "brightness", "darkness", "speed", "sync", "inhuman", "repeat", "focus", "symmetry", "ambient", "colorVar", "colorRate", "contrast", "strobe", "blinder", "haze"] as const;
+export const KNOBS = ["intensity", "brightness", "darkness", "speed", "sync", "inhuman", "repeat", "focus", "symmetry", "ambient", "few", "riff", "colorVar", "colorRate", "contrast", "strobe", "blinder", "haze"] as const;
 export type Knob = (typeof KNOBS)[number];
 
 export interface AutoParams extends Record<Knob, number> {
@@ -121,6 +123,12 @@ export interface AutoReport {
   sceneId: string;
   scene: Scene | null;
   recalled: boolean;
+  /** claps lead the light now */
+  clapping: boolean;
+  /** lights of the running "few lights" moment, 0 = the whole rig plays */
+  few: number;
+  /** a sentence is being played */
+  riff: boolean;
   blackout: boolean;
   palette: string[];
   suggestions: Suggestion[];
@@ -151,19 +159,19 @@ export const PALETTES: Record<string, string[]> = {
 
 type Tuning = Partial<AutoParams> & { bpm: number };
 export const SHOW_TYPES: Record<ShowType, Tuning> = {
-  techno: { bpm: 132, symmetry: 0.6, ambient: 0.05, colorVar: 0.35, focus: 0.6, intensity: 0.7, brightness: 0.8, darkness: 0.65, speed: 0.5, sync: 0.95, inhuman: 0.75, repeat: 0.35, colorRate: 0.15, contrast: 0.85, strobe: 0.5, blinder: 0.3, haze: 0.6, palette: "blood" },
-  house: { bpm: 123, symmetry: 0.6, ambient: 0.35, colorVar: 0.6, focus: 0.55, intensity: 0.6, brightness: 0.8, darkness: 0.4, speed: 0.45, sync: 0.8, inhuman: 0.5, repeat: 0.4, colorRate: 0.4, contrast: 0.6, strobe: 0.25, blinder: 0.3, haze: 0.5, palette: "sunset" },
-  festival: { bpm: 128, symmetry: 0.75, ambient: 0.15, colorVar: 0.85, focus: 0.65, intensity: 0.9, brightness: 1, darkness: 0.35, speed: 0.7, sync: 0.95, inhuman: 0.8, repeat: 0.45, colorRate: 0.5, contrast: 0.85, strobe: 0.6, blinder: 0.8, haze: 0.6, palette: "neon" },
-  dnb: { bpm: 173, symmetry: 0.5, ambient: 0.1, colorVar: 0.6, focus: 0.65, intensity: 0.85, brightness: 0.9, darkness: 0.5, speed: 0.8, sync: 0.95, inhuman: 0.85, repeat: 0.3, colorRate: 0.4, contrast: 0.85, strobe: 0.6, blinder: 0.4, haze: 0.5, palette: "acid" },
-  urban: { bpm: 95, symmetry: 0.55, ambient: 0.4, colorVar: 0.75, focus: 0.55, intensity: 0.7, brightness: 0.9, darkness: 0.35, speed: 0.5, sync: 0.8, inhuman: 0.45, repeat: 0.5, colorRate: 0.5, contrast: 0.6, strobe: 0.3, blinder: 0.5, haze: 0.4, palette: "tropical" },
-  concert: { bpm: 118, symmetry: 0.75, ambient: 0.15, colorVar: 0.5, focus: 0.25, intensity: 0.7, brightness: 0.9, darkness: 0.45, speed: 0.4, sync: 0.7, inhuman: 0.35, repeat: 0.65, colorRate: 0.3, contrast: 0.7, strobe: 0.25, blinder: 0.6, haze: 0.5, palette: "inferno" },
-  wedding: { bpm: 115, symmetry: 0.7, ambient: 0.6, colorVar: 0.4, focus: 0.45, intensity: 0.45, brightness: 0.8, darkness: 0.15, speed: 0.25, sync: 0.2, inhuman: 0.1, repeat: 0.6, colorRate: 0.3, contrast: 0.25, strobe: 0, blinder: 0.05, haze: 0.15, palette: "romantic" },
-  lounge: { bpm: 105, symmetry: 0.4, ambient: 0.35, colorVar: 0.4, focus: 0.4, intensity: 0.3, brightness: 0.55, darkness: 0.5, speed: 0.15, sync: 0.15, inhuman: 0.4, repeat: 0.4, colorRate: 0.25, contrast: 0.2, strobe: 0, blinder: 0, haze: 0.3, palette: "ocean" },
+  techno: { bpm: 132, few: 0.6, riff: 0.75, symmetry: 0.6, ambient: 0.05, colorVar: 0.35, focus: 0.6, intensity: 0.7, brightness: 0.8, darkness: 0.65, speed: 0.5, sync: 0.95, inhuman: 0.75, repeat: 0.35, colorRate: 0.15, contrast: 0.85, strobe: 0.5, blinder: 0.3, haze: 0.6, palette: "blood" },
+  house: { bpm: 123, few: 0.4, riff: 0.75, symmetry: 0.6, ambient: 0.35, colorVar: 0.6, focus: 0.55, intensity: 0.6, brightness: 0.8, darkness: 0.4, speed: 0.45, sync: 0.8, inhuman: 0.5, repeat: 0.4, colorRate: 0.4, contrast: 0.6, strobe: 0.25, blinder: 0.3, haze: 0.5, palette: "sunset" },
+  festival: { bpm: 128, few: 0.5, riff: 0.8, symmetry: 0.75, ambient: 0.15, colorVar: 0.85, focus: 0.65, intensity: 0.9, brightness: 1, darkness: 0.35, speed: 0.7, sync: 0.95, inhuman: 0.8, repeat: 0.45, colorRate: 0.5, contrast: 0.85, strobe: 0.6, blinder: 0.8, haze: 0.6, palette: "neon" },
+  dnb: { bpm: 173, few: 0.45, riff: 0.85, symmetry: 0.5, ambient: 0.1, colorVar: 0.6, focus: 0.65, intensity: 0.85, brightness: 0.9, darkness: 0.5, speed: 0.8, sync: 0.95, inhuman: 0.85, repeat: 0.3, colorRate: 0.4, contrast: 0.85, strobe: 0.6, blinder: 0.4, haze: 0.5, palette: "acid" },
+  urban: { bpm: 95, few: 0.35, riff: 0.85, symmetry: 0.55, ambient: 0.4, colorVar: 0.75, focus: 0.55, intensity: 0.7, brightness: 0.9, darkness: 0.35, speed: 0.5, sync: 0.8, inhuman: 0.45, repeat: 0.5, colorRate: 0.5, contrast: 0.6, strobe: 0.3, blinder: 0.5, haze: 0.4, palette: "tropical" },
+  concert: { bpm: 118, few: 0.6, riff: 0.7, symmetry: 0.75, ambient: 0.15, colorVar: 0.5, focus: 0.25, intensity: 0.7, brightness: 0.9, darkness: 0.45, speed: 0.4, sync: 0.7, inhuman: 0.35, repeat: 0.65, colorRate: 0.3, contrast: 0.7, strobe: 0.25, blinder: 0.6, haze: 0.5, palette: "inferno" },
+  wedding: { bpm: 115, few: 0.15, riff: 0.2, symmetry: 0.7, ambient: 0.6, colorVar: 0.4, focus: 0.45, intensity: 0.45, brightness: 0.8, darkness: 0.15, speed: 0.25, sync: 0.2, inhuman: 0.1, repeat: 0.6, colorRate: 0.3, contrast: 0.25, strobe: 0, blinder: 0.05, haze: 0.15, palette: "romantic" },
+  lounge: { bpm: 105, few: 0.5, riff: 0.35, symmetry: 0.4, ambient: 0.35, colorVar: 0.4, focus: 0.4, intensity: 0.3, brightness: 0.55, darkness: 0.5, speed: 0.15, sync: 0.15, inhuman: 0.4, repeat: 0.4, colorRate: 0.25, contrast: 0.2, strobe: 0, blinder: 0, haze: 0.3, palette: "ocean" },
 };
 
 const BASE: AutoParams = {
   type: "house", moment: "auto", duration: 120, palette: "sunset", colors: ["#ff0040", "#0060ff", "#ffffff"],
-  focus: 0.5, symmetry: 0.6, ambient: 0.2, colorVar: 0.5, intensity: 0.6, brightness: 0.8, darkness: 0.4, speed: 0.45, sync: 0.8, inhuman: 0.5, repeat: 0.4, colorRate: 0.4, contrast: 0.6, strobe: 0.25, blinder: 0.3, haze: 0.5,
+  focus: 0.5, symmetry: 0.6, ambient: 0.2, few: 0.45, riff: 0.75, colorVar: 0.5, intensity: 0.6, brightness: 0.8, darkness: 0.4, speed: 0.45, sync: 0.8, inhuman: 0.5, repeat: 0.4, colorRate: 0.4, contrast: 0.6, strobe: 0.25, blinder: 0.3, haze: 0.5,
   flashLimit: 4, sensitivity: 0.5, latency: 0,
   // lasers need a safe installation, so they only join when the operator says so
   roles: { heads: true, wash: true, pixels: true, strobes: true, blinders: true, lasers: false, screens: true, smoke: true },

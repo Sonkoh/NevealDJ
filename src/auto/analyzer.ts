@@ -8,6 +8,7 @@
  * autocorrelation, event density per band, syncopation = onset energy on weak sixteenths, repetition =
  * similarity between bar-long sixteenth patterns, tightness = how close onsets fall to the grid.
  */
+import { Roll } from "./roll.ts";
 import { Downbeat, TONES } from "./downbeat.ts";
 
 export const FRAME_HZ = 100;
@@ -101,6 +102,8 @@ export class Analyzer {
   readonly groups = new Float32Array(5);
   /** decaying onset envelopes (kick, snare, hat) for direct visual reaction */
   readonly hits = new Float32Array(3);
+  /** rolls that double their speed: a drop is coming */
+  readonly roll = new Roll();
   /** set for one frame when an onset fires (kick, snare, hat) */
   readonly fired = new Uint8Array(3);
   readonly chroma = new Float32Array(12);
@@ -324,6 +327,7 @@ export class Analyzer {
     if (this.frame % 25 === 0 && this.frame > 300) this.tempo();
     if (this.frame % 10 === 0 && this.frame > 250) this.phase();
     this.grid(low, mid, high);
+    this.roll.frame(mid + high, this.groups[0], this.beatPos, this.bpm);
     const beat = Math.floor(this.beatPos);
     if (beat !== this.lastBeat) {
       this.lastBeat = beat;
@@ -404,7 +408,7 @@ export class Analyzer {
     if (clear < 0.16) return; // no usable pulse: keep the current grid running
     const ratio = best / this.bpm;
     if (Math.abs(ratio - 1) < 0.02) {
-      this.bpm += (best - this.bpm) * 0.12;
+      this.bpm += (best - this.bpm) * (this.settled < 8 || this.confidence > 0.4 ? 0.12 : 0.015);
       this.tempoVotes = 0;
       return;
     }
@@ -448,11 +452,13 @@ export class Analyzer {
     const phase = (best + 1.8) / P;
     // only the grid of half beats is decided here; which one is the beat, in downbeat.ts
     const err = wrap((phase - this.beatPos) * 2) / 2;
+    // without drums the melody pulls the beat around: a grid that was firm hardly listens to it
+    const sure = contrast > 0.3 || this.settled < 8;
     if (Math.abs(err) < 0.12) {
       this.phaseMiss = 0;
-      this.beatPos += err * 0.12;
-      this.bpm += err * this.bpm * 0.0015;
-    } else if (++this.phaseMiss > (this.confidence < 0.25 ? 6 : 16)) {
+      this.beatPos += err * (sure ? 0.12 : 0.03);
+      this.bpm += err * this.bpm * (sure ? 0.0015 : 0.0002);
+    } else if ((this.phaseMiss += sure ? 1 : 0.2) > (this.confidence < 0.25 ? 6 : 16)) {
       this.beatPos += err;
       this.phaseMiss = 0;
     }

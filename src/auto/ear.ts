@@ -4,25 +4,17 @@
  * scripts/autoshow/train.py on labelled synthetic tracks; inference is plain TypeScript.
  */
 import { EAR_SHAPE, EAR_WEIGHTS } from "./earWeights.ts";
+import { floats } from "./nets.ts";
 
 export type Section = "silence" | "calm" | "groove" | "build" | "drop" | "break";
 export const SECTIONS: readonly Section[] = ["silence", "calm", "groove", "build", "drop", "break"];
 /** order of `values` */
 export const EAR_VALUES = ["tension", "drop", "energy", "robotic", "rhythmic", "melodic", "vocal", "aggressive"] as const;
 
-function half(h: number): number {
-  const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023;
-  return e === 0 ? s * f * 2 ** -24 : s * (1 + f / 1024) * 2 ** (e - 15);
-}
 
 let shared: Float32Array | null = null;
 function weights(): Float32Array {
-  if (!shared) {
-    const bin = atob(EAR_WEIGHTS);
-    shared = new Float32Array(bin.length / 2);
-    for (let i = 0; i < shared.length; i++) shared[i] = half(bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8));
-  }
-  return shared;
+  return (shared ??= floats(EAR_WEIGHTS));
 }
 const sig = (x: number): number => 1 / (1 + Math.exp(-x));
 

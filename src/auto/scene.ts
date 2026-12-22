@@ -17,7 +17,7 @@ const FORM_W: Record<SceneSection, number[]> = {
   break: [2, 1, 2, 1.5, 1, 1.5, 2, 1.5, 0.5, 1.5, 2],
   groove: [2, 1.5, 1, 2, 2, 2, 1.5, 1.5, 2, 1, 1.5],
   build: [1, 1, 3, 1, 1, 2, 3, 2, 1.5, 1.5, 1],
-  drop: [1.5, 2, 1, 2, 2, 2, 2.5, 3, 3, 2.5, 2.5],
+  drop: [3, 2.5, 1.5, 1.5, 2, 2, 1.5, 3, 3, 2.5, 2.5],
 };
 const COL_W: Record<SceneSection, number[]> = {
   calm: [3, 1.5, 0, 2, 1.5, 2.5], break: [3, 1.5, 0, 2, 1.5, 2.5], groove: [2, 3, 2, 1.5, 2, 2], build: [3, 1, 1, 1, 2, 1.5], drop: [1.5, 3, 3, 1.5, 2.5, 2.5],
@@ -55,7 +55,8 @@ export function inventScene(section: SceneSection, p: AutoParams, r: Rng): Scene
     duty: section === "calm" || section === "break" ? 0.6 + r() * 0.4 : 0.2 + r() * 0.6,
     form: FORMS[pick(FORM_W[section], HUMAN_FORMS, h, r)],
     cycle: of(cycles[section], r),
-    spread: 0.25 + r() * 0.75,
+    // tight in a build-up, wide open in a drop: the contrast makes it look huge
+    spread: section === "build" ? 0.2 + r() * 0.35 : section === "drop" ? 0.6 + r() * 0.4 : 0.25 + r() * 0.75,
     color: COLOR_MODES[pick(COL_W[section], HUMAN_COLORS, h, r)],
     lead: r(),
     mirror: isMirror(seed, p.symmetry),
@@ -74,6 +75,17 @@ export function varyScene(s: Scene, p: AutoParams, amount: number, r: Rng): Scen
   for (const k of ["dim2", "rate", "form", "cycle", "color", "lead", "gobo", "seed"]) if (r() < amount * 0.45) mix[k] = from[k];
   for (const k of ["duty", "spread", "zoom"]) mix[k] = (s as unknown as Record<string, number>)[k] * (1 - amount * 0.5) + (fresh as unknown as Record<string, number>)[k] * amount * 0.5;
   c.mirror = isMirror(c.seed, p.symmetry);
+  return c;
+}
+
+/** the same idea with ONE thing changed: where it points, what draws the rhythm, the colour or the size */
+export function evolveScene(s: Scene, p: AutoParams, r: Rng): Scene {
+  const fresh = inventScene(s.section, p, r), c = { ...s };
+  const what = Math.floor(r() * 4);
+  if (what === 0) c.form = fresh.form;
+  else if (what === 1) c.dim2 = fresh.dim2;
+  else if (what === 2) c.color = fresh.color;
+  else { c.lead = 1 - s.lead; c.rate = s.rate >= 2 ? s.rate / 2 : s.rate * 2; }
   return c;
 }
 

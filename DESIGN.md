@@ -142,10 +142,15 @@ MediaFx) so cues/effects control them like lights.
   are anticipated on the beat. Two drops within 30 s need a build-up between them.
 - Lasers (opt-in, `roles.lasers`): level in `renderer.laser`, figure / size / rotation in `renderer.lasers`. `rig.laserRoom` limits the opening so that
   every ray stays 3 m over the audience in the model, and keeps a laser off when it cannot.
-- `downbeat.ts`: which of the 8 half beats of the bar is the "1" (linear model over clues, `barWeights.ts`). `memory.ts`: 32 bit print per
+- `downbeat.ts`: which of the 8 half beats of the bar is the "1" (small network over clues, `barWeights.ts`, trained by `scripts/autoshow/train_bar.py`). `memory.ts`: 32 bit print per
   half beat, compared along diagonals with everything heard before; gives the place in a known song and its next drop / break / hole, which
   `Director.foresee` executes on the beat. Stored in IndexedDB by `engine/songStore.ts` (per computer, not in the show file).
 - `Director.quiet`: calm music overrides rate, attack, head speed and flicker whatever the controls say.
+- `riff.ts`: phrases. `Accents` learns what the song hits in 32 slots (two bars); `compose` sketches 60 sentences (swell, ping, hit, stutter, rest)
+  and keeps the one that fits them best. It replaces the patterns while it plays. Reference: a hand-made show given by the user.
+- `roll.ts`: rate of the noise pulses (1/2/4/8 per beat); a roll that doubles is a build-up. `Director.expect` votes for the bar line of the drop
+  (network, roll, phrase, silence); `hold` freezes and gathers just before it, `rage` opens everything for the first bars.
+- `few` (a couple of travelling beams) and `clap` (one group in one colour on claps that sound alone) also replace the patterns for a while.
 - `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
 ### Aim calibration (src/viz/calibrate.ts, src/app/calibration.ts, CalibPanel)

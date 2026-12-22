@@ -1,22 +1,29 @@
 /**
  * Finds the "1". The beat tracker only knows the grid of half beats; this decides which of the 8 half beats of the
  * bar each one is. Every half beat gives clues (kick, snare, hats, changes of harmony, of bass note and of the whole
- * sound), kept by position in a slow and a fast memory; a small linear model (barWeights.ts, trained with
- * scripts/autoshow/train-bar.mjs) turns them into the probability of each position.
+ * sound), kept by position in three memories, from a few bars to several minutes; a small network (barWeights.ts, see
+ * scripts/autoshow/train_bar.py) turns them into the probability of each position. Music almost never changes in the
+ * middle of a bar, so the places where drums or bass come and go weigh the most and are remembered the longest.
  */
 import { BANDS } from "./analyzer.ts";
-import { BAR_WEIGHTS } from "./barWeights.ts";
+import { BAR_HIDDEN, BAR_NET } from "./barWeights.ts";
+import { floats } from "./nets.ts";
 
 export const TONES = 24;
-export const CLUES = 13;
-export const BAR_INPUTS = CLUES * 8 * 2;
+export const CLUES = 18;
+const MEMS = 3;
+export const BAR_INPUTS = CLUES * 8 * MEMS;
 const DIM = 12 + TONES;
 const KEEP = 32;
 /** clues are read this many half beats late: they compare before and after */
 const LAG = 8;
-const DECAY = [0.993, 0.965];
+const DECAY = [0.993, 0.965, 0.9985];
+const GAIN = [8 * 0.007, 8 * 0.035, 8 * 0.006];
 const mod = (x: number, n: number): number => ((x % n) + n) % n;
 const clip = (x: number, a: number, b: number): number => (x < a ? a : x > b ? b : x);
+
+/** weights of the inputs (per hidden unit), biases, output */
+const NET = BAR_NET ? floats(BAR_NET) : null;
 
 export class Downbeat {
   /** half beat (mod 8) where the bar starts */
@@ -40,6 +47,7 @@ export class Downbeat {
   private novAvg = new Float32Array(5).fill(0.05);
   private count = 0;
   private votes = 0;
+  private stay = 0;
   private cand = -1;
 
   /** every 10 ms; `pos` = running position in half beats */
@@ -78,11 +86,17 @@ export class Downbeat {
       const part = a.slice(from, from + size * len);
       for (let j = 0; j < len; j++) a.set(part.subarray(j * size, (j + 1) * size), from + ((j + 1) % len) * size);
     };
-    move(this.acc, CLUES, 0, 8);
-    move(this.acc, CLUES, CLUES * 8, 8);
+    for (let m = 0; m < MEMS; m++) move(this.acc, CLUES, m * CLUES * 8, 8);
     move(this.tone, DIM, 0, KEEP);
     move(this.band, BANDS, 0, KEEP);
     move(this.on, 4, 0, KEEP);
+  }
+
+  /** change of loudness of some bands over a bar: after minus before */
+  private level(b: number, i0: number, i1: number): number {
+    let s = 0;
+    for (let i = i0; i < i1; i++) for (let k = 0; k < 8; k++) s += this.band[mod(b + k, KEEP) * BANDS + i] - this.band[mod(b - 1 - k, KEEP) * BANDS + i];
+    return s / 8 / (i1 - i0);
   }
 
   private novelty(i: number, v: number): number {
@@ -107,7 +121,7 @@ export class Downbeat {
     for (let i = 0; i < 4; i++) this.on[next + i] = 0;
     this.count++;
     const acc = this.acc;
-    for (let m = 0; m < 2; m++) for (let i = 0; i < CLUES * 8; i++) acc[m * CLUES * 8 + i] *= DECAY[m];
+    for (let m = 0; m < MEMS; m++) for (let i = 0; i < CLUES * 8; i++) acc[m * CLUES * 8 + i] *= DECAY[m];
     if (silent || this.count < KEEP) return false;
     const at = slot - LAG + 1, o = mod(at, KEEP) * 4, q = this.clue;
     for (let i = 0; i < 4; i++) {
@@ -120,20 +134,34 @@ export class Downbeat {
     q[7] = this.novelty(3, this.change(at, 8, 0) + this.change(at, 8, 1));
     q[8] = this.novelty(4, this.change(at, 8, 2));
     for (let i = 0; i < 4; i++) q[9 + i] = Math.max(0, q[5 + i]) ** 2 * 0.3;
+    // in and out of drums and bass, in absolute terms: nothing happens most of the time
+    const lo = this.level(at, 0, 5), hi = this.level(at, 14, BANDS), md = this.level(at, 5, 14);
+    q[13] = clip(Math.abs(lo) * 6 - 0.4, 0, 3) ** 2 * 0.4;
+    q[14] = clip(Math.abs(hi) * 6 - 0.4, 0, 3) ** 2 * 0.4;
+    q[15] = clip(Math.abs(md) * 6 - 0.4, 0, 3) ** 2 * 0.4;
+    // kicks: the first one after a rest, or the first one missing
+    let before = 0, after = 0;
+    for (let k = 0; k < 8; k++) { if (this.on[mod(at - 1 - k, KEEP) * 4] > this.onAvg[0] * 0.8) before++; if (this.on[mod(at + k, KEEP) * 4] > this.onAvg[0] * 0.8) after++; }
+    q[16] = q[0] > 0 && before === 0 && after > 1 ? 3 : 0;
+    q[17] = Math.max(0, lo) * 4 + (after === 0 && before > 2 ? 2 : 0);
     const p = mod(at, 8);
-    for (let m = 0; m < 2; m++) for (let i = 0; i < CLUES; i++) acc[(m * 8 + p) * CLUES + i] += q[i] * (1 - DECAY[m]) * 8;
+    for (let m = 0; m < MEMS; m++) for (let i = 0; i < CLUES; i++) acc[(m * 8 + p) * CLUES + i] += q[i] * GAIN[m];
     return this.choose();
   }
 
   private choose(): boolean {
-    const { acc, probs } = this, W = BAR_WEIGHTS;
-    if (W.length !== BAR_INPUTS) return false;
+    const { acc, probs } = this, H = BAR_HIDDEN;
+    if (!NET) return false;
     let sum = 0, best = 0, top = -1e9;
     for (let h = 0; h < 8; h++) {
       let z = 0;
-      for (let m = 0; m < 2; m++) for (let j = 0; j < 8; j++) {
-        const o = (m * 8 + ((h + j) & 7)) * CLUES, w = (m * 8 + j) * CLUES;
-        for (let i = 0; i < CLUES; i++) z += acc[o + i] * W[w + i];
+      for (let u = 0, w = 0; u < H; u++) {
+        let x = NET[BAR_INPUTS * H + u];
+        for (let m = 0; m < MEMS; m++) for (let j = 0; j < 8; j++) {
+          const o = (m * 8 + ((h + j) & 7)) * CLUES;
+          for (let i = 0; i < CLUES; i++) x += acc[o + i] * NET[w++];
+        }
+        z += Math.tanh(x) * NET[BAR_INPUTS * H + H + u];
       }
       probs[h] = z;
       if (z > top) { top = z; best = h; }
@@ -144,10 +172,14 @@ export class Downbeat {
     if (this.held > 0) { this.held--; return false; }
     // the first answer comes soon; later it takes more to move the bar
     const first = this.count < KEEP + 16;
-    if (best === this.offset || probs[best] < (first ? 0.3 : 0.5) || probs[best] < probs[this.offset] * 2.5) { this.votes = 0; return false; }
+        // the longer a place has held, the more proof it takes to leave it
+    this.stay = this.certainty > 0.45 ? Math.min(128, this.stay + 1) : Math.max(0, this.stay - 1);
+    const firm = this.stay / 128;
+    if (best === this.offset || probs[best] < (first ? 0.3 : 0.5 + 0.3 * firm) || probs[best] < probs[this.offset] * 2.5) { this.votes = 0; return false; }
     if (best !== this.cand) { this.cand = best; this.votes = 0; }
-    if (++this.votes < (first ? 2 : 6)) return false;
+    if (++this.votes < (first ? 2 : 6 + 10 * firm)) return false;
     this.votes = 0;
+    this.stay = 0;
     this.offset = best;
     return true;
   }
@@ -157,7 +189,7 @@ export class Downbeat {
     const to = mod(slot, 8), turn = mod(to - this.offset, 8);
     if (turn) {
       const old = this.acc.slice();
-      for (let m = 0; m < 2; m++) for (let j = 0; j < 8; j++) for (let i = 0; i < CLUES; i++) this.acc[(m * 8 + ((j + turn) & 7)) * CLUES + i] = old[(m * 8 + j) * CLUES + i];
+      for (let m = 0; m < MEMS; m++) for (let j = 0; j < 8; j++) for (let i = 0; i < CLUES; i++) this.acc[(m * 8 + ((j + turn) & 7)) * CLUES + i] = old[(m * 8 + j) * CLUES + i];
     }
     this.offset = to;
     this.held = Math.max(this.held, hold);

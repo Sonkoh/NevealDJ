@@ -6,7 +6,7 @@
 export const LABELS = 9; // section + 8 values
 export const SECTIONS = ["silence", "calm", "groove", "build", "drop", "break"] as const;
 /** label columns: section, tension, drop, energy, robotic, rhythmic, melodic, vocal, aggressive */
-export interface Track { rate: number; pcm: Float32Array; labels: Float32Array; steps: number; bpm: number; genre: string; drops: number[]; /** starts of the short holes in the drums asked with `breath` */ breaths: number[]; firstBeat: number }
+export interface Track { rate: number; pcm: Float32Array; labels: Float32Array; steps: number; bpm: number; genre: string; drops: number[]; /** starts of the short holes in the drums asked with `breath` */ breaths: number[]; /** claps that sound alone */ claps: number[]; firstBeat: number }
 export const STEP = 0.2;
 
 export type Rng = () => number;
@@ -26,7 +26,7 @@ type Genre = (typeof GENRES)[number];
 type Sec = "intro" | "groove" | "break" | "build" | "drop" | "outro" | "silence" | "ambient";
 const RATE = 32000;
 
-export function makeTrack(seed: number, opts: { genre?: Genre; rate?: number; breath?: { bars: number; steps: number } } = {}): Track {
+export function makeTrack(seed: number, opts: { genre?: Genre; rate?: number; breath?: { bars: number; steps: number; /** the claps go on alone, on every beat */ claps?: boolean } } = {}): Track {
   const r = rng(seed);
   const R = (a: number, b: number) => a + (b - a) * r();
   const P = (p: number) => r() < p;
@@ -105,7 +105,7 @@ export function makeTrack(seed: number, opts: { genre?: Genre; rate?: number; br
   const rollOn = P(0.75), riserOn = P(0.8);
 
   const labels = new Float32Array(Math.ceil(T / STEP) * LABELS);
-  const drops: number[] = [], breaths: number[] = [];
+  const drops: number[] = [], breaths: number[] = [], claps: number[] = [];
 
   for (let si = 0; si < secs.length; si++) {
     const { s, bars, t0, t1 } = secs[si];
@@ -128,6 +128,7 @@ export function makeTrack(seed: number, opts: { genre?: Genre; rate?: number; br
         if (t > t1 - gapT - 0.01 || t > T) continue;
         if (opts.breath && (s === "groove" || full) && (b + 1) % opts.breath.bars === 0 && k >= 16 - opts.breath.steps) {
           if (k === 16 - opts.breath.steps) breaths.push(t);
+          if (opts.breath.claps && k % 4 === 0) { add(drums, snare, t, drumG); claps.push(t); }
           continue;
         }
         const q = (b + k / 16) / bars;
@@ -248,5 +249,5 @@ export function makeTrack(seed: number, opts: { genre?: Genre; rate?: number; br
     pcm[i] = Math.tanh(x * drive) / Math.max(1, drive * 0.7);
   }
   for (let i = 0; i < N; i++) pcm[i] = pcm[i] * out + (r() - 0.5) * floor * out;
-  return { rate: fs, pcm, labels, steps: labels.length / LABELS, bpm, genre, drops, breaths, firstBeat: lead };
+  return { rate: fs, pcm, labels, steps: labels.length / LABELS, bpm, genre, drops, breaths, claps, firstBeat: lead };
 }

@@ -7,6 +7,18 @@
  */
 import { COLOR_MODES, DIMS, FORMS, SCENE_SECTIONS, type Scene } from "./types.ts";
 
+export function half(h: number): number {
+  const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023;
+  return e === 0 ? s * f * 2 ** -24 : s * (1 + f / 1024) * 2 ** (e - 15);
+}
+
+/** numbers packed as float16 in base64 */
+export function floats(b64: string): Float32Array {
+  const bin = atob(b64), out = new Float32Array(bin.length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = half(bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8));
+  return out;
+}
+
 export function mulberry(seed: number): () => number {
   let a = seed >>> 0;
   return () => {

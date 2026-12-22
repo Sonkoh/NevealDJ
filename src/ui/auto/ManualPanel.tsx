@@ -6,11 +6,11 @@ import { useT } from "../../i18n/index.ts";
 import { Button, ColorSwatch, Fader, Field, IconButton, NumberField, Panel, Select, Toggle } from "../common/index.ts";
 
 const ENDS: Knob[] = ["sync", "inhuman", "repeat", "focus", "symmetry", "ambient", "colorVar"];
-const HINTS: Knob[] = [...ENDS, "darkness"];
+const HINTS: Knob[] = [...ENDS, "darkness", "few", "riff"];
 const GROUPS: { id: string; color: string; knobs: Knob[] }[] = [
   { id: "energy", color: "var(--fam-gobo)", knobs: ["intensity", "speed"] },
-  { id: "light", color: "var(--fam-intensity)", knobs: ["brightness", "darkness", "ambient", "contrast"] },
-  { id: "music", color: "var(--fam-beam)", knobs: ["sync", "repeat"] },
+  { id: "light", color: "var(--fam-intensity)", knobs: ["brightness", "darkness", "few", "ambient", "contrast"] },
+  { id: "music", color: "var(--fam-beam)", knobs: ["sync", "riff", "repeat"] },
   { id: "space", color: "var(--fam-position)", knobs: ["focus", "symmetry", "inhuman"] },
   { id: "color", color: "var(--fam-color)", knobs: ["colorVar", "colorRate"] },
   { id: "impact", color: "var(--fam-fx)", knobs: ["strobe", "blinder", "haze"] },

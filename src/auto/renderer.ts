@@ -3,6 +3,7 @@
  * to the predicted beat, darkness (which lights stay off), colour, and beam geometry computed in world space.
  * Includes the flash limiter for the whole room. No allocation per frame.
  */
+import { cellAt, play as playRiff, RIFF } from "./riff.ts";
 import { A, L_STRIDE } from "../core/attributes.ts";
 import type { Analyzer } from "./analyzer.ts";
 import type { Director } from "./director.ts";
@@ -44,11 +45,11 @@ export class Renderer {
   readonly level: Float32Array;
 
   /** the show alone, without the ambient light under it */
-  private shown: Float32Array;
+  readonly shown: Float32Array;
   private amb = 0;
   private ambGate = 1;
   private mirror = false;
-  private rgb: Float32Array;
+  readonly rgb: Float32Array;
   private target: Float32Array;
   private snapL: Float32Array;
   private snapC: Float32Array;
@@ -79,6 +80,21 @@ export class Renderer {
   private smokeNext = 0;
   private lastHit = 0;
   private quiet = 0;
+  /** share of each fixture in a "few lights" moment, and whether one is running */
+  private solo: Float32Array;
+  private soloOn = false;
+  private soloPool: number[] = [];
+  private soloSeed = -1;
+  /** a sentence is being played: position in it, pose of the beams, and light of each half */
+  private riffOn = false;
+  private riffPose = 0;
+  private riffAll = false;
+  private riffV = [0, 0];
+  private clapK: Float32Array;
+  private clapC = [1, 1, 1];
+  private clapV = 0;
+  private clapNo = -1;
+  private clapOn = false;
   /** spectrum, slowed down in calm music */
   private soft = new Float32Array(24);
   private col = [0, 0, 0];
@@ -91,7 +107,7 @@ export class Renderer {
     this.level = new Float32Array(n); this.shown = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
     this.netB = new Float32Array(n); this.netH = new Float32Array(n);
     this.rgb = new Float32Array(n * 3).fill(1); this.snapC = new Float32Array(n * 3).fill(1);
-    this.pan = new Float32Array(f); this.tilt = new Float32Array(f); this.fixLevel = new Float32Array(f); this.crowdMix = new Float32Array(f).fill(0.5);
+    this.pan = new Float32Array(f); this.tilt = new Float32Array(f); this.fixLevel = new Float32Array(f); this.crowdMix = new Float32Array(f).fill(0.5); this.solo = new Float32Array(f); this.clapK = new Float32Array(f);
     this.weight = new Float32Array(n);
     let tot = 0;
     const W: Record<RoleId, number> = { heads: 1, wash: 1, pixels: 0.8, strobes: 4, blinders: 3, lasers: 0.4, screens: 2, smoke: 0 };
@@ -140,6 +156,80 @@ export class Renderer {
     const order = v.map((_, i) => i).filter((i) => fx[i].role !== "smoke").sort((a, b) => v[a] - v[b]);
     // lights with the same value share the rank so that pairs switch together
     order.forEach((i, k) => { this.rank[i] = k > 0 && Math.abs(v[order[k - 1]] - v[i]) < 1e-6 ? this.rank[order[k - 1]] : (k + 1) / order.length; });
+  }
+
+  /** claps alone: one group in one colour flashes with each of them, over whatever is on (even over the dark) */
+  private claps(d: Director, p: AutoParams, quiet: number): void {
+    const { rig, clapK } = this, fx = rig.fixtures;
+    // the last instant before a known drop stays black
+    const wait = d.dropSure && d.dropIn > 0 && d.dropIn <= 1;
+    const v = wait ? 0 : d.clap * smooth(0.15, 0.5, p.sync) * lerp(1, 0.7, quiet);
+    if (v <= 0) { if (this.clapOn) { clapK.fill(0); this.clapOn = false; } return; }
+    if (!this.clapOn || this.clapNo !== d.clapN) {
+      this.clapOn = true;
+      this.clapNo = d.clapN;
+      clapK.fill(0);
+      const seed = d.clapSeed, have = (r: RoleId): boolean => p.roles[r] && fx.some((f) => f.role === r);
+      const wash = have("wash"), other: RoleId | null = have("pixels") ? "pixels" : have("heads") ? "heads" : null;
+      // washes most of the time
+      const role = wash && (other === null || hash(seed) < 0.75) ? "wash" : other ?? (wash ? "wash" : null);
+      if (!role) return;
+      // all of them, or two halves (inside / outside in a mirrored show) that take turns
+      const turns = hash(seed + 1) < 0.4, side = d.clapN & 1;
+      for (let k = 0; k < fx.length; k++) {
+        const f = fx[k];
+        if (f.role !== role) continue;
+        const half = this.mirror ? (Math.abs(f.u * 2 - 1) > 0.5 ? 1 : 0) : f.u < 0.5 ? 0 : 1;
+        clapK[k] = !turns || f.n < 4 || half === side ? 1 : 0;
+      }
+      const c = p.colorVar < 0.15 ? 0 : Math.floor(hash(seed + 2) * this.palN) % this.palN;
+      for (let i = 0; i < 3; i++) this.clapC[i] = this.pal[c * 3 + i];
+    }
+    this.clapV = v;
+  }
+
+  /**
+   * A few lights alone in the dark. Four ways of playing: the same ones all the time, a relay (each one hands over to
+   * another place), a group that walks along the row, and two sides that answer each other.
+   */
+  private few(d: Director, p: AutoParams, beat: number, quiet: number): void {
+    const { rig, solo } = this, fx = rig.fixtures, seed = d.fewSeed;
+    this.soloOn = false;
+    solo.fill(0);
+    if (d.few <= 0 || d.hit > 0.35) return;
+    if (this.soloSeed !== seed) {
+      this.soloSeed = seed;
+      // moving heads if there are any; washes that move next; if not, whatever has colour
+      const of = (f: (x: Rig["fixtures"][number]) => boolean): number[] => fx.map((_, i) => i).filter((i) => p.roles[fx[i].role] && f(fx[i]));
+      const beams = of((x) => x.role === "heads" && x.movable), wash = of((x) => x.role === "wash" && x.movable), rest = of((x) => x.role === "wash" || x.role === "pixels" || x.role === "heads");
+      const pool = beams.length > 2 && (wash.length < 3 || hash(seed + 9) < 0.8) ? beams : wash.length > 2 ? wash : rest;
+      this.soloPool = pool.sort((a, b) => fx[a].x - fx[b].x);
+    }
+    const pool = this.soloPool, n = pool.length;
+    // with a handful of lights there is nothing to leave out
+    if (n < 3) return;
+    this.soloOn = true;
+    // a mirrored show counts pairs: positions run over the left half only
+    const mir = this.mirror, half = mir ? Math.ceil(n / 2) : n;
+    const k = Math.max(1, Math.min(half - 1, mir ? Math.round(d.few / 2 - 0.1) : d.few));
+    const way = Math.floor(hash(seed) * 4), t = Math.max(0, beat - d.fewBeat);
+    const hold = quiet > 0.4 ? 8 : p.speed > 0.6 && d.section !== "break" ? 2 : 4, turn = Math.floor(t / hold);
+    const put = (i: number, v: number): void => {
+      const a = pool[i];
+      solo[a] = Math.max(solo[a], v);
+      if (mir) solo[pool[n - 1 - i]] = Math.max(solo[pool[n - 1 - i]], v);
+    };
+    if (way === 2) {
+      // walks to the end and back, soft edges
+      const x = (t / hold) * 0.8 + hash(seed + 1) * half, w = (Math.abs((((x / half) % 2) + 2) % 2 - 1)) * (half - 1);
+      for (let i = 0; i < half; i++) put(i, smooth(0, 1, k / 2 + 0.5 - Math.abs(i - w) + 0.25));
+      return;
+    }
+    const first = way === 0 ? 0 : turn, gap = Math.max(1, Math.floor(half / k));
+    const at = Math.floor(hash(seed + 3 + (way === 1 ? first * 101 : 0)) * half);
+    // consecutive turns never repeat the place
+    const shift = way === 1 ? turn % gap : way === 3 ? (turn & 1) * Math.max(1, half >> 1) : 0;
+    for (let j = 0; j < k; j++) put((at + shift + (way === 3 ? j : j * gap)) % half, 1);
   }
 
   private dim(pat: DimPattern, i: number, k: number, beat: number, rate: number, duty: number, a: Analyzer, seed: number, mirror: boolean): number {
@@ -225,12 +315,13 @@ export class Renderer {
     this.fade = Math.min(1, this.fade + dt / fadeS);
     if (sec === "drop" && d.hit > 0.7 && sync > 0.4) this.fade = 1;
     let rate = s.rate;
-    if (sec === "build") rate *= d.ear[0] > 0.82 ? 4 : d.ear[0] > 0.62 ? 2 : 1;
+    if (sec === "build") rate = d.climb > 0.25 ? Math.max(rate, d.rollRate) : rate * (d.ear[0] > 0.82 ? 4 : d.ear[0] > 0.62 ? 2 : 1); // as fast as the roll
     // relaxed shows move with the bars, not with the hits
     if (p.sync < 0.5) rate *= p.sync < 0.25 ? 0.25 : 0.5;
     rate = Math.min(rate, quiet > 0.4 ? 0.25 : lerp(2, 8, h)); // in one step: patterns count from the start of the song
     const spd = (0.25 + 1.5 * p.speed) * lerp(1, 0.35, quiet);
-    this.motion += (dt * bps * spd * (0.6 + 0.8 * E)) / Math.max(s.cycle, 32 * quiet);
+    const rage = d.rage * smooth(0.25, 0.6, p.sync) * p.intensity;
+    this.motion += (dt * bps * spd * (0.6 + 0.8 * E) * (1 - d.hold) * (1 + 1.3 * rage)) / Math.max(s.cycle, 32 * quiet);
 
     // ---- neural pattern: evaluated on every light with its position and the state of the music
     const neural = s.dim === "neural" || s.dim2 === "neural", nHue = s.color === "neural";
@@ -250,12 +341,34 @@ export class Renderer {
       }
     }
 
+    this.few(d, p, beat, quiet);
+    this.claps(d, p, quiet);
+    const alone = this.soloOn;
+    this.riffOn = d.riff !== null && !alone && d.hit < 0.35 && !d.blackout && d.hold < 0.3;
+    if (this.riffOn) {
+      const r = d.riff!, t = ((rel % RIFF) + RIFF) % RIFF, div = a.bpm > 156 ? 2 : 4;
+      this.riffV[0] = playRiff(r, t, 0, div); this.riffV[1] = playRiff(r, t, 1, div);
+      const now = cellAt(r, t);
+      this.riffAll = r.cells[now].who < 0 && r.cells[now].kind !== "swell";
+      // the beams travel to the next pose in the dark, or while the last hit dies
+      const next = this.riffV[0] + this.riffV[1] < 0.35 ? cellAt(r, Math.min(RIFF - 0.01, t + 0.5)) : now;
+      this.riffPose = quiet > 0.4 ? this.motion : hash(r.seed + next * 37) + Math.floor((beat - d.riffBeat) / 32) * 0.17 + (r.cells[next].kind === "swell" ? t * 0.03 : 0);
+    }
+    const riffing = this.riffOn;
+    // few beams must be seen moving, whatever the scene is
+    if (alone) this.motion += (dt * bps * (0.5 + 0.7 * p.speed)) / lerp(12, 28, quiet);
+
     // ---- darkness: a control loop moves the cut until the measured darkness matches the request
     const calmDark = sec === "drop" ? -0.12 : sec === "break" || sec === "calm" ? 0.12 : 0;
-    const want = clamp01(p.darkness + calmDark * p.contrast);
+    // what the moments with few lights left dark is given back in the others
+    const debt = p.few > 0 ? Math.max(0, d.dark - p.darkness - 0.03) * 0.8 : 0;
+    // a build-up starts small and grows; the drop opens everything
+    const grow = sec === "build" ? (0.22 * (1 - smooth(0.4, 0.95, Math.max(d.ear[0], d.climb))) - 0.06) * p.contrast : -0.35 * rage;
+    const want = clamp01(p.darkness + (calmDark + grow) * (p.darkness > 0.03 ? 1 : 0) * (sec === "build" || rage > 0 ? 1 : p.contrast) - debt);
     const err = want - (1 - this.lit);
     // too dark: first open more lights, then widen the pulses and leave a base light; too bright: the other way round
-    if (!d.blackout) {
+    // (a moment with few lights is dark on purpose: the loop waits)
+    if (!d.blackout && !alone && !riffing) {
       if (err > 0 && this.fill > 0) this.fill = Math.max(0, this.fill - err * dt * 0.5);
       else if (err < 0 && this.cut <= 0) this.fill = Math.min(1, this.fill - err * dt * 0.3);
       else this.cut = Math.max(0, Math.min(0.94, this.cut + err * dt * 0.35));
@@ -268,9 +381,9 @@ export class Renderer {
     // strobes: flashes on the grid, never faster than the limit
     let sub = 4;
     while (sub > 0.25 && sub * bps > p.flashLimit) sub /= 2;
-    const strobeOn = p.strobe > 0.02 && sync > 0.25 && ((sec === "drop" && fract(rel / 32) > 1 - 0.3 * p.strobe) || (sec === "drop" && d.hit > 1 - 0.75 * p.strobe) || (sec === "build" && d.ear[0] > 1 - 0.3 * p.strobe));
+    const strobeOn = p.strobe > 0.02 && sync > 0.25 && ((sec === "drop" && fract(rel / 32) > 1 - 0.3 * p.strobe) || (sec === "drop" && (d.hit > 1 - 0.75 * p.strobe || d.rage > 1 - 0.3 * p.strobe)) || (sec === "build" && d.ear[0] > 1 - 0.3 * p.strobe));
     const flash = strobeOn && fract(beat * sub) * (60 / a.bpm / sub) < 0.055 ? 1 : 0;
-    const blind = p.blinder * (0.35 + 0.65 * p.focus) * 1.5 * Math.max(d.hit > 0.12 ? d.hit : 0, sec === "drop" && rel >= 0 && fract(rel / 32) < 0.02 ? 0.8 : 0) * clamp01(sync * 2);
+    const blind = p.blinder * (0.35 + 0.65 * p.focus) * 1.5 * Math.max(d.hit > 0.12 ? d.hit : 0, sec === "drop" && rel >= 0 && fract(rel / 32) < 0.02 ? 0.8 : 0, d.rage > 0.5 && fract(rel / 4) < 0.12 ? 0.75 * d.rage : 0) * clamp01(sync * 2);
     const single = p.colorVar < 0.15;
     const palIsWhite = Math.min(this.pal[0], this.pal[1], this.pal[2]) > 0.55;
 
@@ -284,7 +397,7 @@ export class Renderer {
     const floorOf = (f: Rig["fixtures"][number]): number => {
       if (!p.roles[f.role] || f.role === "strobes" || f.role === "blinders" || f.role === "lasers" || f.role === "screens" || f.role === "smoke") return 0;
       if (single && !f.hasColor && !palIsWhite) return 0;
-      return f.filler ? floorA : floorB;
+      return f.filler ? floorA : alone ? floorB * 0.3 : floorB;
     };
 
     let mean = 0;
@@ -295,6 +408,13 @@ export class Renderer {
         if (f.role === "strobes") v = flash * p.brightness * (d.blackout ? 0 : 1);
         else if (f.role === "blinders") v = clamp01(blind) * p.brightness * (d.blackout ? 0 : 1);
         else if (f.role === "lasers") v = this.laser(fx[mir ? f.twin : k], d, p, s.seed, rel) * p.brightness * (d.blackout ? 0 : 1);
+        else if (alone) v = this.solo[k] * p.brightness * (0.75 + 0.25 * E) * (d.blackout ? 0 : 1) * (1 - 0.35 * pulseK * (1 - Math.max(a.hits[0], (1 - fract(beat)) ** 2)));
+        else if (riffing && f.role !== "screens") {
+          // one family asks, everybody answers; after four times the rest join in
+          const main = s.lead < 0.5 ? "heads" : "wash", half = (mir ? Math.abs(f.u * 2 - 1) > 0.5 : f.u >= 0.5) ? 1 : 0;
+          const gain = this.riffAll || f.role === main || !p.roles[main] ? 1 : beat - d.riffBeat > 32 ? 0.8 : 0.12;
+          v = Math.max(this.riffV[half] * gain, 0.22 * smooth(0.4, 0.05, p.darkness)) * p.brightness * (0.7 + 0.3 * E);
+        }
         else if (f.role === "screens") v = this.roleGain(f.role, d, p, s.lead) * (d.blackout ? 0 : 1) * p.brightness;
         else {
           const pat = (f.role === "heads") === s.lead < 0.5 ? s.dim : s.dim2;
@@ -302,12 +422,17 @@ export class Renderer {
           v = this.dim(pat, j, kj, rel, rate, duty, a, s.seed, mir);
           v = Math.max((v < 0 ? 0 : v > 1 ? 1 : v) ** sharp, this.fill * 0.4);
           v *= smooth(this.cut - 0.04, this.cut + 0.04, this.rank[kj]) * this.roleGain(f.role, d, p, s.lead) * punch * master;
+          // right before the drop only a few are left
+          if (d.hold > 0 && p.darkness > 0.03) v *= 1 - d.hold * smooth(0.7, 0.5, this.rank[kj]);
+          // the explosion: nothing hides, everything beats
+          if (rage > 0.05 && !d.blackout) v = Math.max(v, Math.min(1, rage * 1.5) * (0.25 + 0.75 * punch) * p.brightness * ((f.index + Math.floor(rel)) & 1 ? 0.45 : 1));
           if (d.hit > 0.35 && sync > 0.4 && !d.blackout) v = Math.max(v, (d.hit - 0.35) * 1.4 * p.brightness * p.contrast);
         }
         // a one-colour show has no place for lamps that can only be white
         if (single && !f.hasColor && !palIsWhite && f.role !== "screens") v = 0;
       }
       if (this.fade < 1) v = lerp(this.snapL[i], v, smooth(0, 1, this.fade));
+      if (this.clapOn && this.clapK[k] > 0 && !(single && !f.hasColor && !palIsWhite)) v = Math.max(v, this.clapV * p.brightness);
       target[i] = v > 1 ? 1 : v;
       mean += Math.max(target[i], floorOf(f)) * this.weight[i];
     }
@@ -332,6 +457,7 @@ export class Renderer {
 
     // ---- attack / release: from razor sharp to candle-like
     const up = 1 - Math.exp(-dt / lerp(1.4, 0.002, sync ** 0.5)), down = 1 - Math.exp(-dt / lerp(1.8, 0.03, sync ** 0.6));
+    const clapUp = 1 - Math.exp(-dt / 0.004), clapDown = 1 - Math.exp(-dt / 0.06);
     const colK = 1 - Math.exp(-dt / lerp(2.5, 0.02, sync));
     const travel = (this.motion * s.cycle) / 32;
     const base = d.colorStep / Math.max(1, this.palN);
@@ -342,7 +468,7 @@ export class Renderer {
     for (let i = 0; i < n; i++) {
       const k = rig.owner[i], f = fx[k];
       const t = target[i] * g;
-      const sh = this.shown[i] + (t - this.shown[i]) * (t > this.shown[i] ? up : down);
+      const sh = this.shown[i] + (t - this.shown[i]) * (this.clapOn && this.clapK[k] > 0 ? (t > this.shown[i] ? Math.max(up, clapUp) : Math.max(down, clapDown)) : t > this.shown[i] ? up : down);
       this.shown[i] = sh < 0.002 ? 0 : sh;
       const v = level[i] = Math.max(this.shown[i], floorOf(f));
       if (f.filler && p.roles[f.role]) { fill += v / (f.e1 - f.e0); fillN += 1 / (f.e1 - f.e0); }
@@ -352,18 +478,23 @@ export class Renderer {
       const j = mir ? rig.twin[i] : i;
       let q = base;
       const pn = this.palN;
-      switch (s.color) {
+      // calm music: two colours at most
+      const span = quiet > 0.5 ? Math.min(1, 2 / pn) : 1;
+      if (riffing) q += this.riffAll ? 1 / pn : 0;
+      else switch (s.color) {
         case "roles": q += (f.role === "heads" ? 0 : f.role === "pixels" ? 2 : 1) / pn; break;
         case "alternate": q += (fx[rig.owner[j]].index & 1) / pn; break;
-        case "gradient": q += (mir ? Math.abs(rig.nx[i]) : rig.u[i]) * 0.99; break;
-        case "travel": q += rig.u[j] * 0.7 - travel; break;
+        case "gradient": q += (mir ? Math.abs(rig.nx[i]) : rig.u[i]) * 0.99 * span; break;
+        case "travel": q += (rig.u[j] * 0.7 - travel) * span; break;
         case "neural": q += this.netH[j] * 0.8 + travel * 0.3; break;
         default: break;
       }
       this.paletteAt(q, varK);
+      const clapped = this.clapOn && this.clapK[k] > 0;
+      if (clapped) for (let c = 0; c < 3; c++) this.col[c] = this.clapC[c];
       for (let c = 0; c < 3; c++) {
         const o = i * 3 + c;
-        rgb[o] += (lerp(this.col[c], 1, white) - rgb[o]) * (level[i] === 0 ? 1 : colK);
+        rgb[o] += (lerp(this.col[c], 1, white) - rgb[o]) * (level[i] === 0 || clapped ? 1 : colK);
       }
     }
     this.light = light;
@@ -436,8 +567,10 @@ export class Renderer {
     const ar = venue.area, yaw = ((ar?.yaw ?? 0) * Math.PI) / 180, cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
     const wide = Math.max(3, rig.size[0]) * (0.35 + 0.9 * s.spread);
     // figures shrink to the frame instead of piling up on its edges
-    const ph = this.motion * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
-    const maxV = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy) * lerp(1, 0.16, this.quiet);
+    const ph = (this.riffOn ? this.riffPose : this.motion) * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
+    const free = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy);
+    // nobody runs in calm music, not even to start a new figure
+    const maxV = (1 + 0.6 * d.rage + (this.riffOn ? 0.5 : 0)) * lerp(free, Math.min(free, 45), smooth(0.2, 0.7, this.quiet));
     const mir = this.mirror, axis = rig.center[0];
     // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
     const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
@@ -463,7 +596,9 @@ export class Renderer {
       const cx = lerp(st[0], cr[0], m), cy = lerp(st[1], cr[1] + 2.2, m), cz = lerp(st[2], cr[2], m);
       const w = W * lerp(0.45, 1, m), a = ph + f.u * TAU * s.spread;
       let x = cx, y = cy, z = cz;
-      switch (s.form) {
+      // beams that stand still say little when they are alone
+      const form = this.soloOn && (s.form === "fan" || s.form === "cross" || s.form === "sky" || s.form === "lattice") ? (["sweep", "circle", "wave"] as const)[d.fewSeed % 3] : s.form;
+      switch (form) {
         case "fan": x += ux * w * 1.3; y += m * 1.5; z += Math.sin(ph) * 2 * m; break;
         case "cross": x -= ux * w * 1.4; z += Math.sin(ph + ux) * 2 * m; break;
         case "sky": x = f.x + ux * w * 0.8 + Math.sin(ph) * w * 0.3; y = lerp(f.y - 3, f.y + 8, m); z = f.z + lerp(1, 4, m); break;
@@ -500,7 +635,7 @@ export class Renderer {
           x = cx + this.pn.out[2] * w * 1.5 * (mir ? side : 1); y = cy + (this.pn.out[3] * 0.5 + 0.5) * 5 * m; z = cz + this.pn.out[1] * 4 * m;
         }
       }
-      if (flood > 0 && me.filler) {
+      if (flood > 0 && me.filler && this.solo[k] === 0) {
         // an even grid over the floor, from the stage to the back of the audience
         const gz = fract(0.2 + (mir ? Math.min(f.index, f.n - 1 - f.index) : f.index) * 0.618);
         if (ar) {
@@ -512,6 +647,8 @@ export class Renderer {
         z = lerp(z, lerp(st[2], cr[2] + room * 0.3, gz), flood);
         }
       }
+      // before the drop the beams gather in one point; then they burst open
+      if (d.hold > 0) { const h = 0.75 * d.hold * smooth(0.2, 0.6, p.sync); x = lerp(x, axis, h); y = lerp(y, cy + 2, h); z = lerp(z, cz, h); }
       if (mir) {
         if (me !== f) x = 2 * axis - x;
         else if (Math.abs(me.x - axis) < 0.05) x = axis;
@@ -535,7 +672,9 @@ export class Renderer {
         pan[k] += dp * kk; tilt[k] += dtl * kk;
       }
       out[o + A.Pan] = pan[k]; out[o + A.Tilt] = tilt[k];
-      if (me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, lerp(clamp01(s.zoom * (0.7 + 0.3 * Math.sin(ph + ux))), 1, me.filler ? flood : 0));
+      // alone: narrow beams for heads
+      if (this.soloOn && me.role === "heads" && me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, 0.12);
+      else if (me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, lerp(clamp01(s.zoom * (0.7 + 0.3 * Math.sin(ph + ux))), 1, me.filler ? flood : 0));
       if (me.gobos > 0 && s.gobo > 0 && !(me.filler && flood > 0.3)) out[o + A.Gobo] = 1 + ((s.gobo - 1) % me.gobos);
     }
   }

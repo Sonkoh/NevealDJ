@@ -39,6 +39,9 @@ function Transport() {
   const has = useApp((s) => s.show.fixtures.length > 0);
   const scene = useAuto((s) => (s.running && s.report?.running ? s.report.scene : null));
   const recalled = useAuto((s) => !!s.report?.recalled);
+  const riff = useAuto((s) => !!s.report?.riff);
+  const few = useAuto((s) => s.report?.few ?? 0);
+  const clap = useAuto((s) => !!s.report?.clapping);
   const moment = useAuto((s) => s.report?.moment ?? "warmup");
   const time = useAuto((s) => Math.floor(s.report?.elapsed ?? 0));
   const drops = useAuto((s) => s.report?.drops ?? 0);
@@ -63,7 +66,7 @@ function Transport() {
           {scene && (
             <div className="nv-auto-now">
               <span className="nv-auto-pal">{palette?.map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-              <span className="nv-auto-nowname">{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</span>
+              <span className="nv-auto-nowname">{clap ? t("auto.clapNow") : few > 0 ? t("auto.fewNow") : riff ? t("auto.riffNow") : <>{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</>}</span>
               <small>{t(recalled ? "auto.recalled" : "auto.invented")}</small>
             </div>
           )}
