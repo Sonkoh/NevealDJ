@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { LibraryEntry } from "../../../core/profile/types.ts";
 import type { StageObjectType } from "../../../show/types.ts";
 import { uid } from "../../../show/defaults.ts";
-import { PLAN_GOALS, PLAN_PRIORITIES, WALL_SIDES, type FixtureSpec, type PlanItem, type PlanWarning, type Proposal, type Room, type StageItem } from "../../../planner/types.ts";
+import { FLOOR_LIGHTS, PLAN_GOALS, PLAN_PRIORITIES, WALL_SIDES, type FixtureSpec, type PlanItem, type PlanWarning, type Proposal, type Room, type StageItem } from "../../../planner/types.ts";
 import { propose, roleOf } from "../../../planner/layout.ts";
 import { useApp } from "../../../app/store.ts";
 import { useLive } from "../../../app/engineBridge.ts";
@@ -268,7 +268,7 @@ function ItemRow({ item }: { item: PlanItem }) {
 function ProposalsStep({ onList }: { onList: () => void }) {
   const t = useT();
   const doc = useApp((s) => plannerDoc(s.show));
-  const { items, room, goal, priority, suggestRig, showCrowd } = doc;
+  const { items, room, goal, priority, suggestRig, showCrowd, floorLights = "auto" } = doc;
   const [loaded, setLoaded] = useState<{ specs: Map<string, FixtureSpec>; raws: Record<string, unknown>; failed: string[] } | null>(null);
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [placed, setPlaced] = useState<Proposal | null>(null);
@@ -308,9 +308,9 @@ function ProposalsStep({ onList }: { onList: () => void }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const h = setTimeout(() => setProposals(propose({ room, items, goal, priority, suggestRig, showCrowd }, loaded.specs)), 60);
+    const h = setTimeout(() => setProposals(propose({ room, items, goal, priority, suggestRig, showCrowd, floorLights }, loaded.specs)), 60);
     return () => clearTimeout(h);
-  }, [loaded, room, items, goal, priority, suggestRig, showCrowd]);
+  }, [loaded, room, items, goal, priority, suggestRig, showCrowd, floorLights]);
 
   // re-send after every re-patch (the engine forgets it) and always switch off when leaving
   useEffect(() => {
@@ -342,6 +342,9 @@ function ProposalsStep({ onList }: { onList: () => void }) {
         </div>
         <Field label={t("plan.priority")}>
           <Select value={priority} options={PLAN_PRIORITIES.map((p) => ({ value: p, label: t("plan.priority." + p) }))} onChange={(p) => updatePlanner({ priority: p })} />
+        </Field>
+        <Field label={t("plan.floor")} hint={t("plan.floorHint." + floorLights)}>
+          <Segmented value={floorLights} options={FLOOR_LIGHTS.map((v) => ({ value: v, label: t("plan.floor." + v) }))} onChange={(v) => updatePlanner({ floorLights: v })} />
         </Field>
         <div className="nv-plan-toggles">
           <Toggle value={suggestRig} onChange={(v) => updatePlanner({ suggestRig: v })} label={t("plan.suggestRig")} tip={t("plan.suggestRigTip")} />

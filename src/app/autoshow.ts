@@ -10,6 +10,9 @@ import { applyShowType, normalizeDoc, type AutoParams, type AutoReport, type Aut
 import type { Show, StageObject } from "../show/types.ts";
 import { onAuto, sendToEngine } from "./engineBridge.ts";
 import { useApp } from "./store.ts";
+import { getProfiles } from "./profiles.ts";
+import { laserRoom } from "../auto/rig.ts";
+import { m34Compose } from "../viz/math.ts";
 
 export const useAuto = create<{ report: AutoReport | null; running: boolean }>(() => ({ report: null, running: false }));
 
@@ -107,6 +110,21 @@ export function findVenue(stage: StageObject[], fixtures: Show["fixtures"]): Ven
   if (area && (!act || !inside(s))) s = at(area, 0.15, 1.6);
   if (area && (!crowd || !inside(m))) m = at(area, 0.65, 1.7);
   return { stage: s, crowd: m, ...(area ? { area } : {}) };
+}
+
+/** lasers of the show, and how many fixed ones point where they could reach the audience (Autoshow keeps those off) */
+export function laserCheck(s: Pick<Show, "stage" | "fixtures" | "profiles">): { count: number; low: number } {
+  const profiles = getProfiles(s.profiles), v = findVenue(s.stage, s.fixtures), m = new Float32Array(12);
+  let count = 0, low = 0;
+  for (const f of s.fixtures) {
+    const p = profiles.get(f.profileId);
+    if (p?.kind !== "laser") continue;
+    count++;
+    const [x, y, z] = f.transform.position, [a, b, c] = f.transform.rotation;
+    m34Compose(m, 0, x, y, z, a, b, c, 1, 1, 1);
+    if (v && !p.movable && laserRoom(x, y, z, m[1], m[5], m[9], v) < 5) low++;
+  }
+  return { count, low };
 }
 
 /** select the frame in Build, creating it around the lights, the stage and the audience the first time */

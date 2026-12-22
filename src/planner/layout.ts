@@ -54,6 +54,9 @@ const CROWD_DENSITY: Record<PlanGoal, number> = { party: 1.2, concert: 1.5, eleg
 /** how much each zone reads as "show" from the audience */
 const ZONE_IMPACT: Record<Zone, number> = { back: 1, center: 0.9, towers: 0.8, towerTop: 0.9, sides: 0.75, floorBack: 0.85, corners: 0.7, floorFront: 0.6, front: 0.3, upBack: 0.35, uplight: 0.25, fog: 0 };
 const HUNG: Zone[] = ["back", "front", "sides", "center"];
+/** floor zones that are off the stage; around the audience / along the side walls */
+const OFF_STAGE: Zone[] = ["floorFront", "corners", "uplight", "upBack"];
+const AROUND: Zone[] = ["corners", "uplight"];
 
 export function roleOf(kind: FixtureSpec["kind"]): Role | null {
   switch (kind) {
@@ -166,8 +169,8 @@ class Builder {
       const c = Math.cos(d.r.yaw * DEG), s = Math.sin(d.r.yaw * DEG);
       const dx = r.x - d.r.x, dz = r.z - d.r.z;
       const lx = dx * c - dz * s, lz = dx * s + dz * c;
-      const rad = Math.max(r.w, r.d) / 2;
-      const inside = Math.abs(lx) + rad <= d.r.w / 2 + 0.03 && Math.abs(lz) + rad <= d.r.d / 2 + 0.03;
+      const c2 = Math.abs(Math.cos((r.yaw - d.r.yaw) * DEG)), s2 = Math.abs(Math.sin((r.yaw - d.r.yaw) * DEG));
+      const inside = Math.abs(lx) + (r.w * c2 + r.d * s2) / 2 <= d.r.w / 2 + 0.03 && Math.abs(lz) + (r.w * s2 + r.d * c2) / 2 <= d.r.d / 2 + 0.03;
       if (!inside) return null;
       h = Math.max(h, d.h);
     }
@@ -511,7 +514,8 @@ class Builder {
       }
       case "floorBack": {
         const h = Math.max(f.width / 2, clampX(f.backZ, needLen / 2 + 0.2));
-        const half = Math.min(h, this.widthAt(f.backZ) / 2 - 0.1);
+        let half = Math.min(h, this.widthAt(f.backZ) / 2 - 0.1);
+        if (this.doc.floorLights === "no") half = Math.min(half, this.decks.length ? f.width / 2 : f.outer);
         return half < 0.3 ? null : { lines: [this.floorLine(sx - half, f.backZ, sx + half, f.backZ)] };
       }
       case "floorFront": {
@@ -591,7 +595,7 @@ function unitWidth(u: Unit): number {
 }
 
 /** split every item over the zones by affinity, filling mirrored zones two at a time */
-function assign(units: Unit[][], zones: Zone[], caps: Map<Zone, number>, goal: PlanGoal): { by: Map<Zone, Unit[][]>; left: Unit[] } {
+function assign(units: Unit[][], zones: Zone[], caps: Map<Zone, number>, goal: PlanGoal, floor: boolean): { by: Map<Zone, Unit[][]>; left: Unit[] } {
   const by = new Map<Zone, Unit[][]>();
   const used = new Map<Zone, [number, number]>();
   const left: Unit[] = [];
@@ -604,9 +608,17 @@ function assign(units: Unit[][], zones: Zone[], caps: Map<Zone, number>, goal: P
     us[side] += unitWidth(u);
     used.set(z, us);
   };
+  // floor lights wanted: about a third of every model goes around the audience (all of the last one in tiny rigs)
+  const free = units.filter((l) => l.length && l[0].role !== "fog" && l[0].role !== "laser");
+  const share = (l: Unit[]): number => {
+    if (!floor || !free.includes(l)) return 0;
+    if (l.length >= 4) return Math.max(2, 2 * Math.round(l.length / 6));
+    return l === free[free.length - 1] && !free.some((o) => o.length >= 4) ? Math.min(2, l.length) : 0;
+  };
   for (const list of units) {
     if (!list.length) continue;
     const { role } = list[0];
+    let owed = share(list);
     const w = unitWidth(list[0]);
     const cands: Zone[] = role === "fog" ? ["fog"] : zones;
     const weight = (z: Zone) => (role === "fog" ? 1 : (AFFINITY[role][z] ?? 0.02) * (GOAL_AFFINITY[goal][role]?.[z] ?? 1));
@@ -614,7 +626,9 @@ function assign(units: Unit[][], zones: Zone[], caps: Map<Zone, number>, goal: P
     let n = list.length;
     while (n > 0) {
       let best: Zone | null = null, bestScore = -1;
+      const must = owed > 0 && n <= owed;
       for (const z of cands) {
+        if (must && !AROUND.includes(z)) continue;
         if (z === "towerTop" && role !== "head") continue;
         const pair = PAIRED.includes(z);
         const us = used.get(z) ?? [0, 0];
@@ -626,11 +640,15 @@ function assign(units: Unit[][], zones: Zone[], caps: Map<Zone, number>, goal: P
           best = z;
         }
       }
+      if (!best && must) {
+        owed = 0; // no room for them there
+        continue;
+      }
       if (!best) {
         left.push(...list.slice(list.length - n));
         break;
       }
-      const u = list[list.length - n];
+      const u = list[list.length - n], n0 = n;
       push(best, 0, u);
       n--;
       if (PAIRED.includes(best) && n > 0) {
@@ -643,6 +661,7 @@ function assign(units: Unit[][], zones: Zone[], caps: Map<Zone, number>, goal: P
         n--;
         mine.set(best, (mine.get(best) ?? 0) + 2);
       } else mine.set(best, (mine.get(best) ?? 0) + 1);
+      if (AROUND.includes(best)) owed -= n0 - n;
     }
   }
   return { by, left };
@@ -722,6 +741,7 @@ function placeUnits(b: Builder, zone: Zone, line: Line, units: Unit[], f: Focus,
         const r: Rect = { x: line.a[0] + tan[0] * cand, z: line.a[2] + tan[2] * cand, w: fp[0], d: fp[1], yaw };
         const sy = b.surface(r);
         if (sy == null || !b.free(r)) continue;
+        if (b.doc.floorLights === "no" && u.role !== "fog" && b.decks.length && sy === 0) continue;
         b.occ.push(r);
         s = cand;
         y = sy;
@@ -781,7 +801,9 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
     const b = new Builder(doc, specs, frame);
     const f = b.focus(shift);
     b.resetPool();
-    const zones = TEMPLATES[t].filter((z) => !banned.has(z));
+    const onStage = doc.floorLights === "no";
+    // without its floor positions the perimeter layout needs somewhere else for the rest
+    const zones = (onStage && t === "perimeter" ? [...TEMPLATES[t], "back" as Zone] : TEMPLATES[t]).filter((z) => !banned.has(z) && !(onStage && OFF_STAGE.includes(z)));
     const D = b.depth;
     const est = (z: Zone): number => {
       const cap = caps.get(z);
@@ -800,7 +822,7 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
       }
     };
     const capNow = new Map<Zone, number>([...zones, "fog" as Zone].map((z) => [z, est(z)]));
-    const { by, left } = assign(units, zones, capNow, doc.goal);
+    const { by, left } = assign(units, zones, capNow, doc.goal, doc.floorLights === "yes");
 
     // a truss for a single light is not worth it when there is anywhere else to put it
     const total = units.reduce((s, l) => s + l.length, 0);
@@ -843,6 +865,7 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
     // whatever found its spot taken goes to any other free floor position, alternating sides
     for (const z of ["floorFront", "corners", "uplight", "upBack", "floorBack"] as Zone[]) {
       if (!rest.length) break;
+      if (onStage && OFF_STAGE.includes(z)) continue;
       const lines = b.zone(z, f, 0, towerLines)?.lines ?? [];
       const split = lines.map((_, i) => rest.filter((_, k) => k % lines.length === i));
       if (lines.length) rest = lines.flatMap((l, i) => placeUnits(b, z, l, split[i], f, fixtures));
@@ -993,6 +1016,7 @@ function measure(t: TemplateId, b: Builder, f: Focus, fixtures: PlacedFixture[],
   }
   if (lights.some((p) => role(p) === "laser")) warnings.push({ key: "laser" });
   if ((goal === "speech" || goal === "stream") && lights.length && visibility < 0.25) warnings.push({ key: "noFrontLight" });
+  if (doc.floorLights === "yes" && lights.length > 1 && !lights.some((p) => OFF_STAGE.includes(p.zone as Zone))) warnings.push({ key: "noFloor" });
   const spare = b.pool.truss.length + b.pool.towers.length;
   if (spare) {
     warnings.push({ key: "unusedRig", vars: { n: spare } });

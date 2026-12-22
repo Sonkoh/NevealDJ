@@ -1,4 +1,5 @@
-import { chooseType, editArea, setParams, useAutoDoc } from "../../app/autoshow.ts";
+import { useMemo } from "react";
+import { chooseType, editArea, laserCheck, setParams, useAutoDoc } from "../../app/autoshow.ts";
 import { useApp } from "../../app/store.ts";
 import { PALETTES, ROLES, SHOW_TYPES, type AutoParams, type Knob, type Moment, type ShowType } from "../../auto/types.ts";
 import { useT } from "../../i18n/index.ts";
@@ -54,6 +55,8 @@ export function ManualPanel() {
   const t = useT();
   const p = useAutoDoc().params;
   const framed = useApp((s) => s.show.stage.some((o) => o.type === "area"));
+  const stage = useApp((s) => s.show.stage), fixtures = useApp((s) => s.show.fixtures), profiles = useApp((s) => s.show.profiles);
+  const lasers = useMemo(() => laserCheck({ stage, fixtures, profiles }), [stage, fixtures, profiles]);
   return (
     <Panel title={t("auto.manual")} icon="sliders" fill>
       <div className="nv-auto-col">
@@ -89,6 +92,7 @@ export function ManualPanel() {
             {ROLES.map((r) => <Toggle key={r} value={p.roles[r]} label={t("auto.r." + r)} onChange={(v) => setParams({ roles: { ...p.roles, [r]: v } })} />)}
           </div>
           <div className="nv-auto-note">{t("auto.laserWarn")}</div>
+          {p.roles.lasers && lasers.low > 0 && <div className="nv-auto-note is-warn">{t("auto.laserLow", { n: lasers.low, total: lasers.count })}</div>}
         </section>
         <section className="nv-auto-group">
           <h4>{t("auto.g.safety")}</h4>

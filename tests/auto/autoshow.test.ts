@@ -136,6 +136,58 @@ test("frame: indoors every beam ends inside it and none goes up; open air may us
   assert.ok(up[1] > 0.02, `open air up ${up[1]}`);
 });
 
+test("breaths: dark when the drums stop for a moment, back with the kick; steady music and relaxed shows stay lit", () => {
+  const tr = makeTrack(101, { genre: "house", breath: { bars: 4, steps: 4 } });
+  const run = (sync: number) => {
+    const sim = start({ type: "house", sync }, 4, tr), bl: [number, number][] = [];
+    let was = false, drops = 0, close = 0, last = -99;
+    play(sim, 110, (t) => {
+      const d = sim.auto.director;
+      if (d.blackout && !was) bl.push([t, t]);
+      if (d.blackout) bl[bl.length - 1][1] = t;
+      was = d.blackout;
+      if (d.drops > drops) { if (t - last < 12) close++; last = t; }
+      drops = d.drops;
+    });
+    return { bl, close };
+  };
+  const { bl, close } = run(0.9), br = tr.breaths.filter((x) => x > 30 && x < 109);
+  assert.ok(br.length >= 5);
+  const got = br.filter((x) => bl.some(([a, b]) => a > x - 0.08 && a < x + 0.2 && b < x + 0.75));
+  assert.ok(got.length >= br.length - 1, `${got.length} of ${br.length}: ${JSON.stringify(bl)}`);
+  assert.ok(bl.length < br.length + 9, `too many: ${bl.length}`);
+  assert.equal(close, 0);
+  assert.equal(run(0.2).bl.length, 0);
+});
+
+test("lasers: figures, rotation and big moments, never where they could reach the audience, only when enabled", () => {
+  for (const on of [true, false]) {
+    const sim = start({ roles: { ...defaultParams().roles, lasers: on } }, 3, fest, [[52, 0, 0], [90, 0, 0], [180, 0, 0]]);
+    const ls = sim.auto.renderer!.rig.fixtures.filter((f) => f.role === "lasers");
+    assert.equal(ls.length, 3);
+    assert.equal(ls[0].figures.length, 12);
+    const figs = new Set<number>(), sum = { drop: 0, calm: 0 }, cnt = { drop: 0, calm: 0 };
+    let unsafe = 0, spin = 0, flashes = 0;
+    watch(sim, 70, DROP - 25, 5, () => {
+      const at = (k: number, a: number) => sim.out[ls[k].base * L_STRIDE + a], sec = sim.auto.director.section;
+      const v = at(0, A.Dimmer), g = sec === "drop" ? "drop" : "calm";
+      sum[g] += v; cnt[g]++;
+      unsafe = Math.max(unsafe, at(1, A.Dimmer), at(2, A.Dimmer));
+      flashes = Math.max(flashes, sim.auto.renderer!.flashes);
+      if (v > 0.05) {
+        figs.add(at(0, A.Macro)); spin = Math.max(spin, Math.abs(at(0, A.FxRot)));
+        // 38 degrees up: the lowest ray stays over the heads
+        assert.ok(5 + at(0, A.FxSize) * 50 < 38 - 10, `size ${at(0, A.FxSize)}`);
+      }
+    });
+    assert.equal(unsafe, 0);
+    if (!on) { assert.equal(sum.drop + sum.calm, 0); continue; }
+    assert.ok(cnt.drop > 0 && sum.drop / cnt.drop > 0.25, `drop ${sum.drop / cnt.drop}`);
+    assert.ok(sum.drop / cnt.drop > (2 * sum.calm) / Math.max(1, cnt.calm), `other ${sum.calm / cnt.calm}`);
+    assert.ok(figs.size >= 1 && ![...figs].includes(0) && spin > 0.05 && flashes <= 4);
+  }
+});
+
 test("room light: the fill lights average what was asked, without changing the darkness of the show", () => {
   const rooms: number[] = [];
   for (const ambient of [0, 0.5, 0.9]) {

@@ -7,7 +7,7 @@ import { BUILTIN_PROFILES } from "../../src/core/profile/builtin.ts";
 import { parseOfl } from "../../src/core/profile/ofl.ts";
 import type { Fixture } from "../../src/show/types.ts";
 
-export function rigFixtures(): { fixtures: Fixture[]; profiles: Record<string, unknown> } {
+export function rigFixtures(lasers: [number, number, number][] = []): { fixtures: Fixture[]; profiles: Record<string, unknown> } {
   const fixtures: Fixture[] = [], profiles: Record<string, unknown> = {};
   let uni = 1, addr = 1, fid = 1;
   const add = (id: string, pos: [number, number, number][], rot: [number, number, number]) => {
@@ -27,16 +27,18 @@ export function rigFixtures(): { fixtures: Fixture[]; profiles: Record<string, u
   add("neveal:blinder-2", row(4, 14, 4, -0.3), [90, 0, 0]);
   add("neveal:strobe", row(2, 8, 7.4, -7.4), [90, 0, 0]);
   add("neveal:smoke", row(2, 10, 1.2, -1), [0, 0, 0]);
+  // aimed 38 degrees up / level at the audience / straight down from the truss
+  lasers.forEach((rot, i) => add("neveal:laser-rgb", [[-4 + i * 4, 1.2, -6]], rot));
   return { fixtures, profiles };
 }
 
 export interface Sim { auto: AutoShow; engine: Engine; out: Float32Array; tr: Track }
-export function start(params: Partial<AutoParams> & { type?: ShowType }, seed: number, tr: Track): Sim {
+export function start(params: Partial<AutoParams> & { type?: ShowType }, seed: number, tr: Track, lasers: [number, number, number][] = []): Sim {
   const p = { ...applyShowType(defaultParams(), params.type ?? "festival"), ...params };
   const auto = new AutoShow(p, seed), engine = new Engine();
   engine.base = auto;
   auto.onTempo = (b, k) => engine.followClock(b, k);
-  const r = rigFixtures();
+  const r = rigFixtures(lasers);
   engine.handle({ t: "patch", ...r });
   auto.handle({ t: "auto.venue", venue: { stage: [0, 2.7, -4], crowd: [0, 1.7, 10] } });
   auto.handle({ t: "auto.audio", rate: tr.rate });

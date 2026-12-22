@@ -138,6 +138,10 @@ MediaFx) so cues/effects control them like lights.
 - Symmetry: `rig.twin` pairs lights across the middle; in a mirrored scene the right half copies level, colour and (reflected) target.
 - Room light (`ambient`): a slow loop holds the mean level of the `filler` lights; it sits under the show and is not counted as "lit" by the darkness loop.
 - Frame: stage object `area` (lines only, not pickable) -> `venue.area`; every target is clamped to it. `params.outdoor` = false forbids hung lights to aim up.
+- Breaths (`director.listen`): learns on which beats the kick falls; when one is missing the show goes dark until it returns. Holes that repeat in the 8-bar phrase
+  are anticipated on the beat. Two drops within 30 s need a build-up between them.
+- Lasers (opt-in, `roles.lasers`): level in `renderer.laser`, figure / size / rotation in `renderer.lasers`. `rig.laserRoom` limits the opening so that
+  every ray stays 3 m over the audience in the model, and keeps a laser off when it cannot.
 - `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
 ### Aim calibration (src/viz/calibrate.ts, src/app/calibration.ts, CalibPanel)

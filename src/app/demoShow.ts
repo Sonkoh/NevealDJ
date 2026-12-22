@@ -132,7 +132,7 @@ export function createDemoShow(): Show {
     { newUniverse: true },
   );
   const strobes = add("neveal:strobe", "Strobe", 601, [[-3.75, backY + half, backZ], [3.75, backY + half, backZ]], [90, 0, 0], { parentId: back.id });
-  const lasers = add("neveal:laser-rgb", "Laser", 701, [[-4.6, DECK_H, -7.3], [4.6, DECK_H, -7.3]], [78, 0, 0]);
+  const lasers = add("neveal:laser-rgb", "Laser", 701, [[-4.6, DECK_H, -7.3], [4.6, DECK_H, -7.3]], [52, 0, 0]);
   const smoke = add("neveal:smoke", "Smoke", 801, [[-5.4, DECK_H, -1.0], [5.4, DECK_H, -1.0]], [0, 0, 0]);
   const hazer = add("neveal:hazer", "Hazer", 803, [[6.6, 0, -8.8]], [0, 0, 0], { names: ["Hazer"] });
   // screens as virtual fixtures (dimmer / tint / clip / speed / fx) linked by parentId

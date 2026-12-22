@@ -115,6 +115,28 @@ test("no rig allowed: nothing floats", () => {
   }
 });
 
+test("floor lights off the stage: none when not wanted, always some when wanted", () => {
+  const OFF = ["floorFront", "corners", "uplight", "upBack"];
+  const deck = st("deck", 4, { w: 2, d: 1, h: 0.4 });
+  for (const r of ROOMS) for (const items of [BAR, CLUB, [...BAR, deck]]) for (const goal of PLAN_GOALS) for (const suggestRig of [true, false]) {
+    const sp = specs(items), tag = `${r.w}x${r.d} ${goal} ${suggestRig} ${items.length}`;
+    const no = propose(doc(r, items, { goal, suggestRig, floorLights: "no" }), sp);
+    assert.ok(no.length >= 1, tag);
+    for (const p of no) for (const f of p.fixtures) {
+      if (roleOf(sp.get(f.itemId)!.kind) === "fog") continue;
+      assert.ok(!OFF.includes(f.zone), `${tag} ${p.template} ${f.zone}`);
+      if (f.zone === "floorBack" && p.stage.some((s) => s.type === "deck")) assert.ok(f.position[1] > 0, `${tag} ${p.template} beside the deck`);
+    }
+    for (const p of propose(doc(r, items, { goal, suggestRig, floorLights: "yes" }), sp)) {
+      assert.ok(p.fixtures.filter((f) => OFF.includes(f.zone)).length >= 2 || p.warnings.some((w) => w.key === "noFloor"), `${tag} ${p.template}`);
+      for (const i of items) if (i.kind === "fixture") assert.equal(p.fixtures.filter((f) => f.itemId === i.id).length + (p.unplaced[i.id] ?? 0), i.qty, tag);
+    }
+  }
+  // with a truss to hang from, a clear floor costs no lights
+  const best = propose(doc(ROOMS[3], CLUB, { floorLights: "no" }), specs(CLUB))[0];
+  console.log("unplaced", JSON.stringify(best.unplaced), best.template);
+});
+
 test("empty inventory, screens role and performance", () => {
   assert.deepEqual(propose(doc(ROOMS[0], []), new Map()), []);
   assert.equal(roleOf("screen"), null);

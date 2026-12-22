@@ -43,6 +43,14 @@ export const useUi = create<UiState>(() => ({
   lastFrameAt: 0,
 }));
 
+let before = false, holding = false;
+/** blackout only while a button is held; afterwards everything is as it was */
+export function holdBlackout(on: boolean): void {
+  if (on === holding) return;
+  holding = on;
+  if (on) before = useUi.getState().blackout;
+  useUi.setState({ blackout: on || before });
+}
 export function toggleBlackout(): void {
   useUi.setState((s) => ({ blackout: !s.blackout }));
 }

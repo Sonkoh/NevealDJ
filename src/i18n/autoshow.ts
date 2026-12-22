@@ -2,7 +2,7 @@
 import { registerMessages } from "./index.ts";
 
 registerMessages("es", {
-  "auto.start": "Iniciar show", "auto.stop": "Detener show", "auto.hit": "Golpe", "auto.hitTip": "Lanza un drop ahora mismo", "auto.next": "Otra escena", "auto.nextTip": "Cambia de escena ahora",
+  "auto.start": "Iniciar show", "auto.stop": "Detener show", "auto.black": "Mantén para apagar", "auto.blackTip": "Todo a oscuras mientras lo mantienes presionado", "auto.hit": "Golpe", "auto.hitTip": "Lanza un drop ahora mismo", "auto.next": "Otra escena", "auto.nextTip": "Cambia de escena ahora",
   "auto.like": "Me gusta", "auto.likeTip": "Guarda esta escena y hará más como ella", "auto.dislike": "No me gusta", "auto.dislikeTip": "Quita esta escena y hará menos como ella",
   "auto.noRig": "No hay luces en el show", "auto.noRigBody": "Añádelas en Construir o carga el show de demostración desde Archivo.",
   "auto.startHint": "Elige de dónde viene la música e inicia el show.",
@@ -19,6 +19,8 @@ registerMessages("es", {
   "auto.flash": "Destellos por segundo", "auto.flashHint": "Máximo para toda la sala. 4 o menos es lo recomendado para público.", "auto.latency": "Retraso (ms)", "auto.latencyHint": "Súbelo si las luces van por delante del sonido.",
   "auto.r.heads": "Cabezas móviles", "auto.r.wash": "Bañadores", "auto.r.pixels": "Píxeles", "auto.r.strobes": "Estrobos", "auto.r.blinders": "Cegadoras", "auto.r.lasers": "Láseres", "auto.r.screens": "Pantallas", "auto.r.smoke": "Humo",
   "auto.laserWarn": "Activa los láseres solo si están instalados para no apuntar al público.",
+  "auto.laserAsk": "Láseres sin usar en el show: {n}. Actívalos si están instalados para pasar por encima del público.", "auto.laserUse": "Usar láseres",
+  "auto.laserLow": "{n} de {total} láseres se quedan apagados: en el modelo 3D apuntan muy bajo y podrían dar al público. Inclínalos hacia arriba.",
   "auto.p.auto": "Según la música", "auto.p.custom": "Personalizada", "auto.p.ice": "Hielo", "auto.p.inferno": "Infierno", "auto.p.neon": "Neón", "auto.p.acid": "Ácido", "auto.p.ultraviolet": "Ultravioleta", "auto.p.ocean": "Océano",
   "auto.p.sunset": "Atardecer", "auto.p.tropical": "Tropical", "auto.p.romantic": "Romántica", "auto.p.gold": "Dorada", "auto.p.mono": "Blancos", "auto.p.blood": "Rojo y blanco",
   // audio
@@ -69,7 +71,7 @@ registerMessages("es", {
 });
 
 registerMessages("en", {
-  "auto.start": "Start show", "auto.stop": "Stop show", "auto.hit": "Hit", "auto.hitTip": "Fire a drop right now", "auto.next": "New scene", "auto.nextTip": "Change scene now",
+  "auto.start": "Start show", "auto.stop": "Stop show", "auto.black": "Hold for blackout", "auto.blackTip": "Everything goes dark while you hold it", "auto.hit": "Hit", "auto.hitTip": "Fire a drop right now", "auto.next": "New scene", "auto.nextTip": "Change scene now",
   "auto.like": "Like", "auto.likeTip": "Keeps this scene and makes more like it", "auto.dislike": "Dislike", "auto.dislikeTip": "Removes this scene and makes fewer like it",
   "auto.noRig": "There are no lights in the show", "auto.noRigBody": "Add them in Build or load the demo show from File.",
   "auto.startHint": "Choose where the music comes from and start the show.",
@@ -85,6 +87,8 @@ registerMessages("en", {
   "auto.flash": "Flashes per second", "auto.flashHint": "Maximum for the whole room. 4 or less is recommended with an audience.", "auto.latency": "Delay (ms)", "auto.latencyHint": "Raise it if the lights run ahead of the sound.",
   "auto.r.heads": "Moving heads", "auto.r.wash": "Washes", "auto.r.pixels": "Pixels", "auto.r.strobes": "Strobes", "auto.r.blinders": "Blinders", "auto.r.lasers": "Lasers", "auto.r.screens": "Screens", "auto.r.smoke": "Smoke",
   "auto.laserWarn": "Enable lasers only if they are installed so that they cannot hit the audience.",
+  "auto.laserAsk": "Lasers not used in the show: {n}. Enable them if they are installed to pass over the audience.", "auto.laserUse": "Use lasers",
+  "auto.laserLow": "{n} of {total} lasers stay off: in the 3D model they point too low and could hit the audience. Tilt them up.",
   "auto.p.auto": "From the music", "auto.p.custom": "Custom", "auto.p.ice": "Ice", "auto.p.inferno": "Inferno", "auto.p.neon": "Neon", "auto.p.acid": "Acid", "auto.p.ultraviolet": "Ultraviolet", "auto.p.ocean": "Ocean",
   "auto.p.sunset": "Sunset", "auto.p.tropical": "Tropical", "auto.p.romantic": "Romantic", "auto.p.gold": "Gold", "auto.p.mono": "Whites", "auto.p.blood": "Red and white",
   "auto.audio": "Music", "auto.src": "Source", "auto.src.system": "Computer sound", "auto.src.input": "Microphone / line", "auto.src.file": "Files", "auto.src.test": "Test track", "auto.src.none": "Choose…",

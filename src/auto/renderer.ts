@@ -7,7 +7,8 @@ import { A, L_STRIDE } from "../core/attributes.ts";
 import type { Analyzer } from "./analyzer.ts";
 import type { Director } from "./director.ts";
 import { mulberry, PatternNet } from "./nets.ts";
-import { aimDir, type Rig } from "./rig.ts";
+import { aimDir, laserRoom, type Rig } from "./rig.ts";
+import { panTiltDir } from "../viz/kinematics.ts";
 import { isMirror } from "./scene.ts";
 import type { AutoParams, DimPattern, RoleId } from "./types.ts";
 
@@ -78,6 +79,7 @@ export class Renderer {
   private smokeNext = 0;
   private lastHit = 0;
   private col = [0, 0, 0];
+  private dir = [0, 1, 0];
 
   constructor(rig: Rig, venue: Venue) {
     this.rig = rig;
@@ -174,7 +176,6 @@ export class Renderer {
       case "heads": return main === role ? 1 : calm ? 0.65 : 0.9;
       case "wash": return (main === role ? 1 : 0.7) * (1.15 - 0.4 * p.focus);
       case "pixels": return main === role ? 1 : calm ? 0.5 : 0.8;
-      case "lasers": return sec === "drop" ? 1 : sec === "build" ? 0.4 * d.ear[0] : 0;
       case "screens": return 0.35 + 0.65 * e;
       default: return 0;
     }
@@ -282,6 +283,7 @@ export class Renderer {
       if (p.roles[f.role]) {
         if (f.role === "strobes") v = flash * p.brightness * (d.blackout ? 0 : 1);
         else if (f.role === "blinders") v = clamp01(blind) * p.brightness * (d.blackout ? 0 : 1);
+        else if (f.role === "lasers") v = this.laser(fx[mir ? f.twin : k], d, p, s.seed, rel) * p.brightness * (d.blackout ? 0 : 1);
         else if (f.role === "screens") v = this.roleGain(f.role, d, p, s.lead) * (d.blackout ? 0 : 1) * p.brightness;
         else {
           const pat = (f.role === "heads") === s.lead < 0.5 ? s.dim : s.dim2;
@@ -367,7 +369,54 @@ export class Renderer {
       }
     }
     this.aim(out, dt, d, p, mix);
+    this.lasers(out, d, p, rel);
     this.smoke(out, now, d, p, mix);
+  }
+
+  /** level of a laser: the special effect of the show, so it is saved for the moments that deserve it */
+  private laser(f: Rig["fixtures"][number], d: Director, p: AutoParams, seed: number, rel: number): number {
+    const sec = d.section, E = d.energy, phrase = Math.floor(rel / 32), q = fract(rel / 32);
+    const tail = (x: number): number => (1 - fract(x)) ** 1.5;
+    if (sec === "drop") {
+      // a new way of playing every 8 bars
+      const way = p.sync < 0.3 ? 0 : Math.floor(hash(seed + phrase * 31) * 4);
+      const on = way === 1 ? 0.25 + 0.75 * tail(rel) : way === 2 ? (((f.index + Math.floor(rel)) & 1) === 0 ? 1 : 0) : way === 3 ? 0.2 + 0.8 * tail(rel * 2) : 1;
+      return on * (0.55 + 0.45 * E);
+    }
+    // from a hint to full power as the tension rises
+    if (sec === "build") return smooth(0.3, 0.95, d.ear[0]) * 0.8 * (p.sync < 0.3 ? 1 : 0.35 + 0.65 * tail(rel * (d.ear[0] > 0.7 ? 2 : 1)));
+    // slow sheet over the audience in some breaks
+    if (sec === "break") return hash(seed ^ 0x1a5e) < 0.35 + 0.45 * p.intensity ? 0.45 * smooth(0, 0.15, q) : 0;
+    // in the groove, only the last two bars of some phrases
+    if (sec === "groove") return q > 0.75 && hash(seed + phrase * 77) < p.intensity ? tail(rel) * (0.4 + 0.5 * E) : 0;
+    return 0;
+  }
+
+  /** figure, size and rotation of the lasers, and the check that keeps them over the audience */
+  private lasers(out: Float32Array, d: Director, p: AutoParams, rel: number): void {
+    const { rig, dir } = this, fx = rig.fixtures, seed = d.scene!.seed, sec = d.section;
+    const phrase = Math.floor(rel / 32), T = d.ear[0];
+    for (let k = 0; k < fx.length; k++) {
+      const me = fx[k];
+      if (me.role !== "lasers" || !p.roles.lasers) continue;
+      const f = this.mirror ? fx[me.twin] : me, o = me.base * L_STRIDE, m = me.inv;
+      if (me.movable && !me.scanner) panTiltDir(me.invertPan ? -this.pan[k] : this.pan[k], me.invertTilt ? -this.tilt[k] : this.tilt[k], dir);
+      else { dir[0] = 0; dir[1] = 1; dir[2] = 0; }
+      const a = dir[0], b = dir[1], c = dir[2];
+      const half = laserRoom(me.x, me.y, me.z, m[0] * a + m[4] * b + m[8] * c, m[1] * a + m[5] * b + m[9] * c, m[2] * a + m[6] * b + m[10] * c, this.venue);
+      if (half < 5) {
+        for (let e = me.base; e < me.base + me.count; e++) out[e * L_STRIDE + A.Dimmer] = 0;
+        continue;
+      }
+      if (me.figures.length) out[o + A.Macro] = me.figures[Math.floor(hash(seed * 5 + (sec === "drop" || sec === "groove" ? phrase : 0) * 613) * me.figures.length * 0.9999)];
+      // sizes are taken as the widest common projector (50 degrees to each side)
+      const max = clamp01((half - 5) / 50), ph = this.motion * TAU;
+      const open = sec === "build" ? 0.1 + 0.9 * T : sec === "drop" ? 0.6 + 0.4 * Math.cos(ph) : 0.8 + 0.2 * Math.sin(ph * 0.5);
+      out[o + A.FxSize] = max * open;
+      const spin = (0.03 + 0.5 * p.speed * p.speed) * (sec === "drop" ? 1 : sec === "build" ? 0.3 + T : 0.25);
+      out[o + A.FxRot] = spin * (hash(seed + 5) < 0.5 ? -1 : 1) * (this.mirror && me !== f ? -1 : 1);
+      out[o + A.MacroSpeed] = clamp01(p.speed * (sec === "drop" ? 1 : 0.5));
+    }
   }
 
   private aim(out: Float32Array, dt: number, d: Director, p: AutoParams, mix: number): void {
@@ -464,6 +513,8 @@ export class Renderer {
       } else if (y < 0.3) y = 0.3;
       // under a roof a light that hangs has nothing to look for above itself (inv[5] = how upright its base stands)
       if (!p.outdoor && (me.inv[5] < 0 || me.y > 2.5)) y = Math.min(y, me.y - 0.3 - 0.1 * Math.hypot(x - me.x, z - me.z));
+      // moving lasers fly over the audience
+      if (me.role === "lasers") y = Math.max(y, me.y + 0.36 * Math.hypot(x - me.x, z - me.z), (ar?.y ?? 0) + 5);
       if (aimDir(me, x - me.x, y - me.y, z - me.z, pan[k], tilt[k], pt)) {
         // in the dark the heads travel fast to be in place when the light comes back
         const lim = maxV * dt * (this.fixLevel[k] < 0.03 ? 2.5 : 1);

@@ -71,3 +71,7 @@
 .nv-auto-scene button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nv-auto-scene .nv-auto-sec { margin: 0; width: 58px; text-align: center; padding: 1px 0; flex: none; }
 .nv-auto-scene .nv-iconbtn.is-active { color: var(--fam-intensity); }
+.nv-auto-note.is-warn { color: var(--warn); }
+.nv-auto-black { height: 34px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #000; color: var(--text-0); font: inherit; font-size: var(--fs-sm); font-weight: 600; touch-action: none; user-select: none; flex: none; }
+.nv-auto-black:hover { border-color: var(--text-2); }
+.nv-auto-black.is-on { background: var(--danger); border-color: var(--danger); color: #fff; }

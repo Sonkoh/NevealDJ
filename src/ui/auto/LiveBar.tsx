@@ -1,6 +1,7 @@
-import { useRef } from "react";
-import { answer, forgetEverything, runShow, setScenes, useAuto, useAutoDoc } from "../../app/autoshow.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { answer, forgetEverything, laserCheck, runShow, setParams, setScenes, useAuto, useAutoDoc } from "../../app/autoshow.ts";
 import { sendToEngine } from "../../app/engineBridge.ts";
+import { holdBlackout } from "../../app/uiState.ts";
 import { useApp } from "../../app/store.ts";
 import { SHOW_KEYS, type AutoParams, type Knob, type Scene, type ShowKey, type Suggestion } from "../../auto/types.ts";
 import { useT } from "../../i18n/index.ts";
@@ -9,6 +10,28 @@ import { Meter, useReport } from "./Meter.tsx";
 
 const HINT: ShowKey[] = ["arc", "reserve", "fatigue", "darkness", "room", "variety"];
 const SEC_COLOR = ["#3a3a3c", "#5b7a99", "#3f7f55", "#b8791f", "#c2375a", "#6b56b0"];
+
+/** dark while it is pressed (mouse, touch, or Space / Enter with the focus on it) */
+function Blackout() {
+  const t = useT();
+  const [on, setOn] = useState(false);
+  const hold = (v: boolean) => { setOn(v); holdBlackout(v); };
+  useEffect(() => {
+    // never leave the room dark if the release is lost
+    const off = () => { setOn(false); holdBlackout(false); };
+    window.addEventListener("blur", off);
+    return () => { window.removeEventListener("blur", off); off(); };
+  }, []);
+  const key = (e: React.KeyboardEvent, v: boolean) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) hold(v); } };
+  return (
+    <button type="button" className={"nv-auto-black" + (on ? " is-on" : "")} aria-pressed={on} data-tip={t("auto.blackTip")}
+      onPointerDown={(e) => { if (e.button !== 0) return; hold(true); e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerUp={() => hold(false)} onPointerCancel={() => hold(false)} onLostPointerCapture={() => hold(false)}
+      onKeyDown={(e) => key(e, true)} onKeyUp={(e) => key(e, false)} onBlur={() => hold(false)} onContextMenu={(e) => e.preventDefault()}>
+      {t("auto.black")}
+    </button>
+  );
+}
 
 function Transport() {
   const t = useT();
@@ -30,6 +53,7 @@ function Transport() {
       {running ? (
         <>
           <div className="nv-auto-clock"><b>{clock}</b><span>{t("auto.m." + moment)} · {t("auto.drops")}: {drops}</span></div>
+          <Blackout />
           <div className="nv-auto-btns">
             <Button size="sm" icon="zap" tip={t("auto.hitTip")} onClick={() => cmd("hit")}>{t("auto.hit")}</Button>
             <Button size="sm" icon="refresh" tip={t("auto.nextTip")} onClick={() => cmd("next")}>{t("auto.next")}</Button>
@@ -102,11 +126,27 @@ function Suggestions() {
   const running = useAuto((s) => s.running);
   const ids = useAuto((s) => s.report?.suggestions.map((x) => x.id).join() ?? "");
   const list = ids && running ? (useAuto.getState().report?.suggestions ?? []) : [];
+  const stage = useApp((s) => s.show.stage), fixtures = useApp((s) => s.show.fixtures), profiles = useApp((s) => s.show.profiles);
+  const lasers = useMemo(() => laserCheck({ stage, fixtures, profiles }).count, [stage, fixtures, profiles]);
+  const [noLasers, setNoLasers] = useState(false);
+  const ask = lasers > 0 && !p.roles.lasers && !noLasers, count = list.length + (ask ? 1 : 0);
   return (
     <div className="nv-auto-box">
-      <h4>{t("auto.sugs")}{list.length > 0 && <em>{list.length}</em>}</h4>
+      <h4>{t("auto.sugs")}{count > 0 && <em>{count}</em>}</h4>
       <div className="nv-auto-scroll">
-        {!list.length && <div className="nv-auto-note">{t("auto.sugsEmpty")}</div>}
+        {!count && <div className="nv-auto-note">{t("auto.sugsEmpty")}</div>}
+        {ask && (
+          <div className="nv-auto-sug is-alert" role="status">
+            <Icon name="laser" size={15} />
+            <div>
+              <p>{t("auto.laserAsk", { n: lasers })}</p>
+              <div className="nv-auto-sug-row">
+                <Button size="sm" variant="primary" onClick={() => setParams({ roles: { ...p.roles, lasers: true } })}>{t("auto.laserUse")}</Button>
+                <Button size="sm" onClick={() => setNoLasers(true)}>{t("auto.dismiss")}</Button>
+              </div>
+            </div>
+          </div>
+        )}
         {list.map((s) => (
           <div key={s.id} className={"nv-auto-sug is-" + s.level} role="status">
             <Icon name={s.level === "alert" ? "warning" : s.level === "info" ? "info" : "bulb"} size={15} />

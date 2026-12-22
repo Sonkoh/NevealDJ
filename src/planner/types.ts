@@ -29,6 +29,9 @@ export const PLAN_GOALS: PlanGoal[] = ["party", "concert", "elegant", "speech", 
 export type PlanPriority = "balanced" | "impact" | "space" | "ease";
 export const PLAN_PRIORITIES: PlanPriority[] = ["balanced", "impact", "space", "ease"];
 
+export type FloorLights = "no" | "auto" | "yes";
+export const FLOOR_LIGHTS: FloorLights[] = ["no", "auto", "yes"];
+
 export interface FixtureItem {
   id: string;
   kind: "fixture";
@@ -63,6 +66,8 @@ export interface PlannerDoc {
   /** proposals may add truss / towers that are not in the inventory */
   suggestRig: boolean;
   showCrowd: boolean;
+  /** lights standing on the floor off the stage (around the audience, along the walls); missing = "auto" */
+  floorLights?: FloorLights;
   applied?: PlanApplied;
 }
 
@@ -101,7 +106,7 @@ export interface PlacedFixture {
 }
 
 export interface PlanWarning {
-  key: "unplaced" | "lowRig" | "obstacle" | "tooTall" | "laser" | "noFrontLight" | "unusedRig";
+  key: "unplaced" | "lowRig" | "obstacle" | "tooTall" | "laser" | "noFrontLight" | "unusedRig" | "noFloor";
   vars?: Record<string, number | string>;
 }
 

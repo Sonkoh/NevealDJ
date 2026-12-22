@@ -30,6 +30,8 @@ export interface RigFixture {
   zoomMin: number; zoomMax: number;
   gobos: number;
   strobes: boolean;
+  /** lasers: figures it can draw (values of A.Macro), without its own automatic / sound programs */
+  figures: number[];
   /** light that fills the room (washes and wide heads), and the fixture it copies in a mirrored scene */
   filler: boolean;
   twin: number;
@@ -89,6 +91,11 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
       if (cap.type === "ShutterStrobe" && cap.shutterEffect === "Strobe") strobes = true;
       if (cap.type === "WheelSlot" && cap.wheel) gobos = Math.max(gobos, (p.wheels[cap.wheel]?.slots ?? []).filter((s) => s.type === "Gobo").length);
     }
+    const figures: number[] = [];
+    if (role === "lasers") for (const c of mode?.channels ?? []) {
+      if (c.capabilities.some((k) => k.type === "ColorPreset" || k.type === "ColorIntensity")) continue;
+      for (const k of c.capabilities) if (k.type === "Effect" && k.ordinal && !figures.includes(k.ordinal) && !/auto|sound|music|audio|demo|show/i.test((k.effectName ?? "") + " " + (k.comment ?? ""))) figures.push(k.ordinal);
+    }
     const e0 = elem.length;
     const pixels = lf.elementCount > 1 && p.matrix;
     for (let e = pixels ? 1 : 0; e < (pixels ? lf.elementCount : 1); e++) {
@@ -103,7 +110,7 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
     list.push({
       role, base: lf.elementBase, count: lf.elementCount, hasColor, movable: p.movable, scanner: p.kind === "scanner", hazer: p.kind === "hazer",
       u: 0, index: 0, n: 1, row: 0, x: x + m[1] * py0, y: y + m[5] * py0, z: z + m[9] * py0, inv, panHalf: p.physical.panRange / 2, tiltHalf: p.physical.tiltRange / 2,
-      invertPan: !!f.invertPan, invertTilt: !!f.invertTilt, swap: !!f.swapPanTilt, zoomMin: p.physical.beamAngle[0], zoomMax: p.physical.beamAngle[1], gobos, strobes, filler: false, twin: list.length, e0, e1: elem.length,
+      invertPan: !!f.invertPan, invertTilt: !!f.invertTilt, swap: !!f.swapPanTilt, zoomMin: p.physical.beamAngle[0], zoomMax: p.physical.beamAngle[1], gobos, strobes, figures, filler: false, twin: list.length, e0, e1: elem.length,
     });
   }
   // order inside each role
@@ -149,6 +156,18 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
   const wide = can.filter((f) => f.role === "wash" || (f.role === "heads" && f.zoomMax >= 30));
   for (const f of wide.length ? wide : can) f.filler = true;
   return rig;
+}
+
+/**
+ * How far (degrees, any side) a laser at a position may open around its direction with every ray kept 3 m over the
+ * floor where the audience can be. Under 5 = it must stay off. Geometry of the model, not a safety certificate.
+ */
+export function laserRoom(x: number, y: number, z: number, dx: number, dy: number, dz: number, v: { crowd: readonly number[]; area?: { y: number } }): number {
+  const el = (Math.asin(Math.max(-1, Math.min(1, dy / (Math.hypot(dx, dy, dz) || 1)))) * 180) / Math.PI;
+  const dist = Math.hypot(v.crowd[0] - x, v.crowd[2] - z), top = (v.area?.y ?? 0) + 3 - y;
+  // from below it has to clear the nearest people; from above, the farthest
+  const min = (Math.atan2(top, top > 0 ? Math.max(1.5, dist * 0.5) : Math.max(4, dist * 2)) * 180) / Math.PI;
+  return Math.min(60, el - min);
 }
 
 /**

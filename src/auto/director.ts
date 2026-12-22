@@ -63,6 +63,21 @@ export class Director {
   private bo = 0;
   private boRest = 0;
   private fallAge = 99;
+  // ---- breaths: short holes in the rhythm
+  /** how sure a kick is on each beat (modulo 4) */
+  private kickP = new Float32Array(4);
+  /** usual level of the bass on a beat with kick, and its maximum around the current beat */
+  private lowOn = 0.8;
+  private lowPk = 0;
+  private lastKick = -99;
+  private checked = 0;
+  /** where in the phrase (8 bars) the holes fall */
+  private gaps = new Float32Array(32);
+  private lastBeat = 0;
+  private breath = 0;
+  private breathRest = 0;
+  /** seconds spent in a build-up since the last drop */
+  private built = 0;
   private lastBar = -1;
   private lightLo = 0.5;
   private lightHi = 0.5;
@@ -81,6 +96,7 @@ export class Director {
     this.elapsed = 0; this.drops = 0; this.lastDrop = -1e9; this.reserve = 0.5; this.fatigue = 0; this.novelty = 0;
     this.section = "calm"; this.sectionTime = 0; this.scene = null; this.rep.recent.length = 0; this.hit = 0; this.blackout = false;
     this.dark = this.params.darkness; this.armed = 0; this.probs.fill(0); this.ear.fill(0); this.paletteTime = 0; this.bo = 0;
+    this.kickP.fill(0); this.gaps.fill(0); this.breath = 0; this.breathRest = 0; this.built = 0;
   }
 
   /** once per ear run (5 Hz) */
@@ -104,15 +120,58 @@ export class Director {
     if (this.candN >= need && this.probs[best] > 0.45) this.enter(s, beat);
   }
 
-  private enter(s: Section, beat: number): void {
+  /** two drops close together need a real build-up between them; if not, it is only the rhythm coming back */
+  private due(): boolean {
+    return this.elapsed - this.lastDrop > 30 || this.built > 4;
+  }
+
+  /** may the show go dark by itself? */
+  private canDark(): boolean {
+    return this.params.sync > 0.35 && this.params.darkness > 0.05 && this.breathRest <= 0 && (this.section === "groove" || this.section === "drop" || this.section === "build");
+  }
+
+  /** the rhythm stopped for a moment: dark until it comes back (at most to the next bar line) */
+  private breathe(beats: number, bpm: number): void {
+    if (this.breath <= 0 && !this.canDark()) return;
+    if (this.breathRest <= 0) this.breathRest = ((16 - 10 * this.params.contrast) * 60) / bpm;
+    this.breath = Math.max(this.breath, (beats * 60) / bpm);
+  }
+
+  /** every 10 ms of audio: is the kick that should have sounded on this beat missing? */
+  private listen(a: Analyzer, beat: number): void {
+    const low = a.groups[0], rel = beat - a.barOffset;
+    if (a.fired[0]) {
+      this.lastKick = beat;
+      if (this.breath > 0 && low > this.lowOn - 0.2) this.breath = 0; // back at once, with the kick
+    }
+    const near = Math.round(rel), off = rel - near;
+    if (off > -0.12 && off < 0.2) this.lowPk = Math.max(this.lowPk, low);
+    else if (off >= 0.2 && this.checked !== near) {
+      this.checked = near;
+      // memories are kept in absolute beats: the first beat of the bar may be corrected on the way
+      const i = ((near % 4) + 4) % 4, n = near + a.barOffset, g = ((n % 32) + 32) % 32, q = ((n % 4) + 4) % 4;
+      const kick = this.lastKick > beat - off - 0.25;
+      if (kick) this.lowOn += (this.lowPk - this.lowOn) * 0.2;
+      const gone = !kick && this.kickP[q] > 0.68 && a.confidence > 0.3 && this.lowPk < this.lowOn - 0.1;
+      this.gaps[g] += gone ? (1 - this.gaps[g]) * 0.6 : kick ? -0.45 * this.gaps[g] : 0;
+      this.kickP[q] += kick ? (1 - this.kickP[q]) * 0.3 : -0.2 * this.kickP[q];
+      // on the first beat the whole bar may be empty: half of it dark is enough
+      if (gone) this.breathe(i === 0 ? 1.85 : 3.85 - i, a.bpm);
+      this.lowPk = 0;
+    }
+  }
+
+  private enter(s: Section, beat: number, forced = false): void {
     // still building right after a "drop": it was a false alarm, keep waiting for the real one
-    if (s === "build" && this.section === "drop" && this.sectionTime < 4) { this.drops--; this.lastDrop = -1e9; }
+    if (s === "build" && this.section === "drop" && this.sectionTime < 4 && this.lastDrop > this.elapsed - 5) { this.drops--; this.lastDrop = -1e9; }
     this.section = s;
     this.sectionTime = 0;
     this.sectionBeat = Math.round(beat);
     this.candN = 0;
     // full power without a build-up before it is no surprise: change of scene, but no hit
-    if (s === "drop" && this.armed > 0) {
+    if (s === "drop" && this.armed > 0 && (forced || this.due())) {
+      this.built = 0;
+      this.breath = 0;
       this.drops++;
       this.lastDrop = this.elapsed;
       this.hit = 0.55 + 0.45 * this.reserve;
@@ -130,12 +189,13 @@ export class Director {
    */
   frame(a: Analyzer, beat: number): void {
     this.kickAge = a.fired[0] ? 0 : this.kickAge + 1;
+    this.listen(a, beat);
     if (a.groups[0] < 0.5) { this.bassGone += 0.01; return; }
     // the network has to expect it: kicks also come back at the start of a build-up
     // after a hole in the music little proof is enough; without it the network must be sure
     const hole = this.fallAge < 2.5;
     const expected = hole ? this.ear[1] > 0.35 || this.ear[0] > 0.8 : this.ear[1] > 0.6 && a.level > 0.7 && a.groups[0] > 0.7;
-    if (expected && this.kickAge < 9 && this.armed > 0 && this.bassGone > 0.35 && a.level > 0.55 && a.groups[0] > 0.6 && this.section !== "drop" && this.elapsed - this.lastDrop > 6) this.enter("drop", beat);
+    if (expected && this.kickAge < 9 && this.armed > 0 && this.bassGone > 0.35 && a.level > 0.55 && a.groups[0] > 0.6 && this.section !== "drop" && this.elapsed - this.lastDrop > 6 && this.due()) this.enter("drop", beat);
     // single kicks of the build-up do not reset the count at once
     this.bassGone = Math.max(0, this.bassGone - 0.03);
   }
@@ -143,7 +203,7 @@ export class Director {
   /** the operator asks for a hit now */
   forceDrop(beat: number): void {
     this.armed = 1;
-    this.enter("drop", beat);
+    this.enter("drop", beat, true);
     this.hit = 1;
   }
 
@@ -168,6 +228,9 @@ export class Director {
 
     this.armed = this.section === "build" || this.ear[1] > 0.5 ? Math.max(this.armed, 8) : Math.max(0, this.armed - dt);
 
+    if (this.section === "build") this.built += dt;
+    else if (this.section === "calm" || this.section === "groove") this.built = Math.max(0, this.built - dt * 0.5);
+
     // darkness right before the drop: when the music opens a gap, or when the drop is a beat away
     const falling = this.prevLevel - a.level;
     this.prevLevel += (a.level - this.prevLevel) * Math.min(1, dt * 2.5);
@@ -178,7 +241,17 @@ export class Director {
       this.boRest = 12;
     }
     this.bo -= dt;
-    this.blackout = this.bo > 0;
+    // the hole that came at this point of the last phrases is expected again: dark exactly on the beat. If the kick
+    // does sound, the light is back with it
+    this.breath -= dt;
+    this.breathRest -= dt;
+    const bt = Math.floor(beat - barOffset);
+    if (bt !== this.lastBeat) {
+      this.lastBeat = bt;
+      const n = bt + barOffset, onset = this.gaps[((n % 32) + 32) % 32] > 0.55 && this.gaps[(((n - 1) % 32) + 32) % 32] < 0.55;
+      if (onset && this.kickP[((n % 4) + 4) % 4] > 0.6 && this.section !== "build" && this.canDark() && a.confidence > 0.3 && this.lastKick < beat - 0.3) this.breath = Math.max(this.breath, (0.4 * 60) / a.bpm);
+    }
+    this.blackout = this.bo > 0 || this.breath > 0;
     this.hit *= Math.exp(-dt * 1.6);
 
     // ---- expected drop: next bar line that fits the network's "drop within 4 s"
