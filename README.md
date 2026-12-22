@@ -6,6 +6,7 @@ Controlador de iluminación DMX y pantallas con visualizador 3D en tiempo real. 
 - **Asistente de sala** (Construir → Asistente): dibujas la habitación, haces una lista de lo que tienes sin colocarlo y eliges entre propuestas de distribución según lo que buscas (fiesta, concierto, boda, charla o vídeo).
 - **Programar:** controlas las luces con valores reales (colores, grados, Hz, gobos, prismas) en vez de canales 0–255. Puedes seleccionar por FID (`1 thru 10 + 15`), apuntar luces a un punto del escenario, usar 21 plantillas de efectos y abanicos, y guardar presets.
 - **Show:** cue lists con tracking, executors con fader y GO/ATRÁS/FLASH, una grilla de lanzamiento, TAP de tempo, gran master y blackout.
+- **Autoshow:** el programa escucha la música en tiempo real (sonido del equipo, micrófono o línea, archivos) y hace el show solo. Tú mueves los controles manuales (tipo de show, momento, intensidad, oscuridad, sincronización, foco, repetibilidad, variación de color, inhumanidad…), él regula el resto y te sugiere cambios. Lo que programes a mano siempre manda sobre él.
 - **Media:** pantallas LED con videos, imágenes y generadores, capas y FX. Se envían a pantalla completa en otros monitores y sirven como fuente de pixel mapping.
 - **Salida DMX** en un hilo dedicado de Rust, por Enttec DMX USB Pro (o compatibles), Enttec Open DMX / FTDI, Art-Net o sACN.
 - **Rendimiento:** con 1000 cabezas móviles con haz volumétrico, humo y láseres se mantiene en 60 fps en una GPU media. El motor tarda ~1 ms por ciclo.
@@ -32,7 +33,7 @@ Para probar todo sin armar nada, usa **Archivo → Cargar show de demostración*
 - **Clic derecho + WASD:** volar. **Q/E:** bajar/subir. **Shift:** más rápido.
 - **Botón medio o Alt + clic:** orbitar. **Rueda:** acercar o alejar.
 - **V / G / R:** seleccionar, mover, rotar. **N:** activar/desactivar snap.
-- **F1–F6:** cambiar de espacio de trabajo. **Ctrl+Z / Ctrl+S / Ctrl+D:** deshacer, guardar, duplicar.
+- **F1–F7:** cambiar de espacio de trabajo. **Ctrl+Z / Ctrl+S / Ctrl+D:** deshacer, guardar, duplicar.
 
 ## Desarrollo
 
@@ -43,6 +44,7 @@ cd src-tauri && cargo test                              # tests de salida DMX
 npm run library -- --ofl <ruta-a-open-fixture-library>  # regenerar la librería de equipos
 ```
 
+- **Red neuronal de Autoshow:** `node scripts/autoshow/dataset.ts 1000 80 <carpeta>/tr0.bin` crea canciones sintéticas etiquetadas (otra tanda como `va.bin` para validar) y `python scripts/autoshow/train.py <carpeta> 60 src/auto/earWeights.ts` la entrena (solo necesita numpy).
 - **Demo del visualizador:** corre `npx vite` y abre `/viz-demo.html?n=1000&quality=high`.
 - **Arquitectura y contratos entre módulos:** ver [DESIGN.md](DESIGN.md).
 

@@ -46,6 +46,13 @@ const EMPTY_LAYOUT: PatchLayout = { fixtures: [], byId: new Map(), elementCount:
 
 const now01 = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
+/** a generator of light that plays under cues and programmer */
+export interface BaseLayer {
+  readonly active: boolean;
+  patch(layout: PatchLayout, fixtures: Fixture[]): void;
+  render(out: Float32Array, now: number, dt: number): void;
+}
+
 export class Engine implements PlaybackHost {
   /** error sink (worker posts them to the main thread) */
   onError: ((message: string) => void) | null = null;
@@ -94,6 +101,8 @@ export class Engine implements PlaybackHost {
   private blackout = false;
   private fxSpeed = 1;
   bpm = 120;
+  /** optional generator drawn right after the defaults (see src/auto) */
+  base: BaseLayer | null = null;
   private beatOrigin = 0;
   private beatT0 = 0;
 
@@ -350,6 +359,14 @@ export class Engine implements PlaybackHost {
     f.visual = this.visual;
     f.dmx = this.dmxView;
     f.universes = layout.universes;
+    this.base?.patch(layout, fixtures);
+  }
+
+  /** follow an external clock (live music): beat position `beat` is now */
+  followClock(bpm: number, beat: number): void {
+    this.beatOrigin = beat;
+    this.beatT0 = this.time;
+    this.bpm = Math.max(1, Math.min(999, bpm));
   }
 
   /** parsed profile by id (current patch) */
@@ -478,6 +495,9 @@ export class Engine implements PlaybackHost {
 
     // 2. defaults
     out.set(this.defaults);
+
+    // 2b. base layer (Autoshow): below cues and programmer
+    if (this.base?.active) this.base.render(out, now, dt);
 
     // 3. playback values (activation order: later LTP wins, HTP max)
     const order = this.pbOrder;

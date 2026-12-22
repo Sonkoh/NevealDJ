@@ -39,6 +39,16 @@ export function emitEngineFrame(f: EngineFrame): void {
   frameListeners.forEach((cb) => cb(f));
 }
 
+export type AutoEvent = Extract<FromEngine, { t: "auto.report" | "auto.saved" }>;
+let autoListener: ((m: AutoEvent) => void) | null = null;
+/** Autoshow state coming from the worker (about 15 per second) */
+export function onAuto(cb: ((m: AutoEvent) => void) | null): void {
+  autoListener = cb;
+}
+export function emitAuto(m: AutoEvent): void {
+  autoListener?.(m);
+}
+
 /** last frame metadata (buffers may already be recycled - copy what you need inside onEngineFrame) */
 export function getLastFrameInfo(): EngineFrame | null {
   return lastFrame;

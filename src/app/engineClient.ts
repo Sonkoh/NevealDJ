@@ -10,7 +10,7 @@ import type { FromEngine, ToEngine } from "../engine/protocol.ts";
 import type { MediaEngine } from "../media/api.ts";
 import type { Show } from "../show/types.ts";
 import { platform } from "../platform/index.ts";
-import { emitEngineFrame, sendToEngine, setEngineSink, useLive, type EngineFrame } from "./engineBridge.ts";
+import { emitAuto, emitEngineFrame, sendToEngine, setEngineSink, useLive, type EngineFrame } from "./engineBridge.ts";
 import { useApp } from "./store.ts";
 import { getViz } from "./vizBridge.ts";
 import { getProfiles } from "./profiles.ts";
@@ -123,6 +123,8 @@ export function startEngineClient(): () => void {
       if (useUi.getState().engine !== "ok") useUi.setState({ engine: "ok", engineError: undefined });
       onFrame(msg);
       post({ t: "recycle", logical: msg.logical.buffer as ArrayBuffer, visual: msg.visual.buffer as ArrayBuffer, dmx: msg.dmx.buffer as ArrayBuffer }, [msg.logical.buffer as ArrayBuffer, msg.visual.buffer as ArrayBuffer, msg.dmx.buffer as ArrayBuffer]);
+    } else if (msg.t === "auto.report" || msg.t === "auto.saved") {
+      emitAuto(msg);
     } else if (msg.t === "ready") {
       useUi.setState({ engine: "ok", engineError: undefined });
     } else if (msg.t === "error") {

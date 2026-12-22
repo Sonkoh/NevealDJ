@@ -8,6 +8,8 @@
  * Must not import UI code (React, i18n).
  */
 import { Engine } from "./Engine.ts";
+import { AutoShow, type AutoMsg } from "../auto/auto.ts";
+import { defaultParams } from "../auto/types.ts";
 import type { FromEngine, ToEngine } from "./protocol.ts";
 
 interface WorkerScope {
@@ -26,6 +28,15 @@ const POOL_MAX = 4;
 const pool: BufferSet[] = [];
 const engine = new Engine();
 engine.onError = (message) => scope.postMessage({ t: "error", message });
+
+const auto = new AutoShow(defaultParams());
+engine.base = auto;
+auto.onTempo = (bpm, beat) => engine.followClock(bpm, beat);
+auto.onScenes = (scenes, taste) => scope.postMessage({ t: "auto.saved", scenes, taste });
+const REPORT_MS = 66;
+let lastReport = 0;
+/** analysis is wanted (audio connected) even while the show is stopped */
+let listening = false;
 
 let period = 1000 / 60;
 let next = 0;
@@ -67,6 +78,10 @@ function tick(): void {
       },
       [set.logical, set.visual, set.dmx],
     );
+    if ((auto.active || listening) && t - lastReport >= REPORT_MS) {
+      lastReport = t;
+      scope.postMessage({ t: "auto.report", report: auto.report() });
+    }
   } catch (e) {
     scope.postMessage({ t: "error", message: `tick: ${(e as Error).message ?? String(e)}` });
   }
@@ -100,7 +115,13 @@ scope.onmessage = (ev: MessageEvent<ToEngine>) => {
       if (pool.length < POOL_MAX) pool.push({ logical: msg.logical, visual: msg.visual, dmx: msg.dmx });
       break;
     default:
-      engine.handle(msg);
+      if (msg.t.startsWith("auto.")) {
+        if (msg.t === "auto.audio") listening = true;
+        else if (msg.t === "auto.noaudio") listening = false;
+        auto.handle(msg as AutoMsg);
+        // the last state after stopping (the periodic report ends with the show)
+        if (msg.t === "auto.run" || msg.t === "auto.noaudio") scope.postMessage({ t: "auto.report", report: auto.report() });
+      } else engine.handle(msg);
   }
 };
 

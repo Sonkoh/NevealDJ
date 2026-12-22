@@ -16,6 +16,7 @@ export const WS_META: Record<Workspace, { icon: string; label: string }> = {
   patch: { icon: "table", label: "ws.patch" },
   program: { icon: "sliders", label: "ws.program" },
   show: { icon: "play", label: "ws.show" },
+  auto: { icon: "music", label: "ws.auto" },
   media: { icon: "screen", label: "ws.media" },
   settings: { icon: "settings", label: "ws.settings" },
 };
@@ -26,6 +27,7 @@ export const useWorkspaces = create<Record<Workspace, WsEntry>>(() => ({
   settings: { status: "ok", def: SettingsWorkspace },
   program: { status: "loading" },
   show: { status: "loading" },
+  auto: { status: "loading" },
   media: { status: "loading" },
 }));
 
@@ -44,6 +46,12 @@ export function loadExternalWorkspaces(): void {
       console.warn("[shell] program module unavailable", e);
       const error = e instanceof Error ? e.message : String(e);
       useWorkspaces.setState({ program: { status: "missing", error }, show: { status: "missing", error } });
+    });
+  import("../auto/AutoWorkspace.tsx")
+    .then((m) => useWorkspaces.setState({ auto: { status: "ok", def: m.AutoWorkspace } }))
+    .catch((e: unknown) => {
+      console.warn("[shell] autoshow module unavailable", e);
+      useWorkspaces.setState({ auto: { status: "missing", error: e instanceof Error ? e.message : String(e) } });
     });
   import("../../media/ui/MediaWorkspace.tsx")
     .then((m) => {

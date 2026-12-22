@@ -1,0 +1,431 @@
+/**
+ * Draws the current scene on every single light, every engine tick: intensity patterns in space and time locked
+ * to the predicted beat, darkness (which lights stay off), colour, and beam geometry computed in world space.
+ * Includes the flash limiter for the whole room. No allocation per frame.
+ */
+import { A, L_STRIDE } from "../core/attributes.ts";
+import type { Analyzer } from "./analyzer.ts";
+import type { Director } from "./director.ts";
+import { mulberry, PatternNet } from "./nets.ts";
+import { aimDir, type Rig } from "./rig.ts";
+import type { AutoParams, DimPattern, RoleId } from "./types.ts";
+
+const TAU = Math.PI * 2;
+const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+const smooth = (a: number, b: number, x: number): number => { const k = clamp01((x - a) / (b - a)); return k * k * (3 - 2 * k); };
+const fract = (x: number): number => x - Math.floor(x);
+const hash = (n: number): number => { let x = (n | 0) ^ 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
+
+export interface Venue {
+  /** the performer */
+  stage: [number, number, number];
+  /** middle of the audience, at head height */
+  crowd: [number, number, number];
+}
+
+export class Renderer {
+  rig: Rig;
+  venue: Venue;
+  /** fraction of the lights that are on, and mean level (weighted by how much light each kind gives) */
+  lit = 0;
+  light = 0;
+  /** whole-room flashes in the last second (for tests and the UI) */
+  flashes = 0;
+  /** current pan / tilt per fixture */
+  readonly pan: Float32Array;
+  readonly tilt: Float32Array;
+  readonly level: Float32Array;
+
+  private rgb: Float32Array;
+  private target: Float32Array;
+  private snapL: Float32Array;
+  private snapC: Float32Array;
+  private rank: Float32Array;
+  private fixLevel: Float32Array;
+  private crowdMix: Float32Array;
+  private weight: Float32Array;
+  private netB: Float32Array;
+  private netH: Float32Array;
+  private pn = new PatternNet();
+  private pal = new Float32Array(15);
+  private palN = 1;
+  private palRef: string[] | null = null;
+  private sceneNo = -1;
+  private fade = 1;
+  private cut = 0.4;
+  private fill = 0;
+  private motion = 0;
+  private netTime = 0;
+  private morphIn = 0;
+  private pt = new Float32Array(2);
+  private flashAt: Float64Array = new Float64Array(16).fill(-1e9);
+  private flashN = 0;
+  private lo = 0;
+  private hi = 0;
+  private rising = false;
+  private smokeUntil = -1;
+  private smokeNext = 0;
+  private lastHit = 0;
+  private col = [0, 0, 0];
+
+  constructor(rig: Rig, venue: Venue) {
+    this.rig = rig;
+    this.venue = venue;
+    const n = rig.count, f = rig.fixtures.length;
+    this.level = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
+    this.netB = new Float32Array(n); this.netH = new Float32Array(n);
+    this.rgb = new Float32Array(n * 3).fill(1); this.snapC = new Float32Array(n * 3).fill(1);
+    this.pan = new Float32Array(f); this.tilt = new Float32Array(f); this.fixLevel = new Float32Array(f); this.crowdMix = new Float32Array(f).fill(0.5);
+    this.weight = new Float32Array(n);
+    let tot = 0;
+    const W: Record<RoleId, number> = { heads: 1, wash: 1, pixels: 0.8, strobes: 4, blinders: 3, lasers: 0.4, screens: 2, smoke: 0 };
+    for (let i = 0; i < n; i++) { const o = rig.fixtures[rig.owner[i]]; tot += this.weight[i] = W[o.role] / (o.e1 - o.e0); }
+    for (let i = 0; i < n; i++) this.weight[i] /= tot || 1;
+    for (const o of rig.fixtures) if (o.movable) this.tilt[rig.fixtures.indexOf(o)] = 20;
+  }
+
+  /** start from black */
+  clear(): void {
+    this.level.fill(0); this.snapL.fill(0); this.fade = 1; this.sceneNo = -1;
+  }
+
+  private setPalette(c: string[]): void {
+    this.palRef = c;
+    this.palN = Math.max(1, Math.min(5, c.length));
+    for (let i = 0; i < this.palN; i++) {
+      const v = parseInt((c[i] ?? "#ffffff").slice(1), 16);
+      // screen colours to light output
+      this.pal[i * 3] = (((v >> 16) & 255) / 255) ** 1.6; this.pal[i * 3 + 1] = (((v >> 8) & 255) / 255) ** 1.6; this.pal[i * 3 + 2] = ((v & 255) / 255) ** 1.6;
+    }
+  }
+
+  private newScene(d: Director, p: AutoParams): void {
+    this.sceneNo = d.sceneNo;
+    const s = d.scene!;
+    this.snapL.set(this.level);
+    this.snapC.set(this.rgb);
+    this.fade = d.section === "drop" ? (p.sync > 0.4 ? 0 : 0.5) : 0;
+    if (p.repeat > 0.5 || this.morphIn === 0) this.pn.seed(s.seed);
+    else this.pn.target(s.seed);
+    this.morphIn = 8;
+    // which lights go dark first: whole groups for a human show, single (symmetric) lights for an inhuman one
+    const fx = this.rig.fixtures, r = mulberry(s.seed ^ 0x51ed);
+    const roleKey: Record<string, number> = {};
+    const v = fx.map((f) => {
+      roleKey[f.role] ??= r();
+      const pair = s.mirror ? Math.min(f.index, f.n - 1 - f.index) : f.index;
+      const block = Math.floor(pair / Math.max(1, Math.round(lerp(4, 1, p.inhuman))));
+      return roleKey[f.role] * (1.1 - p.inhuman * 0.8) + hash(s.seed + block * 7919 + f.role.length * 131) * (0.25 + p.inhuman);
+    });
+    const order = v.map((_, i) => i).filter((i) => fx[i].role !== "smoke").sort((a, b) => v[a] - v[b]);
+    // lights with the same value share the rank so that pairs switch together
+    order.forEach((i, k) => { this.rank[i] = k > 0 && Math.abs(v[order[k - 1]] - v[i]) < 1e-6 ? this.rank[order[k - 1]] : (k + 1) / order.length; });
+  }
+
+  private dim(pat: DimPattern, i: number, k: number, beat: number, rate: number, duty: number, a: Analyzer, seed: number, mirror: boolean): number {
+    const { rig } = this;
+    const step = beat * rate;
+    const u = mirror ? Math.abs(rig.nx[i]) : rig.u[i];
+    const n = rig.fixtures[k].n;
+    const tail = (x: number): number => (x < 0 || x > duty ? 0 : (1 - x / duty) ** 1.4);
+    switch (pat) {
+      case "solid": return 0.9;
+      case "breathe": return 0.25 + 0.75 * (0.5 - 0.5 * Math.cos(TAU * (step + rig.fixtures[k].u * 0.35)));
+      case "pulse": return Math.max(tail(fract(step)), a.hits[0] * 0.85);
+      case "chase": return tail(fract(step / Math.min(4, Math.max(2, n / 2)) - u));
+      case "center": return tail(fract(step / 2 - Math.abs(rig.nx[i]) * 0.9));
+      case "alternate": return ((rig.fixtures[k].index + Math.floor(step)) & 1) === 0 ? 0.35 + 0.65 * tail(fract(step)) : 0;
+      case "sparkle": return hash(seed + i * 389 + Math.floor(step * 2) * 7121) > 0.72 ? 1 - 0.7 * fract(step * 2) : 0;
+      case "spectrum": { const b = a.bands[Math.min(23, Math.floor(u * 23.99))]; return b * b * 1.5; }
+      case "plane": {
+        const t1 = hash(seed) * TAU + beat * 0.03, t2 = hash(seed + 1) * 1.2 - 0.6;
+        const d = rig.nx[i] * Math.cos(t1) * Math.cos(t2) + rig.ny[i] * Math.sin(t2) + rig.nz[i] * Math.sin(t1) * Math.cos(t2);
+        return tail(fract(step / 2 - d * 0.55));
+      }
+      case "sphere": {
+        const o = beat * 0.11 + hash(seed) * TAU;
+        const d = Math.hypot(rig.nx[i] - Math.cos(o) * 0.7, rig.ny[i] - Math.sin(o * 1.3) * 0.7, rig.nz[i] - Math.sin(o) * 0.7);
+        return tail(fract(step / 2 - d * 0.6));
+      }
+      default: return smooth(-0.15, 0.55, this.netB[i]);
+    }
+  }
+
+  private roleGain(role: RoleId, d: Director, p: AutoParams, lead: number): number {
+    const sec = d.section, e = d.energy;
+    const calm = sec === "calm" || sec === "break" || sec === "silence";
+    const main = lead < 0.34 ? "heads" : lead < 0.67 ? "wash" : "pixels";
+    switch (role) {
+      case "heads": return main === role ? 1 : calm ? 0.65 : 0.9;
+      case "wash": return (main === role ? 1 : 0.7) * (1.15 - 0.4 * p.focus);
+      case "pixels": return main === role ? 1 : calm ? 0.5 : 0.8;
+      case "lasers": return sec === "drop" ? 1 : sec === "build" ? 0.4 * d.ear[0] : 0;
+      case "screens": return 0.35 + 0.65 * e;
+      default: return 0;
+    }
+  }
+
+  private paletteAt(q: number, varK: number): void {
+    const n = this.palN, x = fract(q) * n, i = Math.floor(x) % n, j = (i + 1) % n;
+    // hold each colour, short blend between neighbours: clean colours instead of mud
+    const k = smooth(0.6, 1, x - Math.floor(x));
+    for (let c = 0; c < 3; c++) {
+      const v = lerp(this.pal[i * 3 + c], this.pal[j * 3 + c], k);
+      this.col[c] = lerp(this.pal[c], v, varK);
+    }
+  }
+
+  /**
+   * One frame. `beat` is the predicted beat position of the sound that is leaving the speakers now, `barOffset`
+   * the first beat of the bar, `mix` the fade of the whole layer.
+   */
+  render(out: Float32Array, now: number, dt: number, beat: number, barOffset: number, d: Director, a: Analyzer, mix: number): void {
+    const { rig, level, target, rgb } = this;
+    const p = d.params, s = d.scene;
+    if (!s) return;
+    if (this.sceneNo !== d.sceneNo) this.newScene(d, p);
+    if (this.palRef !== d.colors) this.setPalette(d.colors);
+    const n = rig.count, fx = rig.fixtures;
+    const sync = p.sync, h = p.inhuman, E = d.energy, sec = d.section;
+    const rel = beat - barOffset;
+    const calm = sec === "calm" || sec === "break" || sec === "silence";
+    const bps = a.bpm / 60;
+
+    // ---- time bases
+    const fadeS = lerp(6, calm ? 1.2 : 0.12, Math.sqrt(sync));
+    this.fade = Math.min(1, this.fade + dt / fadeS);
+    if (sec === "drop" && d.hit > 0.7 && sync > 0.4) this.fade = 1;
+    let rate = s.rate;
+    if (sec === "build") rate *= d.ear[0] > 0.82 ? 4 : d.ear[0] > 0.62 ? 2 : 1;
+    // relaxed shows move with the bars, not with the hits
+    if (sync < 0.5) rate *= sync < 0.25 ? 0.25 : 0.5;
+    rate = Math.min(rate, lerp(2, 8, h));
+    const spd = 0.25 + 1.5 * p.speed;
+    this.motion += (dt * bps * spd * (0.6 + 0.8 * E)) / s.cycle;
+
+    // ---- neural pattern: evaluated on every light with its position and the state of the music
+    const neural = s.dim === "neural" || s.dim2 === "neural", nHue = s.color === "neural";
+    this.netTime += dt * bps * (0.05 + 0.1 * E) * (0.5 + p.speed);
+    if (this.morphIn > 0) { this.morphIn = Math.max(0.001, this.morphIn - dt); this.pn.morph(Math.min(1, dt * 0.5)); }
+    if (p.repeat < 0.5 && h > 0.3 && Math.floor(beat / 32) !== Math.floor((beat - dt * bps) / 32)) this.pn.target((s.seed + Math.floor(beat)) | 0);
+    if (neural || nHue) {
+      const x = this.pn.in;
+      x[3] = Math.sin(this.netTime * TAU * 0.31); x[4] = Math.cos(this.netTime * TAU * 0.23);
+      x[5] = a.groups[0] * 1.2 - 0.6 + a.hits[0] * 0.5; x[6] = a.groups[2] * 1.2 - 0.6; x[7] = a.groups[4] * 1.2 - 0.6;
+      x[8] = Math.sin(TAU * rel * 0.25 * Math.min(1, sync * 1.5));
+      for (let i = 0; i < n; i++) {
+        x[0] = s.mirror ? Math.abs(rig.nx[i]) * 1.6 - 0.8 : rig.nx[i] * 1.2; x[1] = rig.ny[i]; x[2] = rig.nz[i];
+        this.pn.run();
+        this.netB[i] = this.pn.out[0]; this.netH[i] = this.pn.out[1];
+      }
+    }
+
+    // ---- darkness: a control loop moves the cut until the measured darkness matches the request
+    const calmDark = sec === "drop" ? -0.12 : sec === "break" ? 0.1 : 0;
+    const want = clamp01(p.darkness + calmDark * p.contrast);
+    const err = want - (1 - this.lit);
+    // too dark: first open more lights, then widen the pulses and leave a base light; too bright: the other way round
+    if (!d.blackout) {
+      if (err > 0 && this.fill > 0) this.fill = Math.max(0, this.fill - err * dt * 0.5);
+      else if (err < 0 && this.cut <= 0) this.fill = Math.min(1, this.fill - err * dt * 0.3);
+      else this.cut = Math.max(0, Math.min(0.94, this.cut + err * dt * 0.35));
+    }
+    const duty = lerp(s.duty, 1, this.fill * 0.7);
+    const sharp = 1 + p.contrast * 1.6 * (calm ? 0.4 : 1);
+    const pulseK = p.contrast * sync * clamp01(d.ear[5] * 1.2) * (calm ? 0.2 : 0.75);
+    const punch = 1 - pulseK + pulseK * Math.max(a.hits[0], (1 - fract(beat)) ** 2 * (a.confidence > 0.3 ? 0.8 : 0));
+    const master = p.brightness * (0.45 + 0.55 * E) * (d.blackout ? 0 : 1);
+    // strobes: flashes on the grid, never faster than the limit
+    let sub = 4;
+    while (sub > 0.25 && sub * bps > p.flashLimit) sub /= 2;
+    const strobeOn = p.strobe > 0.02 && sync > 0.25 && ((sec === "drop" && fract(rel / 32) > 1 - 0.3 * p.strobe) || (sec === "drop" && d.hit > 1 - 0.75 * p.strobe) || (sec === "build" && d.ear[0] > 1 - 0.3 * p.strobe));
+    const flash = strobeOn && fract(beat * sub) * (60 / a.bpm / sub) < 0.055 ? 1 : 0;
+    const blind = p.blinder * (0.35 + 0.65 * p.focus) * 1.5 * Math.max(d.hit > 0.12 ? d.hit : 0, sec === "drop" && rel >= 0 && fract(rel / 32) < 0.02 ? 0.8 : 0) * clamp01(sync * 2);
+    const single = p.colorVar < 0.15;
+    const palIsWhite = Math.min(this.pal[0], this.pal[1], this.pal[2]) > 0.55;
+
+    let mean = 0;
+    for (let i = 0; i < n; i++) {
+      const k = rig.owner[i], f = fx[k];
+      let v = 0;
+      if (p.roles[f.role]) {
+        if (f.role === "strobes") v = flash * p.brightness * (d.blackout ? 0 : 1);
+        else if (f.role === "blinders") v = clamp01(blind) * p.brightness * (d.blackout ? 0 : 1);
+        else if (f.role === "screens") v = this.roleGain(f.role, d, p, s.lead) * (d.blackout ? 0 : 1) * p.brightness;
+        else {
+          const pat = (f.role === "heads") === s.lead < 0.5 ? s.dim : s.dim2;
+          v = this.dim(pat, i, k, rel, rate, duty, a, s.seed, s.mirror);
+          v = Math.max((v < 0 ? 0 : v > 1 ? 1 : v) ** sharp, this.fill * 0.4);
+          v *= smooth(this.cut - 0.04, this.cut + 0.04, this.rank[k]) * this.roleGain(f.role, d, p, s.lead) * punch * master;
+          if (d.hit > 0.35 && sync > 0.4 && !d.blackout) v = Math.max(v, (d.hit - 0.35) * 1.4 * p.brightness * p.contrast);
+        }
+        // a one-colour show has no place for lamps that can only be white
+        if (single && !f.hasColor && !palIsWhite && f.role !== "screens") v = 0;
+      }
+      if (this.fade < 1) v = lerp(this.snapL[i], v, smooth(0, 1, this.fade));
+      target[i] = v > 1 ? 1 : v;
+      mean += target[i] * this.weight[i];
+    }
+
+    // ---- whole-room flash limiter (photosensitive safety)
+    while (this.flashN > 0 && now - this.flashAt[0] > 1) { this.flashAt.copyWithin(0, 1); this.flashN--; }
+    const STEP = 0.1;
+    let g = 1;
+    if (mean < this.lo) this.lo = mean;
+    if (!this.rising && mean > this.lo + STEP) {
+      if (this.flashN >= Math.floor(p.flashLimit)) g = (this.lo + STEP * 0.95) / mean;
+      else {
+        this.flashAt[this.flashN++] = now;
+        this.rising = true;
+        this.hi = mean;
+      }
+    } else if (this.rising) {
+      if (mean > this.hi) this.hi = mean;
+      if (mean < this.hi - STEP) { this.rising = false; this.lo = mean; }
+    }
+    this.flashes = this.flashN;
+
+    // ---- attack / release: from razor sharp to candle-like
+    const up = 1 - Math.exp(-dt / lerp(1.4, 0.002, sync ** 0.5)), down = 1 - Math.exp(-dt / lerp(1.8, 0.03, sync ** 0.6));
+    const colK = 1 - Math.exp(-dt / lerp(2.5, 0.02, sync));
+    const travel = (this.motion * s.cycle) / 32;
+    const base = d.colorStep / Math.max(1, this.palN);
+    const white = p.colorVar > 0.35 ? clamp01(d.hit * 1.2 - 0.3) * p.colorVar : 0;
+    const varK = clamp01(p.colorVar * 2);
+    let lit = 0, litN = 0, light = 0;
+    this.fixLevel.fill(0);
+    for (let i = 0; i < n; i++) {
+      const k = rig.owner[i], f = fx[k];
+      const t = target[i] * g;
+      let v = level[i];
+      v += (t - v) * (t > v ? up : down);
+      level[i] = v < 0.002 ? 0 : v;
+      light += v * this.weight[i];
+      if (f.role !== "strobes" && f.role !== "blinders" && f.role !== "screens" && f.role !== "lasers") { litN += 1 / (f.e1 - f.e0); if (v > 0.06) lit += 1 / (f.e1 - f.e0); }
+      if (v > this.fixLevel[k]) this.fixLevel[k] = v;
+      let q = base;
+      const pn = this.palN;
+      switch (s.color) {
+        case "roles": q += (f.role === "heads" ? 0 : f.role === "pixels" ? 2 : 1) / pn; break;
+        case "alternate": q += (f.index & 1) / pn; break;
+        case "gradient": q += (s.mirror ? Math.abs(rig.nx[i]) : rig.u[i]) * 0.99; break;
+        case "travel": q += rig.u[i] * 0.7 - travel; break;
+        case "neural": q += this.netH[i] * 0.8 + travel * 0.3; break;
+        default: break;
+      }
+      this.paletteAt(q, varK);
+      for (let c = 0; c < 3; c++) {
+        const o = i * 3 + c;
+        rgb[o] += (lerp(this.col[c], 1, white) - rgb[o]) * (level[i] === 0 ? 1 : colK);
+      }
+    }
+    this.light = light;
+    if (litN > 0) this.lit += (lit / litN - this.lit) * Math.min(1, dt * 2.5);
+
+    // ---- write
+    for (let i = 0; i < n; i++) {
+      const o = rig.elem[i] * L_STRIDE, k = rig.owner[i], f = fx[k];
+      if (!p.roles[f.role] && mix < 1) continue;
+      out[o + A.Dimmer] = Math.max(0, level[i] * mix);
+      if (f.role !== "screens") {
+        out[o + A.ColorR] = rgb[i * 3]; out[o + A.ColorG] = rgb[i * 3 + 1]; out[o + A.ColorB] = rgb[i * 3 + 2];
+      }
+    }
+    this.aim(out, dt, d, p, mix);
+    this.smoke(out, now, d, p, mix);
+  }
+
+  private aim(out: Float32Array, dt: number, d: Director, p: AutoParams, mix: number): void {
+    const { rig, venue, pan, tilt, pt } = this;
+    const s = d.scene!, fx = rig.fixtures, st = venue.stage, cr = venue.crowd;
+    const ph = this.motion * TAU, W = Math.max(3, rig.size[0]) * (0.35 + 0.9 * s.spread);
+    const maxV = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy);
+    const room = venue.crowd[2] - venue.stage[2];
+    for (let k = 0; k < fx.length; k++) {
+      const f = fx[k];
+      const e0 = rig.elem[f.e0], o = f.base * L_STRIDE;
+      // element 0 is the master of pixel fixtures
+      if (e0 !== f.base) {
+        out[o + A.Dimmer] = (p.roles[f.role] ? 1 : 0) * mix;
+        out[o + A.ColorR] = this.rgb[f.e0 * 3]; out[o + A.ColorG] = this.rgb[f.e0 * 3 + 1]; out[o + A.ColorB] = this.rgb[f.e0 * 3 + 2];
+      }
+      if (!f.movable || !p.roles[f.role]) continue;
+      const ux = f.n > 1 ? f.u * 2 - 1 : 0, par = f.index & 1 ? -1 : 1, side = ux < 0 ? -1 : 1;
+      // who looks at the stage and who at the audience (symmetric pairs)
+      const pair = Math.min(f.index, f.n - 1 - f.index);
+      const hh = hash(s.seed * 3 + pair * 977);
+      const wantCrowd = smooth(-0.12, 0.12, p.focus * 1.24 - 0.12 - hh + (d.section === "drop" ? 0.12 * p.focus : 0));
+      this.crowdMix[k] += (wantCrowd - this.crowdMix[k]) * Math.min(1, dt * (0.4 + 3 * p.speed));
+      const m = this.crowdMix[k];
+      // aim centre: performer / a bit over the heads of the audience
+      const cx = lerp(st[0], cr[0], m), cy = lerp(st[1], cr[1] + 2.2, m), cz = lerp(st[2], cr[2], m);
+      const w = W * lerp(0.45, 1, m), a = ph + f.u * TAU * s.spread;
+      let x = cx, y = cy, z = cz;
+      switch (s.form) {
+        case "fan": x += ux * w * 1.3; y += m * 1.5; z += Math.sin(ph) * 2 * m; break;
+        case "cross": x -= ux * w * 1.4; z += Math.sin(ph + ux) * 2 * m; break;
+        case "sky": x = f.x + ux * w * 0.8 + Math.sin(ph) * w * 0.3; y = lerp(f.y - 3, f.y + 8, m); z = f.z + lerp(1, 4, m); break;
+        case "sweep": x += Math.sin(ph) * w * 1.4 + ux * w * 0.35; break;
+        case "circle": x += Math.cos(a) * w * 0.8; z += Math.sin(a) * w * 0.6 * lerp(0.3, 1, m); break;
+        case "wave": x += ux * w; y += (Math.sin(a) * 0.5 + 0.5) * 5 * lerp(0.25, 1, m); break;
+        case "focus": {
+          // every beam crosses in one travelling point in the air
+          x = cx + Math.sin(ph) * w * 0.7; y = cy + 1.5 * m + Math.sin(ph * 2) * 1.2 * m; z = lerp(st[2], st[2] + room * 0.55, m) + Math.cos(ph) * 2 * m;
+          break;
+        }
+        case "vortex": {
+          // straight beams between two twisted rings: a rotating hyperboloid
+          const t = f.u * TAU + ph, tw = 2.1 + Math.sin(ph * 0.5) * 0.8;
+          x = lerp(st[0], cr[0], m * 0.6) + Math.cos(t + tw) * w; y = cy + 1.2 * m + (Math.sin(t + tw) * 0.5 + 0.5) * w * 0.6 * lerp(0.2, 1, m); z = lerp(st[2], st[2] + room * 0.7, m);
+          break;
+        }
+        case "lattice": {
+          // two families of parallel beams that cut each other
+          const sw = 0.55 + 0.3 * Math.sin(ph);
+          x = f.x + par * w * sw * 1.2; y = lerp(st[1], cr[1] + 2.5, m); z = f.z + lerp(1.5, room * 0.6, m) + par * Math.cos(ph);
+          break;
+        }
+        case "orbit": {
+          // points of a rotating sphere (golden angle)
+          const g = f.index * 2.39996 + ph, yy = f.n > 1 ? 1 - 2 * f.u : 0, rr = Math.sqrt(Math.max(0, 1 - yy * yy * 0.8));
+          x = cx + Math.cos(g) * rr * w; y = cy + 1.5 * m + (yy * 0.5 + 0.5) * w * 0.5 * m; z = lerp(cz, st[2] + room * 0.6, 0.5 * m) + Math.sin(g) * rr * w * 0.7 * lerp(0.3, 1, m);
+          break;
+        }
+        default: {
+          const q = this.pn.in;
+          q[0] = s.mirror ? Math.abs(ux) : ux; q[1] = f.row * 0.5; q[2] = Math.sin(ph); q[3] = Math.cos(ph); q[4] = Math.sin(ph * 0.5); q[5] = 0; q[6] = 0; q[7] = 0; q[8] = 0;
+          this.pn.run();
+          x = cx + this.pn.out[2] * w * 1.5 * (s.mirror ? side : 1); y = cy + (this.pn.out[3] * 0.5 + 0.5) * 5 * m; z = cz + this.pn.out[1] * 4 * m;
+        }
+      }
+      if (y < 0.3) y = 0.3;
+      if (aimDir(f, x - f.x, y - f.y, z - f.z, pan[k], tilt[k], pt)) {
+        // in the dark the heads travel fast to be in place when the light comes back
+        const lim = maxV * dt * (this.fixLevel[k] < 0.03 ? 2.5 : 1);
+        const dp = pt[0] - pan[k], dtl = pt[1] - tilt[k];
+        const far = Math.max(Math.abs(dp), Math.abs(dtl));
+        const kk = far > lim ? lim / far : 1;
+        pan[k] += dp * kk; tilt[k] += dtl * kk;
+      }
+      out[o + A.Pan] = pan[k]; out[o + A.Tilt] = tilt[k];
+      if (f.zoomMax - f.zoomMin > 1) out[o + A.Zoom] = lerp(f.zoomMin, f.zoomMax, clamp01(s.zoom * (0.7 + 0.3 * Math.sin(ph + ux))));
+      if (f.gobos > 0 && s.gobo > 0) out[o + A.Gobo] = 1 + ((s.gobo - 1) % f.gobos);
+    }
+  }
+
+  private smoke(out: Float32Array, now: number, d: Director, p: AutoParams, mix: number): void {
+    if (p.haze > 0.3 && d.hit > 0.5 && this.lastHit <= 0.5 && now > this.smokeNext) {
+      this.smokeUntil = now + 0.8 + 1.8 * p.haze;
+      this.smokeNext = now + 90 - 60 * p.haze;
+    }
+    this.lastHit = d.hit;
+    for (const f of this.rig.fixtures) {
+      if (f.role !== "smoke" || !p.roles.smoke) continue;
+      const o = f.base * L_STRIDE;
+      out[o + A.Dimmer] = mix;
+      out[o + A.Fog] = f.hazer ? p.haze * 0.7 * mix : now < this.smokeUntil ? mix : 0;
+      out[o + A.Fan] = f.hazer ? 0.3 + 0.4 * p.haze : 0.8;
+    }
+  }
+}

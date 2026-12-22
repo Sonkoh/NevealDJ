@@ -23,6 +23,10 @@ serde_json = "1"
 serialport = "4"
 parking_lot = "0.12"
 
+[target.'cfg(windows)'.dependencies]
+# system audio (WASAPI loopback) for Autoshow
+cpal = "0.15.3"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

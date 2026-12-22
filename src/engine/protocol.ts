@@ -13,6 +13,8 @@
  * The PROGRAMMER is authoritative on the main thread (store); the worker receives deltas.
  */
 import type { CueList, EffectInstance, Executor, Fixture, FixtureValues } from "../show/types.ts";
+import type { AutoMsg } from "../auto/auto.ts";
+import type { AutoReport, Scene } from "../auto/types.ts";
 
 export type ToEngine =
   | { t: "patch"; fixtures: Fixture[]; profiles: Record<string, unknown> /* raw OFL json by id */ }
@@ -43,6 +45,7 @@ export type ToEngine =
   /** external overrides (e.g. pixel mapping) applied after everything else, before grand master:
    * dense RGB per element for `elems` (rgb.length == elems.length*3), mixed by `amount` */
   | { t: "pixelmap"; elems: Int32Array; rgb: Float32Array; amount: number }
+  | AutoMsg
   | { t: "rate"; hz: number }
   | { t: "recycle"; logical: ArrayBuffer; visual: ArrayBuffer; dmx: ArrayBuffer };
 
@@ -79,4 +82,6 @@ export type FromEngine =
       /** engine tick cost in ms (for the perf HUD) */
       cost: number;
     }
+  | { t: "auto.report"; report: AutoReport }
+  | { t: "auto.saved"; scenes: Scene[]; taste: number[] }
   | { t: "error"; message: string };

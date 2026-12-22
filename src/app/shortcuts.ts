@@ -7,7 +7,7 @@ import { newShow, openShow, saveShow } from "./fileOps.ts";
 import { clearSelection, deleteSelection, duplicateSelection, selectAllScene } from "./sceneOps.ts";
 import { cancelLive } from "./edit.ts";
 
-export const WORKSPACE_ORDER: Workspace[] = ["build", "patch", "program", "show", "media", "settings"];
+export const WORKSPACE_ORDER: Workspace[] = ["build", "patch", "program", "show", "auto", "media", "settings"];
 
 /** handlers that may consume Escape first (e.g. a pending placement tool). Return true if handled. */
 const escHandlers = new Set<() => boolean>();
@@ -47,7 +47,7 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { keys: "Esc", label: "edit.deselect", group: "edit" },
   { keys: "Del", label: "edit.delete", group: "edit" },
   { keys: "Ctrl+D", label: "edit.duplicate", group: "edit" },
-  { keys: "F1 … F6", label: "shortcut.workspaces", group: "view" },
+  { keys: "F1 … F7", label: "shortcut.workspaces", group: "view" },
   { keys: "V", label: "build.tool.select", group: "build" },
   { keys: "G", label: "build.tool.move", group: "build" },
   { keys: "R", label: "build.tool.rotate", group: "build" },
@@ -67,7 +67,7 @@ export function startShortcuts(): () => void {
     const st = useApp.getState();
 
     // function keys work everywhere (also block browser F1 help / F5 reload)
-    if (/^F[1-6]$/.test(e.key) && !ctrl && !e.altKey) {
+    if (/^F[1-7]$/.test(e.key) && !ctrl && !e.altKey) {
       e.preventDefault();
       st.setWorkspace(WORKSPACE_ORDER[Number(e.key.slice(1)) - 1]);
       return;

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { TopBar } from "./ui/shell/TopBar.tsx";
 import { AppLayout } from "./ui/shell/AppLayout.tsx";
 import { loadExternalWorkspaces } from "./ui/shell/workspaces.ts";
+import { startAutoshow } from "./app/autoshow.ts";
 import { startEngineClient } from "./app/engineClient.ts";
 import { startFileServices, freshShow } from "./app/fileOps.ts";
 import { startShortcuts } from "./app/shortcuts.ts";
@@ -26,6 +27,7 @@ function startServices(): void {
   if (!st.dirty && st.show.fixtures.length === 0 && st.past.length === 0) st.loadShow(freshShow(), null);
   loadExternalWorkspaces();
   startEngineClient();
+  startAutoshow();
   startDmxService();
   startFileServices();
   startShortcuts();

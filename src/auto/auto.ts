@@ -1,0 +1,242 @@
+/**
+ * Autoshow core: audio in, light out. Runs inside the engine worker (steady timing, not affected by the UI) as the
+ * base layer of the engine, so cues and the programmer always win over it.
+ */
+import type { PatchLayout } from "../core/layout.ts";
+import type { Fixture } from "../show/types.ts";
+import { Analyzer } from "./analyzer.ts";
+import { Director } from "./director.ts";
+import { Ear } from "./ear.ts";
+import { TasteNet } from "./nets.ts";
+import { Renderer, type Venue } from "./renderer.ts";
+import { buildRig } from "./rig.ts";
+import { Advisor } from "./suggest.ts";
+import { SHOW_TYPES, type AutoParams, type AutoReport, type Scene, type SuggestionId } from "./types.ts";
+
+export type AutoMsg =
+  | { t: "auto.params"; params: AutoParams }
+  /** repertoire and learned taste of the show file, and where performer and audience are */
+  | { t: "auto.load"; scenes: Scene[]; taste?: number[] }
+  | { t: "auto.scenes"; scenes: Scene[] }
+  | { t: "auto.venue"; stage: [number, number, number]; crowd: [number, number, number] }
+  | { t: "auto.run"; on: boolean }
+  | { t: "auto.audio"; rate: number; analog?: boolean; port?: MessagePort }
+  | { t: "auto.pcm"; pcm: Float32Array }
+  | { t: "auto.noaudio" }
+  | { t: "auto.cmd"; cmd: "next" | "hit" | "like" | "dislike" | "restart" }
+  | { t: "auto.scene"; id: string }
+  | { t: "auto.answer"; id: SuggestionId; accepted: boolean };
+
+const HIST = 120;
+
+export class AutoShow {
+  readonly director: Director;
+  readonly advisor = new Advisor();
+  analyzer: Analyzer;
+  readonly ear = new Ear();
+  renderer: Renderer | null = null;
+  running = false;
+  /** scenes or taste changed and the main thread should save them */
+  onScenes: (scenes: Scene[], taste: number[]) => void = () => {};
+  /** tempo for the rest of the engine (cue effects follow the music too) */
+  onTempo: (bpm: number, beat: number) => void = () => {};
+
+  private venue: Venue | null = null;
+  private fixtures: Fixture[] = [];
+  private mix = 0;
+  private beat = 0;
+  private lastFeed = -1;
+  private slow = 0;
+  private hist = new Float32Array(HIST * 3);
+  private lastTempo = 0;
+  private hits: [number, number, number] = [0, 0, 0];
+  private seen = false;
+
+  constructor(params: AutoParams, seed = (Math.random() * 2 ** 31) | 0) {
+    this.director = new Director(params, new TasteNet(), seed);
+    this.analyzer = new Analyzer(48000);
+    this.prior();
+  }
+
+  private prior(): void {
+    this.analyzer.tempoPrior = SHOW_TYPES[this.director.params.type].bpm;
+  }
+
+  patch(layout: PatchLayout, fixtures: Fixture[]): void {
+    this.fixtures = fixtures;
+    const rig = buildRig(layout, fixtures);
+    this.renderer = new Renderer(rig, this.venue ?? this.guessVenue());
+  }
+
+  private guessVenue(): Venue {
+    let x = 0, z = -Infinity, n = 0;
+    for (const f of this.fixtures) { x += f.transform.position[0]; z = Math.max(z, f.transform.position[2]); n++; }
+    if (!n) return { stage: [0, 2.6, -4], crowd: [0, 1.7, 8] };
+    return { stage: [x / n, 2.6, z - 3], crowd: [x / n, 1.7, z + 9] };
+  }
+
+  handle(m: AutoMsg): void {
+    const d = this.director;
+    switch (m.t) {
+      case "auto.params": {
+        const type = d.params.type;
+        d.params = m.params;
+        if (type !== m.params.type) this.prior();
+        break;
+      }
+      case "auto.load":
+        d.rep.scenes = m.scenes.map((s) => ({ ...s }));
+        d.rep.recent = [];
+        d.scene = null;
+        d.taste.w.set(new TasteNet(m.taste).w);
+        d.taste.samples = 0;
+        break;
+      case "auto.scenes":
+        d.rep.scenes = m.scenes.map((s) => ({ ...s, used: d.rep.scenes.find((k) => k.id === s.id)?.used ?? s.used }));
+        break;
+      case "auto.venue":
+        this.venue = { stage: m.stage, crowd: m.crowd };
+        if (this.renderer) this.renderer.venue = this.venue;
+        break;
+      case "auto.run":
+        if (m.on && !this.running) {
+          d.reset();
+          this.advisor.reset();
+          this.hist.fill(0);
+          this.renderer?.clear();
+        }
+        this.running = m.on;
+        break;
+      case "auto.audio":
+        this.analyzer = new Analyzer(m.rate);
+        this.analyzer.analog = !!m.analog;
+        this.ear.reset();
+        this.prior();
+        this.seen = false;
+        this.lastFeed = -1;
+        if (m.port) m.port.onmessage = (e: MessageEvent<Float32Array>) => this.feed(e.data, performance.now() / 1000);
+        break;
+      case "auto.pcm":
+        this.feed(m.pcm, performance.now() / 1000);
+        break;
+      case "auto.noaudio":
+        this.analyzer = new Analyzer(48000);
+        this.ear.reset();
+        this.prior();
+        this.seen = false;
+        this.lastFeed = -1;
+        break;
+      case "auto.answer":
+        this.advisor.answer(m.id, m.accepted);
+        break;
+      case "auto.scene": {
+        const s = d.rep.scenes.find((k) => k.id === m.id);
+        if (s) d.change(this.beat, s);
+        break;
+      }
+      case "auto.cmd":
+        if (m.cmd === "hit") d.forceDrop(this.beat);
+        else if (m.cmd === "restart") { d.reset(); this.advisor.reset(); this.hist.fill(0); }
+        else {
+          if (m.cmd !== "next" && d.scene) {
+            d.taste.learn(d.scene, d.energy, m.cmd === "like" ? 1 : -1);
+            if (m.cmd === "like") {
+              const known = d.rep.scenes.find((k) => k.id === d.scene!.id);
+              if (known) known.pinned = true;
+              else d.rep.remember({ ...d.scene, pinned: true });
+            } else {
+              const id = d.scene.id;
+              d.rep.scenes = d.rep.scenes.filter((k) => k.id !== id || k.pinned);
+            }
+            d.rep.dirty = true;
+          } else if (d.scene) d.taste.learn(d.scene, d.energy, -0.3, 1); // skipping is a mild "no"
+          if (m.cmd !== "like") d.change(this.beat);
+        }
+    }
+  }
+
+  /** mono PCM as it arrives; `now` = clock of `render` */
+  feed(pcm: Float32Array, now: number): void {
+    const a = this.analyzer;
+    this.seen = true;
+    a.push(pcm, () => {
+      for (let i = 0; i < 3; i++) if (a.hits[i] > this.hits[i]) this.hits[i] = a.hits[i];
+      const before = this.director.section;
+      if (this.running) this.director.frame(a, a.beatPos);
+      if (a.featuresReady) this.ear.run(a.features);
+      if (a.featuresReady) this.director.hear(this.ear, a, a.beatPos);
+      this.boundary(before);
+    });
+    this.lastFeed = now;
+  }
+
+  /** a drop always lands on the first beat of a bar */
+  private boundary(before: string): void {
+    const d = this.director;
+    if (d.section === "drop" && before !== "drop" && this.analyzer.confidence > 0.2) d.sectionBeat = this.analyzer.markBoundary();
+  }
+
+  get active(): boolean {
+    return this.running || this.mix > 0.001;
+  }
+
+  render(out: Float32Array, now: number, dt: number): void {
+    const a = this.analyzer, d = this.director, r = this.renderer;
+    // audio stopped arriving: treat as silence
+    const dead = this.lastFeed < 0 || now - this.lastFeed > 0.6;
+    if (dead) { a.silent = true; a.level *= 0.95; a.hits.fill(0); a.fired.fill(0); a.groups.fill(0); }
+    // the beat is predicted between audio blocks and shifted by the latency of the PA
+    const target = a.beatPos + (dead ? 0 : Math.min(0.12, now - this.lastFeed) * (a.bpm / 60)) - (d.params.latency / 1000) * (a.bpm / 60);
+    if (dead) this.beat += (dt * a.bpm) / 60;
+    else {
+      this.beat += (dt * a.bpm) / 60;
+      const err = target - this.beat;
+      this.beat += Math.abs(err) > 0.35 ? err : err * Math.min(1, dt * 9);
+    }
+    this.mix = Math.max(0, Math.min(1, this.mix + (this.running ? dt * 1.5 : -dt * 1.5)));
+    if (this.running && r) {
+      d.tick(dt, a, this.beat, a.barOffset, r.lit, r.light);
+    }
+    if (this.active && r) r.render(out, now, dt, this.beat, a.barOffset, d, a, this.mix * this.mix);
+    this.slow += dt;
+    if (this.slow >= 1) {
+      if (this.running) {
+        this.advisor.tick(this.slow, d, a);
+        this.hist.copyWithin(0, 3);
+        const o = (HIST - 1) * 3;
+        this.hist[o] = Math.max(0.01, d.energy);
+        this.hist[o + 1] = r ? 1 - r.lit : 0;
+        this.hist[o + 2] = ["silence", "calm", "groove", "build", "drop", "break"].indexOf(d.section);
+      }
+      this.slow = 0;
+      if (d.rep.dirty) {
+        d.rep.dirty = false;
+        this.onScenes(d.rep.scenes.map((s) => ({ ...s })), Array.from(d.taste.w, (x) => Math.round(x * 1e4) / 1e4));
+      }
+    }
+    if (this.running && !dead && a.confidence > 0.35 && now - this.lastTempo > 0.5) {
+      this.lastTempo = now;
+      this.onTempo(a.bpm, this.beat - a.barOffset);
+    }
+  }
+
+  report(): AutoReport {
+    const a = this.analyzer, d = this.director, r = this.renderer, e = d.ear, f = a.features;
+    const src = this.running ? e : this.ear.values;
+    const rel = this.beat - a.barOffset, sb = this.beat - d.sectionBeat;
+    const hits: [number, number, number] = [this.hits[0], this.hits[1], this.hits[2]];
+    this.hits = [a.hits[0], a.hits[1], a.hits[2]];
+    return {
+      running: this.running, signal: this.seen && !a.silent, db: a.db, clip: a.clip > 0.5, bands: a.bands.slice(), hits,
+      bpm: a.bpm, confidence: a.confidence, beat: ((Math.floor(rel) % 4) + 4) % 4, beatPhase: rel - Math.floor(rel), bar: ((Math.floor(sb / 4) % 8) + 8) % 8,
+      section: this.running ? d.section : a.silent ? "silence" : "calm", sections: Array.from(this.ear.sections), dropIn: d.dropIn,
+      audio: {
+        energy: src[2], tension: src[0], drop: src[1], robotic: src[3], rhythmic: src[4], melodic: src[5], vocal: src[6], aggressive: src[7],
+        bass: a.groups[0], brightness: f[11], density: Math.min(1, f[13] * 0.4 + f[14] * 0.4 + f[15] * 0.4), repetition: a.repetition, syncopation: a.syncopation,
+      },
+      show: { energy: d.energy, arc: d.arc, tension: d.section === "build" ? Math.max(0.3, e[0]) : e[0], reserve: d.reserve, fatigue: d.fatigue, novelty: d.novelty, contrast: d.contrast, darkness: d.dark, variety: d.rep.variety() },
+      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, blackout: d.blackout, palette: d.colors,
+      suggestions: this.advisor.active, history: this.hist.slice(), lit: r?.lit ?? 0, drops: d.drops,
+    };
+  }
+}

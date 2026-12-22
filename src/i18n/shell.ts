@@ -9,7 +9,7 @@ const es: Record<string, string> = {
   "common.search": "Buscar…", "common.toggle": "Plegar / desplegar",
 
   // workspaces & layout
-  "ws.build": "Construir", "ws.patch": "Patch", "ws.program": "Programar", "ws.show": "Show", "ws.media": "Media", "ws.settings": "Ajustes",
+  "ws.build": "Construir", "ws.patch": "Patch", "ws.program": "Programar", "ws.show": "Show", "ws.auto": "Autoshow", "ws.media": "Media", "ws.settings": "Ajustes",
   "layout.expand": "Mostrar panel", "layout.moduleMissing": "El módulo «{name}» no está disponible todavía",
   "layout.panelCrashed": "Este panel ha fallado", "viewport.loading": "Iniciando visor 3D…",
   "viewport.missing": "Visor 3D no disponible", "viewport.error": "No se pudo iniciar el visor 3D (WebGL2)",
@@ -157,7 +157,7 @@ const en: Record<string, string> = {
   "common.ok": "OK", "common.popOut": "Open in floating window", "common.rename": "Rename", "common.retry": "Retry",
   "common.search": "Search…", "common.toggle": "Collapse / expand",
 
-  "ws.build": "Build", "ws.patch": "Patch", "ws.program": "Program", "ws.show": "Show", "ws.media": "Media", "ws.settings": "Settings",
+  "ws.build": "Build", "ws.patch": "Patch", "ws.program": "Program", "ws.show": "Show", "ws.auto": "Autoshow", "ws.media": "Media", "ws.settings": "Settings",
   "layout.expand": "Show panel", "layout.moduleMissing": "The “{name}” module is not available yet",
   "layout.panelCrashed": "This panel crashed", "viewport.loading": "Starting 3D view…",
   "viewport.missing": "3D view not available", "viewport.error": "Could not start the 3D view (WebGL2)",

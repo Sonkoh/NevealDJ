@@ -2,7 +2,7 @@
  * Platform bridge: Tauri desktop backend when available, browser fallbacks otherwise
  * (so the whole app runs in a normal browser for development and tests, without DMX output).
  */
-import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+import { Channel, invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { availableMonitors, getCurrentWindow, primaryMonitor, PhysicalPosition, PhysicalSize, type Monitor } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
@@ -132,6 +132,23 @@ async function configureDmx(outputs: DmxOutput[], rateHz: number): Promise<void>
 async function dmxStatus(): Promise<DmxOutputStatus[]> {
   if (!isDesktop) return [];
   return invoke<DmxOutputStatus[]>("dmx_status");
+}
+
+/**
+ * Captures what the computer is playing (desktop, Windows): mono blocks through `onBlock`; `null` = the stream broke.
+ */
+async function startSystemAudio(onBlock: (pcm: Float32Array | null) => void, device?: string): Promise<{ rate: number; device: string }> {
+  if (!isDesktop) throw new Error("desktop only");
+  const channel = new Channel<ArrayBuffer>();
+  // small blocks can arrive as a plain array of bytes
+  channel.onmessage = (b) => {
+    const buf = b instanceof ArrayBuffer ? b : new Uint8Array(b as unknown as number[]).buffer;
+    onBlock(buf.byteLength ? new Float32Array(buf) : null);
+  };
+  return invoke("audio_loopback_start", { device: device ?? null, channel });
+}
+async function stopSystemAudio(): Promise<void> {
+  if (isDesktop) await invoke("audio_loopback_stop");
 }
 
 /**
@@ -425,6 +442,8 @@ export const platform = {
   configureDmx,
   dmxStatus,
   blackoutAll,
+  startSystemAudio,
+  stopSystemAudio,
   listSerialPorts,
   saveShowDialog,
   openShowDialog,

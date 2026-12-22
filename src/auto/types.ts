@@ -1,0 +1,202 @@
+/** Autoshow: manual controls, show types, palettes, scenes and the live report sent to the UI. */
+
+export type ShowType = "techno" | "house" | "festival" | "dnb" | "urban" | "concert" | "wedding" | "lounge";
+export type Moment = "auto" | "warmup" | "build" | "peak" | "release" | "closing";
+export type RoleId = "heads" | "wash" | "pixels" | "strobes" | "blinders" | "lasers" | "screens" | "smoke";
+export const ROLES: readonly RoleId[] = ["heads", "wash", "pixels", "strobes", "blinders", "lasers", "screens", "smoke"];
+
+/**
+ * manual sliders, all 0..1. focus: 0 = the stage, 1 = the audience. colorVar: 0 = always the first colour of the
+ * palette, 0.5 = the whole palette, above 0.7 the program may also change to other palettes.
+ */
+export const KNOBS = ["intensity", "brightness", "darkness", "speed", "sync", "inhuman", "repeat", "focus", "colorVar", "colorRate", "contrast", "strobe", "blinder", "haze"] as const;
+export type Knob = (typeof KNOBS)[number];
+
+export interface AutoParams extends Record<Knob, number> {
+  type: ShowType;
+  moment: Moment;
+  /** planned length of the show in minutes (drives the automatic moment and the energy arc) */
+  duration: number;
+  palette: string;
+  /** used when palette = "custom" */
+  colors: string[];
+  /** highest number of whole-room flashes per second */
+  flashLimit: number;
+  /** input gain is automatic; this shifts how easily the show reacts (0..1) */
+  sensitivity: number;
+  /** ms added to the light (positive = lights later) to line it up with the PA */
+  latency: number;
+  roles: Record<RoleId, boolean>;
+}
+
+/** one light scene: everything the renderer needs to redraw it (the "preset" the program creates by itself) */
+export interface Scene {
+  id: string;
+  /** musical situation it was made for */
+  section: SceneSection;
+  seed: number;
+  /** pattern of the intensity in space and time */
+  dim: DimPattern;
+  dim2: DimPattern;
+  /** steps per beat of the pattern (0.25 = one per bar .. 8) */
+  rate: number;
+  /** pulse length 0..1 */
+  duty: number;
+  form: Formation;
+  /** beats per movement cycle */
+  cycle: number;
+  spread: number;
+  color: ColorMode;
+  /** which roles carry the scene (others stay dark or low) */
+  lead: number;
+  mirror: boolean;
+  gobo: number;
+  zoom: number;
+  pinned?: boolean;
+  used?: number;
+}
+export type SceneSection = "calm" | "groove" | "build" | "drop" | "break";
+export const DIMS = ["solid", "breathe", "pulse", "chase", "center", "alternate", "sparkle", "spectrum", "plane", "sphere", "neural"] as const;
+export type DimPattern = (typeof DIMS)[number];
+export const FORMS = ["fan", "cross", "sky", "sweep", "circle", "wave", "focus", "vortex", "lattice", "orbit", "neural"] as const;
+export type Formation = (typeof FORMS)[number];
+export const COLOR_MODES = ["mono", "roles", "alternate", "gradient", "travel", "neural"] as const;
+export type ColorMode = (typeof COLOR_MODES)[number];
+/** first index of the patterns a human operator could not run by hand */
+export const HUMAN_DIMS = 7;
+export const HUMAN_FORMS = 6;
+export const HUMAN_COLORS = 4;
+
+/** what is stored in the show file */
+export interface AutoshowDoc {
+  params: AutoParams;
+  scenes: Scene[];
+  /** learned weights of the taste network */
+  taste?: number[];
+}
+
+export type SuggestionId =
+  | "noSignal" | "clipping" | "fatigue" | "flat" | "tooDark" | "moreIntensity" | "lessIntensity" | "momentPeak" | "momentRelease"
+  | "closing" | "inhumanUp" | "inhumanDown" | "newColors" | "vocals" | "looseTempo" | "tightSync" | "repeatDown" | "repeatUp" | "slower" | "focusCrowd" | "focusStage";
+
+export interface Suggestion {
+  id: SuggestionId;
+  level: "info" | "advice" | "alert";
+  /** the change it proposes; absent = only a warning */
+  change?: Partial<AutoParams>;
+  /** numbers for the text */
+  args: Record<string, number | string>;
+}
+
+/** live state for the UI (about 15 per second) */
+export interface AutoReport {
+  running: boolean;
+  signal: boolean;
+  db: number;
+  clip: boolean;
+  bands: Float32Array;
+  hits: [number, number, number];
+  bpm: number;
+  confidence: number;
+  beat: number; // 0..3 in the bar
+  beatPhase: number;
+  bar: number; // bar inside the phrase of 8
+  section: string;
+  sections: number[];
+  /** beats until an expected drop, 0 = none expected */
+  dropIn: number;
+  audio: Record<AudioKey, number>;
+  show: Record<ShowKey, number>;
+  elapsed: number;
+  moment: Exclude<Moment, "auto">;
+  sceneId: string;
+  scene: Scene | null;
+  recalled: boolean;
+  blackout: boolean;
+  palette: string[];
+  suggestions: Suggestion[];
+  /** last ~2 min: energy, darkness, section (one point per second) */
+  history: Float32Array;
+  lit: number;
+  drops: number;
+}
+export const AUDIO_KEYS = ["energy", "tension", "drop", "robotic", "rhythmic", "melodic", "vocal", "aggressive", "bass", "brightness", "density", "repetition", "syncopation"] as const;
+export type AudioKey = (typeof AUDIO_KEYS)[number];
+export const SHOW_KEYS = ["energy", "arc", "tension", "reserve", "fatigue", "novelty", "contrast", "darkness", "variety"] as const;
+export type ShowKey = (typeof SHOW_KEYS)[number];
+
+export const PALETTES: Record<string, string[]> = {
+  ice: ["#1040ff", "#00d0ff", "#ffffff"],
+  inferno: ["#ff1000", "#ff5a00", "#ffb000"],
+  neon: ["#ff00a0", "#00f0ff", "#7a00ff"],
+  acid: ["#30ff00", "#d0ff00", "#00ffa0"],
+  ultraviolet: ["#5000ff", "#a000ff", "#ff00d0"],
+  ocean: ["#0030ff", "#00a0c0", "#00ffb0"],
+  sunset: ["#ff3000", "#ff0070", "#7000ff"],
+  tropical: ["#ff00c0", "#ffa000", "#00e0a0"],
+  romantic: ["#ff8a3a", "#ff4f6a", "#ffd2a0"],
+  gold: ["#ff9a20", "#ffc870", "#fff0d8"],
+  mono: ["#ffffff", "#cfe0ff", "#ffe6c8"],
+  blood: ["#ff0000", "#ffffff", "#c00010"],
+};
+
+type Tuning = Partial<AutoParams> & { bpm: number };
+export const SHOW_TYPES: Record<ShowType, Tuning> = {
+  techno: { bpm: 132, colorVar: 0.35, focus: 0.6, intensity: 0.7, brightness: 0.8, darkness: 0.65, speed: 0.5, sync: 0.95, inhuman: 0.75, repeat: 0.35, colorRate: 0.15, contrast: 0.85, strobe: 0.5, blinder: 0.3, haze: 0.6, palette: "blood" },
+  house: { bpm: 123, colorVar: 0.6, focus: 0.55, intensity: 0.6, brightness: 0.8, darkness: 0.4, speed: 0.45, sync: 0.8, inhuman: 0.5, repeat: 0.4, colorRate: 0.4, contrast: 0.6, strobe: 0.25, blinder: 0.3, haze: 0.5, palette: "sunset" },
+  festival: { bpm: 128, colorVar: 0.85, focus: 0.65, intensity: 0.9, brightness: 1, darkness: 0.35, speed: 0.7, sync: 0.95, inhuman: 0.8, repeat: 0.45, colorRate: 0.5, contrast: 0.85, strobe: 0.6, blinder: 0.8, haze: 0.6, palette: "neon" },
+  dnb: { bpm: 173, colorVar: 0.6, focus: 0.65, intensity: 0.85, brightness: 0.9, darkness: 0.5, speed: 0.8, sync: 0.95, inhuman: 0.85, repeat: 0.3, colorRate: 0.4, contrast: 0.85, strobe: 0.6, blinder: 0.4, haze: 0.5, palette: "acid" },
+  urban: { bpm: 95, colorVar: 0.75, focus: 0.55, intensity: 0.7, brightness: 0.9, darkness: 0.35, speed: 0.5, sync: 0.8, inhuman: 0.45, repeat: 0.5, colorRate: 0.5, contrast: 0.6, strobe: 0.3, blinder: 0.5, haze: 0.4, palette: "tropical" },
+  concert: { bpm: 118, colorVar: 0.5, focus: 0.25, intensity: 0.7, brightness: 0.9, darkness: 0.45, speed: 0.4, sync: 0.7, inhuman: 0.35, repeat: 0.65, colorRate: 0.3, contrast: 0.7, strobe: 0.25, blinder: 0.6, haze: 0.5, palette: "inferno" },
+  wedding: { bpm: 115, colorVar: 0.4, focus: 0.45, intensity: 0.45, brightness: 0.8, darkness: 0.15, speed: 0.25, sync: 0.2, inhuman: 0.1, repeat: 0.6, colorRate: 0.3, contrast: 0.25, strobe: 0, blinder: 0.05, haze: 0.15, palette: "romantic" },
+  lounge: { bpm: 105, colorVar: 0.4, focus: 0.4, intensity: 0.3, brightness: 0.55, darkness: 0.5, speed: 0.15, sync: 0.15, inhuman: 0.4, repeat: 0.4, colorRate: 0.25, contrast: 0.2, strobe: 0, blinder: 0, haze: 0.3, palette: "ocean" },
+};
+
+const BASE: AutoParams = {
+  type: "house", moment: "auto", duration: 120, palette: "sunset", colors: ["#ff0040", "#0060ff", "#ffffff"],
+  focus: 0.5, colorVar: 0.5, intensity: 0.6, brightness: 0.8, darkness: 0.4, speed: 0.45, sync: 0.8, inhuman: 0.5, repeat: 0.4, colorRate: 0.4, contrast: 0.6, strobe: 0.25, blinder: 0.3, haze: 0.5,
+  flashLimit: 4, sensitivity: 0.5, latency: 0,
+  // lasers need a safe installation, so they only join when the operator says so
+  roles: { heads: true, wash: true, pixels: true, strobes: true, blinders: true, lasers: false, screens: true, smoke: true },
+};
+
+/** controls after choosing a show type (keeps what belongs to the venue: roles, latency, limits, duration) */
+export function applyShowType(p: AutoParams, type: ShowType): AutoParams {
+  const { bpm: _, ...t } = SHOW_TYPES[type];
+  return { ...p, ...t, type };
+}
+export const defaultParams = (): AutoParams => applyShowType({ ...BASE, roles: { ...BASE.roles }, colors: [...BASE.colors] }, "festival");
+
+const num = (v: unknown, d: number, a = 0, b = 1): number => (typeof v === "number" && Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+
+/** tolerant reader for show files */
+export function normalizeDoc(raw: unknown): AutoshowDoc {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Partial<AutoshowDoc>;
+  const d = defaultParams();
+  const p = (o.params && typeof o.params === "object" ? o.params : {}) as Partial<AutoParams>;
+  const out: AutoParams = { ...d };
+  for (const k of KNOBS) out[k] = num(p[k], d[k]);
+  if (p.type && Object.hasOwn(SHOW_TYPES, p.type)) out.type = p.type;
+  if (p.moment && ["auto", "warmup", "build", "peak", "release", "closing"].includes(p.moment)) out.moment = p.moment;
+  if (typeof p.palette === "string" && (Object.hasOwn(PALETTES, p.palette) || p.palette === "custom" || p.palette === "auto")) out.palette = p.palette;
+  if (Array.isArray(p.colors)) {
+    const c = p.colors.filter((x) => typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x)).slice(0, 5);
+    if (c.length) out.colors = c;
+  }
+  out.duration = num(p.duration, d.duration, 5, 1440);
+  out.flashLimit = num(p.flashLimit, d.flashLimit, 1, 10);
+  out.sensitivity = num(p.sensitivity, d.sensitivity);
+  out.latency = num(p.latency, d.latency, -200, 500);
+  out.roles = { ...d.roles };
+  for (const r of ROLES) if (typeof p.roles?.[r] === "boolean") out.roles[r] = p.roles[r];
+  const scenes = (Array.isArray(o.scenes) ? o.scenes : []).filter(validScene).slice(0, MAX_SCENES);
+  const taste = Array.isArray(o.taste) && o.taste.every((x) => Number.isFinite(x)) ? o.taste : undefined;
+  return { params: out, scenes, ...(taste ? { taste } : {}) };
+}
+export const MAX_SCENES = 32;
+export const SCENE_SECTIONS: readonly SceneSection[] = ["calm", "groove", "build", "drop", "break"];
+
+function validScene(s: Scene): boolean {
+  return !!s && typeof s.id === "string" && SCENE_SECTIONS.includes(s.section) && DIMS.includes(s.dim) && DIMS.includes(s.dim2) && FORMS.includes(s.form) && COLOR_MODES.includes(s.color) &&
+    [s.seed, s.rate, s.duty, s.cycle, s.spread, s.lead, s.gobo, s.zoom].every((v) => Number.isFinite(v)) && s.rate > 0 && s.cycle > 0;
+}

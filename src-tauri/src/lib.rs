@@ -1,5 +1,6 @@
-//! Neveal 3 desktop backend: DMX output engine + file helpers.
+//! Neveal 3 desktop backend: DMX output engine, system audio capture and file helpers.
 
+pub mod audio;
 pub mod commands;
 pub mod dmx;
 
@@ -11,6 +12,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(dmx::DmxEngine::new())
+        .manage(audio::Loopback::default())
         .invoke_handler(tauri::generate_handler![
             commands::dmx_frame,
             commands::dmx_configure,
@@ -20,6 +22,9 @@ pub fn run() {
             commands::save_text_file,
             commands::read_text_file,
             commands::app_data_dir,
+            audio::audio_outputs,
+            audio::audio_loopback_start,
+            audio::audio_loopback_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Neveal 3");
@@ -27,6 +32,7 @@ pub fn run() {
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = event {
             // Stop output threads cleanly; DMX devices keep holding the last frame.
+            handle.state::<audio::Loopback>().stop();
             handle.state::<dmx::DmxEngine>().shutdown(Duration::from_millis(500));
         }
     });

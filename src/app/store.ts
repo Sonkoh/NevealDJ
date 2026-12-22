@@ -21,7 +21,7 @@ export interface Selection {
   stage: string[];
 }
 
-export type Workspace = "build" | "program" | "show" | "media" | "patch" | "settings";
+export type Workspace = "build" | "program" | "show" | "media" | "patch" | "settings" | "auto";
 
 interface HistoryEntry {
   show: Show;
@@ -54,7 +54,9 @@ const HISTORY_LIMIT = 200;
  * The planner draft (room, equipment list) is not undoable: undo / redo only restores what the
  * planner had placed in the scene at that point.
  */
-function keepPlan(target: Show, current: Show): Show {
+function keepPlan(target0: Show, current: Show): Show {
+  // the same goes for Autoshow (controls and learned scenes)
+  const target = target0.autoshow === current.autoshow ? target0 : { ...target0, autoshow: current.autoshow };
   if (!current.planner || target.planner === current.planner) return target;
   const was = target.planner?.applied;
   const now = current.planner.applied;

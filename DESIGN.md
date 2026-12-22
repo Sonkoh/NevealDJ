@@ -15,7 +15,7 @@ UI languages: Spanish (primary) and English, via `src/i18n`. UI style: macOS Mon
 hybrid layout (dark, modern,
 intuitive, but dense enough for big shows). Docked panels + optional floating windows + cue launcher grid.
 
-**Out of scope now:** DJ/decks/Rekordbox, automation timeline, MIDI/OSC/audio control. **Future** (keep
+**Out of scope now:** DJ/decks/Rekordbox, automation timeline, MIDI/OSC control. **Future** (keep
 architecture ready): a tracklist is analysed ahead of time, the app auto-generates shows per track, and
 at show time it syncs to the incoming audio. => the engine must be drivable by an external clock and
 programmatic cue/effect triggers (all engine control goes through `ToEngine` messages, so a future
@@ -126,6 +126,16 @@ MediaFx) so cues/effects control them like lights.
   Metrics are geometric estimates.
 - The draft lives in `show.planner` and is kept across undo/redo. `applyToShow` is one undo step and MOVES the fixtures of
   the previous proposal (`planner.applied`), so patch, groups and cues survive.
+
+### Autoshow (src/auto, src/app/autoshow.ts, src/app/audioInput.ts, src/ui/auto)
+- Runs in the engine worker as `Engine.base`, a layer drawn right after the defaults: cues and programmer always win; GM and blackout apply.
+- PCM goes straight to the worker (AudioWorklet port, or WASAPI loopback blocks from `src-tauri/src/audio.rs`).
+- `analyzer.ts` (100 Hz): bands, onsets, tempo, beat phase, bar. `ear.ts` (5 Hz): GRU trained by `scripts/autoshow` on synthetic
+  labelled tracks: section, tension, drop, robotic, rhythmic... The input features must stay identical to the ones used in training.
+- `director.ts`: long-term state (arc, reserve, fatigue, novelty, contrast, darkness), sections, drop reflex, scenes, palettes.
+  `scene.ts`: scene invention / memory (repetition). `nets.ts`: PatternNet (a CPPN run per light) and TasteNet (learns from likes).
+- `renderer.ts`: per-element patterns, darkness control loop, beam geometry in world space, whole-room flash limiter.
+- `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
 ### Rust (src-tauri)
 - DMX output thread at fixed rate (default 40 Hz) sending the latest universes to each configured output:
