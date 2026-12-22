@@ -1,10 +1,10 @@
 /* Room planner (Build workspace, assistant tab) */
 .nv-plan { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.nv-plan-steps { flex: none; display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
-.nv-plan-step { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--text-1); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
-.nv-plan-step:hover { color: var(--text-0); background: var(--bg-3); }
+.nv-plan-steps { flex: none; display: flex; gap: 2px; padding: 2px; border-bottom: 0; margin: 8px; border-radius: 7px; background: var(--seg); }
+.nv-plan-step { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 5px; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: transparent; color: var(--text-0); font-size: var(--fs-sm); font-weight: 400; white-space: nowrap; box-shadow: none; }
+.nv-plan-step:hover { color: var(--text-0); background: rgba(255, 255, 255, 0.08); }
 .nv-plan-step b { font-size: 10px; color: var(--text-2); }
-.nv-plan-step.is-active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+.nv-plan-step.is-active { --text-0: #fff; --text-1: rgba(255, 255, 255, 0.88); --text-2: rgba(255, 255, 255, 0.78); --accent-2: #fff; background: var(--seg-on); border-color: var(--ctl-line); color: #fff; box-shadow: var(--seg-shadow); }
 .nv-plan-step.is-active b { color: var(--accent-2); }
 .nv-plan-count { font-size: 10px; font-family: var(--mono); color: var(--text-2); }
 .nv-plan-body { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 12px; }
@@ -27,15 +27,15 @@
 .nv-plan-edge { stroke: transparent; }
 .nv-plan-edge.is-x { cursor: ew-resize; }
 .nv-plan-edge.is-y { cursor: ns-resize; }
-.nv-plan-edge:hover { stroke: rgba(124, 92, 255, 0.35); }
+.nv-plan-edge:hover { stroke: rgba(38, 125, 240, 0.35); }
 .nv-plan-handle { fill: var(--accent); cursor: nwse-resize; }
 .nv-plan-feature { fill: var(--text-2); stroke: var(--bg-0); cursor: grab; }
 .nv-plan-feature.is-door { fill: var(--warn); }
 .nv-plan-feature.is-selected { stroke: #fff; }
 
 .nv-plan-quick { display: flex; flex-wrap: wrap; gap: 5px; }
-.nv-plan-quick button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--text-0); font-size: 11.5px; }
-.nv-plan-quick button:hover { background: var(--bg-3); border-color: var(--accent); }
+.nv-plan-quick button { display: inline-flex; align-items: center; gap: 5px; height: 23px; padding: 0 8px; border: 1px solid var(--ctl-line); border-radius: var(--radius-sm); background: var(--ctl); color: var(--text-0); font-size: 11.5px; box-shadow: var(--ctl-shadow); }
+.nv-plan-quick button:hover { background: var(--ctl-hover); border-color: var(--ctl-line); }
 .nv-plan-quick .nv-icon { color: var(--accent-2); }
 .nv-plan-quick .is-stage .nv-icon { color: var(--fam-media); }
 .nv-plan-results { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
@@ -54,7 +54,7 @@
 .nv-plan-card-view:hover { outline: 1px solid var(--accent); }
 .nv-plan-card header { display: flex; align-items: center; gap: 7px; }
 .nv-plan-card p { margin: 0; font-size: var(--fs-xs); color: var(--text-1); line-height: 1.4; }
-.nv-plan-score { margin-left: auto; font-family: var(--mono); font-weight: 700; color: var(--accent-2); }
+.nv-plan-score { margin-left: auto; font-family: var(--mono); font-weight: 600; color: var(--accent-2); }
 .nv-plan-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 10.5px; color: var(--text-1); }
 .nv-plan-metrics i { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--bg-4); overflow: hidden; }
 .nv-plan-metrics b { display: block; height: 100%; background: var(--accent); }

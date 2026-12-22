@@ -1,39 +1,60 @@
-/* Neveal 3 design tokens (hybrid dark UI). Every module uses these variables. */
+/* Neveal 3 design tokens: macOS Monterey dark appearance: flat opaque surfaces, rounded controls, no Liquid Glass.
+   Every module uses these variables. */
 :root {
-  --bg-0: #0b0c0f;      /* app background */
-  --bg-1: #121419;      /* panels */
-  --bg-2: #181b22;      /* raised: cards, inputs */
-  --bg-3: #20242d;      /* hover */
-  --bg-4: #2a2f3a;      /* active / pressed */
-  --line: #262a33;      /* borders */
-  --line-2: #343a46;
-  --text-0: #e8ebf1;    /* primary text */
-  --text-1: #a9b0bd;    /* secondary */
-  --text-2: #6b7280;    /* disabled / hints */
-  --accent: #7c5cff;    /* brand violet */
-  --accent-2: #a48bff;
-  --accent-soft: rgba(124, 92, 255, 0.16);
-  --ok: #2ecc71;
-  --warn: #f5a524;
-  --danger: #ff4d5e;
+  color-scheme: dark;
+  accent-color: #1a72e8;
+  --bg-0: #1e1e1e;      /* content wells, tables, fields */
+  --bg-1: #282828;      /* panels, sidebars */
+  --bg-2: #343435;      /* raised: cards, tiles */
+  --bg-3: #404042;      /* hover */
+  --bg-4: #5a5a5d;      /* pressed, tracks */
+  --line: rgba(255, 255, 255, 0.1);    /* separators */
+  --line-2: rgba(255, 255, 255, 0.17); /* field / tile borders */
+  --edge: #0e0e0e;      /* hard edge between window areas */
+  --text-0: #e8e8e8;
+  --text-1: #c0c0c2;
+  --text-2: #98989d;
+  --accent: #1473ea;    /* system blue */
+  --accent-2: #66adff;  /* blue for text and icons on dark */
+  --accent-soft: rgba(38, 125, 240, 0.24);
+  --select: #0b5bd0;    /* selected row */
+  --ok: #32d74b;
+  --warn: #ff9f0a;
+  --danger: #ff453a;
+  --danger-text: #ff8078;
+  /* window chrome */
+  --chrome: #363637;
+  --head: #2e2e2f;
+  /* push buttons */
+  --ctl: #58585b;
+  --ctl-hover: #646467;
+  --ctl-active: #76767a;
+  --ctl-accent: linear-gradient(180deg, #2580f5, #1069e2);
+  --ctl-accent-hover: linear-gradient(180deg, #3a8df8, #1c75ec);
+  --seg: rgba(255, 255, 255, 0.09);     /* segmented control track */
+  --seg-on: #69696d;                    /* selected segment */
+  --seg-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --ctl-line: transparent;
+  --ctl-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 1px rgba(0, 0, 0, 0.25);
+  --focus: 0 0 0 3px rgba(38, 125, 240, 0.5);
   /* attribute family colours */
-  --fam-intensity: #f5d742;
-  --fam-color: #ff5fa2;
+  --fam-intensity: #ffd60a;
+  --fam-color: #ff5c8a;
   --fam-position: #43b0ff;
-  --fam-beam: #39d98a;
-  --fam-gobo: #ff9f43;
-  --fam-fx: #b38cff;
-  --fam-control: #8892a6;
-  --fam-media: #22d3ee;
+  --fam-beam: #30d158;
+  --fam-gobo: #ff9f0a;
+  --fam-fx: #c583f5;
+  --fam-control: #98989d;
+  --fam-media: #5fd3e8;
   --radius: 8px;
-  --radius-sm: 5px;
+  --radius-sm: 6px;
   --gap: 8px;
-  --font: "Inter", "Segoe UI", system-ui, sans-serif;
-  --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "SF Mono", Menlo, "JetBrains Mono", "Cascadia Code", Consolas, monospace;
   --fs-xs: 11px;
   --fs-sm: 12px;
   --fs-md: 13px;
   --fs-lg: 15px;
-  --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
-  --topbar-h: 44px;
+  --shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 10px 28px rgba(0, 0, 0, 0.5);
+  --topbar-h: 46px;
 }

@@ -4,7 +4,8 @@ import { useUi, toggleBlackout } from "../../app/uiState.ts";
 import { onEngineFrame } from "../../app/engineBridge.ts";
 import { tapTempo } from "../../app/engineClient.ts";
 import { setSettings } from "../../app/edit.ts";
-import { loadDemoShow, newShow, openShow, renameShow, restoreAutosave, saveShow } from "../../app/fileOps.ts";
+import { loadDemoShow, newShow, openShow, restoreAutosave, saveShow } from "../../app/fileOps.ts";
+import { ShowName, useWindowActive, WindowLights } from "./TitleBar.tsx";
 import { WORKSPACE_ORDER } from "../../app/shortcuts.ts";
 import { useWorkspaces, WS_META } from "./workspaces.ts";
 import { getLang, setLang, useT } from "../../i18n/index.ts";
@@ -12,27 +13,8 @@ import { Icon } from "../common/icons.tsx";
 import { IconButton } from "../common/Button.tsx";
 import { Fader } from "../common/Fader.tsx";
 import { openContextMenu } from "../common/ContextMenu.tsx";
-import { promptDialog } from "../common/Modal.tsx";
 import { getPanels, useFloating } from "../common/floating.ts";
 import { NumberField } from "../common/NumberField.tsx";
-
-function Logo() {
-  return (
-    <div className="nv-logo" aria-label="Neveal">
-      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-        <defs>
-          <linearGradient id="nvlg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#a48bff" />
-            <stop offset="1" stopColor="#22d3ee" />
-          </linearGradient>
-        </defs>
-        <path d="M12 2 L22 21 H2 Z" fill="none" stroke="url(#nvlg)" strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M12 9 L16.5 18 H7.5 Z" fill="url(#nvlg)" opacity=".85" />
-      </svg>
-      <span className="nv-logo-word">NEVEAL</span>
-    </div>
-  );
-}
 
 function FileMenu() {
   const t = useT();
@@ -59,26 +41,6 @@ function FileMenu() {
     >
       <Icon name="menu" size={15} />
       <span>{t("file.menu")}</span>
-    </button>
-  );
-}
-
-function ShowName() {
-  const t = useT();
-  const name = useApp((s) => s.show.name);
-  const dirty = useApp((s) => s.dirty);
-  return (
-    <button
-      type="button"
-      className="nv-showname"
-      data-tip={t("file.renameTip")}
-      onClick={async () => {
-        const n = await promptDialog({ title: t("file.rename"), defaultValue: name });
-        if (n) renameShow(n);
-      }}
-    >
-      <span className="nv-showname-text">{name}</span>
-      {dirty && <span className="nv-dirty-dot" data-tip={t("file.unsaved")} />}
     </button>
   );
 }
@@ -236,15 +198,16 @@ function LangToggle() {
 }
 
 export function TopBar() {
+  const active = useWindowActive();
   return (
-    <header className="nv-topbar">
-      <Logo />
-      <FileMenu />
+    <header className={"nv-topbar" + (active ? "" : " is-inactive")} data-tauri-drag-region>
+      <WindowLights />
       <ShowName />
+      <FileMenu />
       <UndoRedo />
-      <div className="nv-topbar-sep" />
+      <div className="nv-topbar-flex" data-tauri-drag-region />
       <WorkspaceTabs />
-      <div className="nv-topbar-flex" />
+      <div className="nv-topbar-flex" data-tauri-drag-region />
       <Tempo />
       <Masters />
       <Status />

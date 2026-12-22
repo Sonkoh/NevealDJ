@@ -10,7 +10,7 @@ import { A } from "../../core/attributes.ts";
 
 const FAM_VAR: Record<PresetFamily, string> = {
   intensity: "var(--fam-intensity)", color: "var(--fam-color)", position: "var(--fam-position)", beam: "var(--fam-beam)",
-  gobo: "var(--fam-gobo)", fx: "var(--fam-fx)", all: "var(--accent)",
+  gobo: "var(--fam-gobo)", fx: "var(--fam-fx)", all: "var(--accent-2)",
 };
 
 function presetIcon(p: Preset): string {

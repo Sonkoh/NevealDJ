@@ -3,11 +3,11 @@ import { useFloating, getPanel, type WinState } from "./floating.ts";
 import { Icon } from "./icons.tsx";
 import { IconButton } from "./Button.tsx";
 import { Panel } from "./Panel.tsx";
+import { WindowLight } from "./WindowLight.tsx";
 import { useT } from "../../i18n/index.ts";
 
 export interface FloatingWindowProps {
   title: ReactNode;
-  icon?: string;
   rect: WinState;
   onRect: (r: Partial<WinState>, final: boolean) => void;
   onClose: () => void;
@@ -19,9 +19,11 @@ export interface FloatingWindowProps {
 
 const MIN_W = 220;
 const MIN_H = 120;
+/** floating windows stay below the window toolbar (--topbar-h) */
+const TOP = 46;
 
 /** draggable / resizable in-app window (title bar drag, 8 resize handles, close, z-order on click) */
-export function FloatingWindow({ title, icon, rect, onRect, onClose, onFocus, onDock, children }: FloatingWindowProps) {
+export function FloatingWindow({ title, rect, onRect, onClose, onFocus, onDock, children }: FloatingWindowProps) {
   const t = useT();
   const drag = useRef<{ mode: string; sx: number; sy: number; r: WinState } | null>(null);
 
@@ -50,14 +52,11 @@ export function FloatingWindow({ title, icon, rect, onRect, onClose, onFocus, on
 
   const handles = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
   return (
-    <div className="nv-float" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: 100 + rect.z }} onPointerDownCapture={onFocus}>
+    <div className="nv-float" style={{ left: rect.x, top: Math.max(TOP, rect.y), width: rect.w, height: rect.h, zIndex: 100 + rect.z }} onPointerDownCapture={onFocus}>
       <div className="nv-float-head" onPointerDown={begin("move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={onDock}>
-        {icon && <Icon name={icon} size={14} />}
+        <WindowLight kind="close" label={t("common.close")} onClick={onClose} />
         <span className="nv-float-title">{title}</span>
-        <div className="nv-float-actions">
-          {onDock && <IconButton icon="dock" tip={t("common.dock")} onClick={onDock} size={13} />}
-          <IconButton icon="x" tip={t("common.close")} onClick={onClose} size={13} />
-        </div>
+        <div className="nv-float-actions">{onDock && <IconButton icon="dock" tip={t("common.dock")} onClick={onDock} size={13} />}</div>
       </div>
       <div className="nv-float-body">{children}</div>
       {handles.map((h) => (
@@ -74,7 +73,7 @@ function compute(d: { mode: string; sx: number; sy: number; r: WinState }, x: nu
   if (d.mode === "move") {
     const W = window.innerWidth;
     const H = window.innerHeight;
-    return { x: Math.min(Math.max(-r.w + 80, r.x + dx), W - 80), y: Math.min(Math.max(0, r.y + dy), H - 32) };
+    return { x: Math.min(Math.max(-r.w + 80, r.x + dx), W - 80), y: Math.min(Math.max(TOP, r.y + dy), H - 32) };
   }
   let { x: nx, y: ny, w, h } = r;
   if (d.mode.includes("e")) w = Math.max(MIN_W, r.w + dx);
@@ -85,7 +84,7 @@ function compute(d: { mode: string; sx: number; sy: number; r: WinState }, x: nu
   }
   if (d.mode.includes("n")) {
     h = Math.max(MIN_H, r.h - dy);
-    ny = Math.max(0, r.y + (r.h - h));
+    ny = Math.max(TOP, r.y + (r.h - h));
   }
   return { x: nx, y: ny, w, h };
 }
@@ -107,7 +106,6 @@ export function FloatingLayer() {
           <FloatingWindow
             key={id}
             title={t(def.titleKey)}
-            icon={def.icon}
             rect={w}
             onRect={(r, final) => st.setRect(id, r, final)}
             onClose={() => st.close(id)}

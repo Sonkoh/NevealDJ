@@ -116,7 +116,9 @@ export function WaveThumb(p: { wave: Waveform; color: string; duty?: number }) {
     const w = 36 * dpr, h = 16 * dpr;
     cv.width = w; cv.height = h;
     const ctx = cv.getContext("2d")!;
-    ctx.strokeStyle = p.color;
+    // canvas does not resolve CSS variables
+    const v = /^var\((--[\w-]+)\)$/.exec(p.color);
+    ctx.strokeStyle = v ? getComputedStyle(ctx.canvas).getPropertyValue(v[1]).trim() : p.color;
     ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath();
     for (let x = 0; x <= w; x += 1) {

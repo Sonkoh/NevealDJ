@@ -21,6 +21,7 @@ const P: Record<string, ReactElement> = {
   x: <><path d="M6 6l12 12" /><path d="M18 6L6 18" /></>,
   check: <path d="M4 12.5l5 5L20 6.5" />,
   chevronDown: <path d="M6 9l6 6 6-6" />,
+  chevronsUpDown: <path d="M7 9.5l5-5 5 5M7 14.5l5 5 5-5" />,
   chevronRight: <path d="M9 6l6 6-6 6" />,
   chevronUp: <path d="M6 15l6-6 6 6" />,
   settings: <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></>,

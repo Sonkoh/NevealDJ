@@ -11,7 +11,8 @@ v1 (Tauri + React + three.js) died on performance: every fixture was a real `THR
 with its own materials + skinned FBX models, so 100 moving lights killed the GPU, and smoke was
 hard to do. v2 is designed for **1000+ fixtures at 60 fps on a mid-range GPU (GTX 1660 / RTX 3060)**.
 
-UI languages: Spanish (primary) and English, via `src/i18n`. UI style: hybrid (dark, modern,
+UI languages: Spanish (primary) and English, via `src/i18n`. UI style: macOS Monterey dark (flat opaque surfaces, no glass; frameless window with its own traffic lights),
+hybrid layout (dark, modern,
 intuitive, but dense enough for big shows). Docked panels + optional floating windows + cue launcher grid.
 
 **Out of scope now:** DJ/decks/Rekordbox, automation timeline, MIDI/OSC/audio control. **Future** (keep

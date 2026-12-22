@@ -3,7 +3,7 @@
  * (so the whole app runs in a normal browser for development and tests, without DMX output).
  */
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import { availableMonitors, primaryMonitor, PhysicalPosition, PhysicalSize, type Monitor } from "@tauri-apps/api/window";
+import { availableMonitors, getCurrentWindow, primaryMonitor, PhysicalPosition, PhysicalSize, type Monitor } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type { DmxOutput } from "../show/types.ts";
@@ -419,6 +419,8 @@ async function closeOutputWindow(label: string): Promise<void> {
 
 export const platform = {
   isDesktop,
+  /** the app window, controlled by our own title bar (null in the browser) */
+  mainWindow: isDesktop ? getCurrentWindow() : null,
   sendDmx,
   configureDmx,
   dmxStatus,

@@ -27,7 +27,8 @@ const es: Record<string, string> = {
   // file
   "file.menu": "Archivo", "file.new": "Nuevo show", "file.open": "Abrir…", "file.save": "Guardar", "file.saveAs": "Guardar como…",
   "file.loadDemo": "Cargar show de demostración", "file.restoreAutosave": "Recuperar autoguardado", "file.untitled": "Nuevo show",
-  "file.rename": "Nombre del show", "file.renameTip": "Clic para renombrar el show", "file.unsaved": "Cambios sin guardar",
+  "file.rename": "Nombre del show", "file.renameTip": "Clic para renombrar el show", "file.unsaved": "Cambios sin guardar", "file.edited": "Editado",
+  "win.close": "Cerrar", "win.minimize": "Minimizar", "win.maximize": "Maximizar o restaurar",
   "file.unsavedTitle": "¿Guardar los cambios?", "file.unsavedMsg": "«{name}» tiene cambios sin guardar.", "file.dontSave": "No guardar",
   "file.newDone": "Show nuevo creado", "file.opened": "Abierto «{name}»", "file.saved": "Guardado «{name}»",
   "file.demoLoaded": "Show de demostración cargado", "file.demoDetail": "{n} equipos patcheados, listos para programar",
@@ -172,7 +173,8 @@ const en: Record<string, string> = {
 
   "file.menu": "File", "file.new": "New show", "file.open": "Open…", "file.save": "Save", "file.saveAs": "Save as…",
   "file.loadDemo": "Load demo show", "file.restoreAutosave": "Restore autosave", "file.untitled": "New show",
-  "file.rename": "Show name", "file.renameTip": "Click to rename the show", "file.unsaved": "Unsaved changes",
+  "file.rename": "Show name", "file.renameTip": "Click to rename the show", "file.unsaved": "Unsaved changes", "file.edited": "Edited",
+  "win.close": "Close", "win.minimize": "Minimize", "win.maximize": "Maximize or restore",
   "file.unsavedTitle": "Save changes?", "file.unsavedMsg": "“{name}” has unsaved changes.", "file.dontSave": "Don't save",
   "file.newDone": "New show created", "file.opened": "Opened “{name}”", "file.saved": "Saved “{name}”",
   "file.demoLoaded": "Demo show loaded", "file.demoDetail": "{n} fixtures patched, ready to program",

@@ -27,7 +27,7 @@ export function Select<T extends string | number>({ value, options, onChange, cl
           </option>
         ))}
       </select>
-      <Icon name="chevronDown" size={12} className="nv-select-caret" />
+      <Icon name="chevronsUpDown" size={14} strokeWidth={2.6} className="nv-select-caret" />
     </div>
   );
 }
