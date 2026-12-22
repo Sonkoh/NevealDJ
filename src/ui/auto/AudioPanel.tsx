@@ -1,9 +1,10 @@
 import { useRef } from "react";
 import { nextTrack, seek, startFiles, startInput, startSystem, startTest, stopAudio, togglePlay, useAudio, type AudioSource } from "../../app/audioInput.ts";
-import { useAuto } from "../../app/autoshow.ts";
+import { setParams, useAuto, useAutoDoc } from "../../app/autoshow.ts";
+import { sendToEngine } from "../../app/engineBridge.ts";
 import { AUDIO_KEYS, type AudioKey } from "../../auto/types.ts";
 import { useT } from "../../i18n/index.ts";
-import { Button, Fader, Field, IconButton, Panel, Select } from "../common/index.ts";
+import { Button, confirmDialog, Fader, Field, IconButton, Panel, Select, Toggle } from "../common/index.ts";
 import { Meter, useReport } from "./Meter.tsx";
 
 const fmt = (s: number): string => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
@@ -65,6 +66,7 @@ function Listen() {
   const cv = useRef<HTMLCanvasElement>(null), bpm = useRef<HTMLSpanElement>(null), dots = useRef<HTMLDivElement>(null);
   const section = useAuto((s) => (s.report?.signal ? s.report.section : ""));
   const drop = useAuto((s) => Math.ceil(s.report?.dropIn ?? 0));
+  const sure = useAuto((s) => s.report?.dropSure ?? false);
   const conf = useAuto((s) => Math.round((s.report?.confidence ?? 0) * 10) * 10);
   useReport((r) => {
     const c = cv.current;
@@ -91,9 +93,31 @@ function Listen() {
       <div className="nv-auto-tempo" data-tip={t("auto.conf", { n: conf })}>
         <b ref={bpm}>—</b><small>BPM</small>
         <div className="nv-auto-dots" ref={dots}><i /><i /><i /><i /></div>
+        <button className="nv-auto-one" data-tip={t("auto.oneTip")} disabled={!section} onPointerDown={() => sendToEngine({ t: "auto.cmd", cmd: "one" })} onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) sendToEngine({ t: "auto.cmd", cmd: "one" }); }}>1</button>
         <span className={"nv-auto-sec is-" + (section || "none")}>{section ? t("auto.s." + section) : t("auto.noSignal")}</span>
       </div>
-      <div className={"nv-auto-drop" + (drop > 0 ? " is-on" : "")}>{drop > 0 ? t("auto.dropIn", { n: drop }) : ""}</div>
+      <div className={"nv-auto-drop" + (drop > 0 ? " is-on" : "")}>{drop > 0 ? t(sure ? "auto.dropSure" : "auto.dropIn", { n: drop }) : ""}</div>
+    </div>
+  );
+}
+
+/** what it remembers of the music */
+function Memory() {
+  const t = useT();
+  const learn = useAutoDoc().params.learn;
+  const signal = useAuto((s) => s.report?.signal ?? false);
+  const state = useAuto((s) => s.report?.memory.state ?? "learning");
+  const min = useAuto((s) => Math.round(s.report?.memory.minutes ?? 0));
+  const forget = () => void confirmDialog({ title: t("auto.mem.forget"), message: t("auto.mem.forgetMsg"), okLabel: t("auto.mem.forget"), danger: true }).then((ok) => { if (ok) sendToEngine({ t: "auto.forget" }); });
+  return (
+    <div className="nv-auto-mem">
+      <div className="nv-auto-mem-row">
+        <Toggle value={learn} label={t("auto.mem.learn")} onChange={(v) => setParams({ learn: v })} />
+        <IconButton icon="trash" size={13} tip={t("auto.mem.forget")} onClick={forget} />
+      </div>
+      <div className={"nv-auto-mem-state is-" + (learn && signal ? state : "off")}>
+        {!learn ? t("auto.mem.off") : !signal ? t("auto.mem.idle", { n: min }) : t("auto.mem." + state, { n: min })}
+      </div>
     </div>
   );
 }
@@ -105,6 +129,7 @@ export function AudioPanel() {
       <Source />
       <Panel title={t("auto.hears")} icon="speaker" fill>
         <Listen />
+        <Memory />
         <div className="nv-auto-meters">
           {AUDIO_KEYS.map((k) => (
             <Meter key={k} label={t("auto.a." + k)} tip={TIPS.includes(k) ? t("auto.ah." + k) : undefined} read={(r) => r.audio[k]} color={COLORS[k] ?? "var(--accent-2)"} />

@@ -8,6 +8,8 @@
  * autocorrelation, event density per band, syncopation = onset energy on weak sixteenths, repetition =
  * similarity between bar-long sixteenth patterns, tightness = how close onsets fall to the grid.
  */
+import { Downbeat, TONES } from "./downbeat.ts";
+
 export const FRAME_HZ = 100;
 export const FEATURE_EVERY = 20;
 export const FEATURES = 30;
@@ -112,7 +114,11 @@ export class Analyzer {
   tightness = 0.5;
   syncopation = 0;
   /** beat index (mod 4) of the bar's first beat */
+  /** in half beats the bar may also start between two counted beats: then the counter itself moves */
   barOffset = 0;
+  readonly bar = new Downbeat();
+  /** spectrum of the lowest notes (45 - 330 Hz), the bass line */
+  readonly bass = new Float32Array(TONES);
   readonly features = new Float32Array(FEATURES);
   /** true for the frame in which `features` was refreshed */
   featuresReady = false;
@@ -133,10 +139,14 @@ export class Analyzer {
   private tempoVotes = 0;
   private tempoCand = 0;
   private phaseMiss = 0;
-  private barScore = new Float32Array(4);
   private chromaSlow = new Float32Array(12);
   private chromaBeat = new Float32Array(12);
   private lastBeat = 0;
+  /** half beat that is running; `halfReady` marks the frame in which the one before it ended */
+  lastHalf = 0;
+  halfReady = false;
+  /** beats heard with a sure grid: the tempo of a known song is not dropped in a passage without drums */
+  private settled = 0;
   private pattern = new Float32Array(48 * 5);
   private patternBar = 0;
   private patternPos = -1;
@@ -242,6 +252,11 @@ export class Analyzer {
       const k = this.pitch[i];
       if (k >= 0) chroma[k] += m;
     }
+    for (let i = 0; i < TONES; i++) {
+      // bins are wider than a semitone down there: interpolate
+      const x = (45 * Math.pow(2, (i * 2.87) / TONES) * n) / this.rate, k = Math.floor(x), f = x - k;
+      this.bass[i] += (Math.sqrt(fft.re[k] * (1 - f) + fft.re[k + 1] * f) - this.bass[i]) * 0.25;
+    }
     let hiTot = 1e-12;
     for (let i = 21; i < half; i++) hiTot += fft.re[i];
     this.centroid = clamp01((cen / cw - 2) / (Math.log2(half) - 3));
@@ -313,6 +328,14 @@ export class Analyzer {
     if (beat !== this.lastBeat) {
       this.lastBeat = beat;
       this.onBeat(beat);
+    }
+    this.bar.frame(chroma, this.bass, this.bands, low, mid, high, this.beatPos * 2);
+    const slot = Math.floor(this.beatPos * 2);
+    this.halfReady = slot !== this.lastHalf;
+    if (this.halfReady) {
+      this.lastHalf = slot;
+      this.bar.close(slot - 1, this.silent);
+      this.alignBar();
     }
     this.featuresReady = this.frame % FEATURE_EVERY === 0;
     if (this.featuresReady) this.makeFeatures();
@@ -390,7 +413,7 @@ export class Analyzer {
     else this.tempoVotes = 1;
     this.tempoCand = best;
     const octave = Math.abs(ratio - 2) < 0.05 || Math.abs(ratio - 0.5) < 0.02;
-    const need = this.confidence < 0.3 ? 4 : octave ? 40 : 14;
+    const need = this.confidence < 0.3 && this.settled < 8 ? 4 : octave ? 40 : this.confidence < 0.3 ? 24 : 14;
     if (this.tempoVotes >= need && bs > this.combScore(this.bpm) * 1.12) {
       this.bpm = best;
       this.tempoVotes = 0;
@@ -423,8 +446,9 @@ export class Analyzer {
     if (contrast < 0.12) return;
     // the flux peak trails the attack by about 18 ms (half of the analysis window)
     const phase = (best + 1.8) / P;
-    const err = wrap(phase - this.beatPos);
-    if (Math.abs(err) < 0.16) {
+    // only the grid of half beats is decided here; which one is the beat, in downbeat.ts
+    const err = wrap((phase - this.beatPos) * 2) / 2;
+    if (Math.abs(err) < 0.12) {
       this.phaseMiss = 0;
       this.beatPos += err * 0.12;
       this.bpm += err * this.bpm * 0.0015;
@@ -480,28 +504,37 @@ export class Analyzer {
   }
 
   private onBeat(beat: number): void {
-    // the bar starts where harmony changes and the bass lands; snares sit on 2 and 4
+    // how much the harmony moves from beat to beat
     const c = this.chroma, p = this.chromaBeat;
     let nc = 1e-6, np = 1e-6, dot = 0;
     for (let i = 0; i < 12; i++) { nc += c[i] * c[i]; np += p[i] * p[i]; dot += c[i] * p[i]; }
     const change = clamp01(1 - dot / Math.sqrt(nc * np));
     for (let i = 0; i < 12; i++) p[i] = c[i];
     this.harm += (change - this.harm) * 0.15;
-    const m = (((beat - 1) % 4) + 4) % 4; // chroma just measured belongs to the beat that ended
-    this.barScore[m] = this.barScore[m] * 0.95 + change * 0.6;
-    const now = ((beat % 4) + 4) % 4;
-    this.barScore[now] += this.hits[0] * 0.05 - this.hits[1] * 0.12;
-    let best = this.barOffset;
-    for (let i = 0; i < 4; i++) if (this.barScore[i] > this.barScore[best] * 1.25 + 0.12) best = i;
-    this.barOffset = best;
+    this.settled = this.silent ? Math.max(0, this.settled - 2) : this.confidence > 0.35 ? Math.min(48, this.settled + 1) : Math.max(0, this.settled - 0.5);
+  }
+
+  /** beats are counted from the "1": when it falls between two of them, the count moves half a beat */
+  private alignBar(): void {
+    if (this.bar.offset & 1) {
+      this.beatPos += 0.5;
+      this.lastHalf++;
+      this.bar.shift();
+    }
+    this.barOffset = this.bar.offset >> 1;
+  }
+
+  /** the operator (or the memory of the song) says where the "1" is */
+  setBar(beat: number, hold: number): void {
+    this.bar.mark(Math.round(beat * 2), hold);
+    this.alignBar();
   }
 
   /** a section boundary was heard at the current beat: the bar (and phrase) restarts here */
   markBoundary(): number {
     const b = Math.round(this.beatPos);
-    this.barOffset = ((b % 4) + 4) % 4;
-    this.barScore.fill(0);
-    this.barScore[this.barOffset] = 1.2;
+    this.bar.mark(b * 2);
+    this.barOffset = this.bar.offset >> 1;
     return b;
   }
 

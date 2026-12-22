@@ -7,6 +7,7 @@ import type { Fixture } from "../show/types.ts";
 import { Analyzer } from "./analyzer.ts";
 import { Director } from "./director.ts";
 import { Ear } from "./ear.ts";
+import { KICK, SongMemory } from "./memory.ts";
 import { TasteNet } from "./nets.ts";
 import { Renderer, type Venue } from "./renderer.ts";
 import { buildRig } from "./rig.ts";
@@ -23,8 +24,10 @@ export type AutoMsg =
   | { t: "auto.audio"; rate: number; analog?: boolean; port?: MessagePort }
   | { t: "auto.pcm"; pcm: Float32Array }
   | { t: "auto.noaudio" }
-  | { t: "auto.cmd"; cmd: "next" | "hit" | "like" | "dislike" | "restart" }
+  | { t: "auto.cmd"; cmd: "next" | "hit" | "like" | "dislike" | "restart" | "one" }
   | { t: "auto.scene"; id: string }
+  /** everything learned about the music is erased */
+  | { t: "auto.forget" }
   | { t: "auto.answer"; id: SuggestionId; accepted: boolean };
 
 const HIST = 120;
@@ -34,6 +37,7 @@ export class AutoShow {
   readonly advisor = new Advisor();
   analyzer: Analyzer;
   readonly ear = new Ear();
+  readonly memory = new SongMemory();
   renderer: Renderer | null = null;
   running = false;
   /** scenes or taste changed and the main thread should save them */
@@ -51,6 +55,9 @@ export class AutoShow {
   private lastTempo = 0;
   private hits: [number, number, number] = [0, 0, 0];
   private seen = false;
+  private kicks = new Uint8Array(4);
+  private bassTop = 0;
+  private quietFor = 0;
 
   constructor(params: AutoParams, seed = (Math.random() * 2 ** 31) | 0) {
     this.director = new Director(params, new TasteNet(), seed);
@@ -108,6 +115,7 @@ export class AutoShow {
         this.running = m.on;
         break;
       case "auto.audio":
+        this.memory.stop();
         this.analyzer = new Analyzer(m.rate);
         this.analyzer.analog = !!m.analog;
         this.ear.reset();
@@ -120,11 +128,17 @@ export class AutoShow {
         this.feed(m.pcm, performance.now() / 1000);
         break;
       case "auto.noaudio":
+        this.memory.stop();
+        this.unplan();
         this.analyzer = new Analyzer(48000);
         this.ear.reset();
         this.prior();
         this.seen = false;
         this.lastFeed = -1;
+        break;
+      case "auto.forget":
+        this.memory.clear();
+        this.unplan();
         break;
       case "auto.answer":
         this.advisor.answer(m.id, m.accepted);
@@ -135,7 +149,8 @@ export class AutoShow {
         break;
       }
       case "auto.cmd":
-        if (m.cmd === "hit") d.forceDrop(this.beat);
+        if (m.cmd === "one") this.setOne();
+        else if (m.cmd === "hit") d.forceDrop(this.beat);
         else if (m.cmd === "restart") { d.reset(); this.advisor.reset(); this.hist.fill(0); }
         else {
           if (m.cmd !== "next" && d.scene) {
@@ -162,6 +177,9 @@ export class AutoShow {
     a.push(pcm, () => {
       for (let i = 0; i < 3; i++) if (a.hits[i] > this.hits[i]) this.hits[i] = a.hits[i];
       const before = this.director.section;
+      if (a.groups[0] > this.bassTop) this.bassTop = a.groups[0];
+      if (a.fired[0]) this.kicks[Math.round(a.beatPos * 2) & 3] = 1;
+      if (a.halfReady) this.half();
       if (this.running) this.director.frame(a, a.beatPos);
       if (a.featuresReady) this.ear.run(a.features);
       if (a.featuresReady) this.director.hear(this.ear, a, a.beatPos);
@@ -170,10 +188,57 @@ export class AutoShow {
     this.lastFeed = now;
   }
 
+  private unplan(): void {
+    const d = this.director;
+    d.planDrop = d.planBreak = -1; d.planHole = [-1, -1]; d.planSure = false;
+  }
+
+  /** half a beat ended: remember it, find it in the memory and look ahead */
+  private half(): void {
+    const a = this.analyzer, d = this.director, m = this.memory, slot = a.lastHalf - 1, k = slot & 3;
+    const kick = this.kicks[k], bass = Math.round(this.bassTop * 15);
+    this.kicks[k] = 0;
+    this.bassTop = 0;
+    this.quietFor = a.silent ? this.quietFor + 1 : 0;
+    if (this.quietFor > 16 || !d.params.learn) {
+      if (this.quietFor === 17 || !d.params.learn) m.stop();
+      this.unplan();
+      return;
+    }
+    if (d.planWrong) { d.planWrong = false; m.doubt(); }
+    let sec = 0;
+    for (let i = 1; i < 6; i++) if (this.ear.sections[i] > this.ear.sections[sec]) sec = i;
+    const pos = (((slot - a.barOffset * 2) % 8) + 8) % 8, was = m.sure;
+    m.step(m.print(a.bar.lastTone, a.bar.lastBand), sec | (kick ? KICK : 0) | (bass << 4), pos, a.time > 4, a.silent);
+    if (m.sure && !m.own && (!was || slot % 16 === 0)) {
+      const b = m.barNow();
+      if (b >= 0) a.setBar((slot - b) / 2, 24); // stays while the song is known
+    }
+    if (m.at < 0 || (!m.sure && !m.own)) { this.unplan(); return; }
+    // counted from the running half beat, also when the bar has just moved
+    const now = a.lastHalf / 2, drop = m.next("drop"), hole = m.next("hole", 8), rest = m.next("break", 16);
+    d.planSure = m.sure && !m.own;
+    d.planDrop = drop ? now + drop.in / 2 : -1;
+    d.planBreak = d.planSure && rest ? now + rest.in / 2 : -1;
+    d.planHole = d.planSure && hole ? [now + hole.in / 2, now + hole.to / 2] : [-1, -1];
+  }
+
+  /** the operator pressed "this is the 1": the nearest beat to what sounds now. It is remembered with the song */
+  private setOne(): void {
+    const a = this.analyzer, beat = this.beat + (this.director.params.latency / 1000) * (a.bpm / 60);
+    // people press a little late or early: the nearest half beat only when it is clearly there
+    const near = Math.round(beat), at = Math.abs(beat - near) < 0.36 ? near : Math.round(beat * 2) / 2;
+    a.setBar(at, 256);
+    this.memory.teachBar((((a.lastHalf - 1 - a.barOffset * 2) % 8) + 8) % 8);
+  }
+
   /** a drop always lands on the first beat of a bar */
   private boundary(before: string): void {
     const d = this.director;
-    if (d.section === "drop" && before !== "drop" && this.analyzer.confidence > 0.2) d.sectionBeat = this.analyzer.markBoundary();
+    if (d.section === "drop" && before !== "drop" && this.analyzer.confidence > 0.2) {
+      // a known song keeps its own bar
+      d.sectionBeat = this.memory.sure && !this.memory.own ? Math.round(this.analyzer.beatPos) : this.analyzer.markBoundary();
+    }
   }
 
   get active(): boolean {
@@ -229,7 +294,8 @@ export class AutoShow {
     return {
       running: this.running, signal: this.seen && !a.silent, db: a.db, clip: a.clip > 0.5, bands: a.bands.slice(), hits,
       bpm: a.bpm, confidence: a.confidence, beat: ((Math.floor(rel) % 4) + 4) % 4, beatPhase: rel - Math.floor(rel), bar: ((Math.floor(sb / 4) % 8) + 8) % 8,
-      section: this.running ? d.section : a.silent ? "silence" : "calm", sections: Array.from(this.ear.sections), dropIn: d.dropIn,
+      section: this.running ? d.section : a.silent ? "silence" : "calm", sections: Array.from(this.ear.sections), dropIn: d.dropIn, dropSure: d.dropSure,
+      memory: { minutes: (this.memory.size * 0.24) / 60, state: !d.params.learn ? "off" : this.memory.at >= 0 && !this.memory.own ? (this.memory.sure ? "known" : "maybe") : "learning" },
       audio: {
         energy: src[2], tension: src[0], drop: src[1], robotic: src[3], rhythmic: src[4], melodic: src[5], vocal: src[6], aggressive: src[7],
         bass: a.groups[0], brightness: f[11], density: Math.min(1, f[13] * 0.4 + f[14] * 0.4 + f[15] * 0.4), repetition: a.repetition, syncopation: a.syncopation,

@@ -11,7 +11,7 @@ v1 (Tauri + React + three.js) died on performance: every fixture was a real `THR
 with its own materials + skinned FBX models, so 100 moving lights killed the GPU, and smoke was
 hard to do. v2 is designed for **1000+ fixtures at 60 fps on a mid-range GPU (GTX 1660 / RTX 3060)**.
 
-UI languages: Spanish (primary) and English, via `src/i18n`. UI style: macOS Monterey dark (flat opaque surfaces, no glass; frameless window with its own traffic lights),
+UI languages: Spanish (primary) and English, via `src/i18n`. UI style: macOS Monterey dark (flat opaque surfaces, no glass; frameless window with Windows-style buttons at the right; usable down to 640x480),
 hybrid layout (dark, modern,
 intuitive, but dense enough for big shows). Docked panels + optional floating windows + cue launcher grid.
 
@@ -142,6 +142,10 @@ MediaFx) so cues/effects control them like lights.
   are anticipated on the beat. Two drops within 30 s need a build-up between them.
 - Lasers (opt-in, `roles.lasers`): level in `renderer.laser`, figure / size / rotation in `renderer.lasers`. `rig.laserRoom` limits the opening so that
   every ray stays 3 m over the audience in the model, and keeps a laser off when it cannot.
+- `downbeat.ts`: which of the 8 half beats of the bar is the "1" (linear model over clues, `barWeights.ts`). `memory.ts`: 32 bit print per
+  half beat, compared along diagonals with everything heard before; gives the place in a known song and its next drop / break / hole, which
+  `Director.foresee` executes on the beat. Stored in IndexedDB by `engine/songStore.ts` (per computer, not in the show file).
+- `Director.quiet`: calm music overrides rate, attack, head speed and flicker whatever the controls say.
 - `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
 ### Aim calibration (src/viz/calibrate.ts, src/app/calibration.ts, CalibPanel)

@@ -78,6 +78,9 @@ export class Renderer {
   private smokeUntil = -1;
   private smokeNext = 0;
   private lastHit = 0;
+  private quiet = 0;
+  /** spectrum, slowed down in calm music */
+  private soft = new Float32Array(24);
   private col = [0, 0, 0];
   private dir = [0, 1, 0];
 
@@ -148,12 +151,15 @@ export class Renderer {
     switch (pat) {
       case "solid": return 0.9;
       case "breathe": return 0.25 + 0.75 * (0.5 - 0.5 * Math.cos(TAU * (step + rig.fixtures[k].u * 0.35)));
-      case "pulse": return Math.max(tail(fract(step)), a.hits[0] * 0.85);
+      case "pulse": return Math.max(tail(fract(step)), a.hits[0] * 0.85 * (1 - this.quiet));
       case "chase": return tail(fract(step / Math.min(4, Math.max(2, n / 2)) - u));
       case "center": return tail(fract(step / 2 - Math.abs(rig.nx[i]) * 0.9));
       case "alternate": return ((rig.fixtures[k].index + Math.floor(step)) & 1) === 0 ? 0.35 + 0.65 * tail(fract(step)) : 0;
-      case "sparkle": return hash(seed + i * 389 + Math.floor(step * 2) * 7121) > 0.72 ? 1 - 0.7 * fract(step * 2) : 0;
-      case "spectrum": { const b = a.bands[Math.min(23, Math.floor(u * 23.99))]; return b * b * 1.5; }
+      case "sparkle":
+        // calm: stars that come and go, each at its own pace
+        if (this.quiet > 0.5) return Math.max(0, Math.sin(TAU * (beat * (0.02 + 0.03 * hash(seed + i * 61)) + hash(seed + i * 389)))) ** 3;
+        return hash(seed + i * 389 + Math.floor(step * 2) * 7121) > 0.72 ? 1 - 0.7 * fract(step * 2) : 0;
+      case "spectrum": { const b = this.soft[Math.min(23, Math.floor(u * 23.99))]; return b * b * 1.5; }
       case "plane": {
         const t1 = hash(seed) * TAU + beat * 0.03, t2 = hash(seed + 1) * 1.2 - 0.6;
         const d = rig.nx[i] * Math.cos(t1) * Math.cos(t2) + rig.ny[i] * Math.sin(t2) + rig.nz[i] * Math.sin(t1) * Math.cos(t2);
@@ -205,33 +211,38 @@ export class Renderer {
     else if (turned) this.ranks(s.seed, p);
     if (this.palRef !== d.colors) this.setPalette(d.colors);
     const n = rig.count, fx = rig.fixtures;
-    const sync = p.sync, h = p.inhuman, E = d.energy, sec = d.section;
+    const h = p.inhuman, E = d.energy, sec = d.section;
+    // in calm music everything is slow and soft, even in the most precise and inhuman show
+    const quiet = d.blackout ? 0 : d.quiet * (1 - clamp01(d.hit * 2)), sync = lerp(p.sync, Math.min(p.sync, 0.22), quiet);
+    this.quiet = quiet;
+    for (let i = 0; i < 24; i++) this.soft[i] += (a.bands[i] - this.soft[i]) * lerp(1, Math.min(1, dt / 0.8), Math.sqrt(quiet));
     const rel = beat - barOffset;
     const calm = sec === "calm" || sec === "break" || sec === "silence";
     const bps = a.bpm / 60;
 
     // ---- time bases
-    const fadeS = lerp(6, calm ? 1.2 : 0.12, Math.sqrt(sync));
+    const fadeS = lerp(6, calm ? 1.2 : 0.12, Math.sqrt(p.sync));
     this.fade = Math.min(1, this.fade + dt / fadeS);
     if (sec === "drop" && d.hit > 0.7 && sync > 0.4) this.fade = 1;
     let rate = s.rate;
     if (sec === "build") rate *= d.ear[0] > 0.82 ? 4 : d.ear[0] > 0.62 ? 2 : 1;
     // relaxed shows move with the bars, not with the hits
-    if (sync < 0.5) rate *= sync < 0.25 ? 0.25 : 0.5;
-    rate = Math.min(rate, lerp(2, 8, h));
-    const spd = 0.25 + 1.5 * p.speed;
-    this.motion += (dt * bps * spd * (0.6 + 0.8 * E)) / s.cycle;
+    if (p.sync < 0.5) rate *= p.sync < 0.25 ? 0.25 : 0.5;
+    rate = Math.min(rate, quiet > 0.4 ? 0.25 : lerp(2, 8, h)); // in one step: patterns count from the start of the song
+    const spd = (0.25 + 1.5 * p.speed) * lerp(1, 0.35, quiet);
+    this.motion += (dt * bps * spd * (0.6 + 0.8 * E)) / Math.max(s.cycle, 32 * quiet);
 
     // ---- neural pattern: evaluated on every light with its position and the state of the music
     const neural = s.dim === "neural" || s.dim2 === "neural", nHue = s.color === "neural";
-    this.netTime += dt * bps * (0.05 + 0.1 * E) * (0.5 + p.speed);
+    this.netTime += dt * bps * (0.05 + 0.1 * E) * (0.5 + p.speed) * lerp(1, 0.4, quiet);
     if (this.morphIn > 0) { this.morphIn = Math.max(0.001, this.morphIn - dt); this.pn.morph(Math.min(1, dt * 0.5)); }
     if (p.repeat < 0.5 && h > 0.3 && Math.floor(beat / 32) !== Math.floor((beat - dt * bps) / 32)) this.pn.target((s.seed + Math.floor(beat)) | 0);
     if (neural || nHue) {
       const x = this.pn.in;
       x[3] = Math.sin(this.netTime * TAU * 0.31); x[4] = Math.cos(this.netTime * TAU * 0.23);
-      x[5] = a.groups[0] * 1.2 - 0.6 + a.hits[0] * 0.5; x[6] = a.groups[2] * 1.2 - 0.6; x[7] = a.groups[4] * 1.2 - 0.6;
-      x[8] = Math.sin(TAU * rel * 0.25 * Math.min(1, sync * 1.5));
+      const live = 1 - quiet;
+      x[5] = (a.groups[0] * 1.2 - 0.6 + a.hits[0] * 0.5) * live; x[6] = (a.groups[2] * 1.2 - 0.6) * live; x[7] = (a.groups[4] * 1.2 - 0.6) * live;
+      x[8] = Math.sin(TAU * rel * 0.25 * Math.min(1, p.sync * 1.5)) * live;
       for (let i = 0; i < n; i++) {
         x[0] = mir ? Math.abs(rig.nx[i]) * 1.6 - 0.8 : rig.nx[i] * 1.2; x[1] = rig.ny[i]; x[2] = rig.nz[i];
         this.pn.run();
@@ -240,7 +251,7 @@ export class Renderer {
     }
 
     // ---- darkness: a control loop moves the cut until the measured darkness matches the request
-    const calmDark = sec === "drop" ? -0.12 : sec === "break" ? 0.1 : 0;
+    const calmDark = sec === "drop" ? -0.12 : sec === "break" || sec === "calm" ? 0.12 : 0;
     const want = clamp01(p.darkness + calmDark * p.contrast);
     const err = want - (1 - this.lit);
     // too dark: first open more lights, then widen the pulses and leave a base light; too bright: the other way round
@@ -251,7 +262,7 @@ export class Renderer {
     }
     const duty = lerp(s.duty, 1, this.fill * 0.7);
     const sharp = 1 + p.contrast * 1.6 * (calm ? 0.4 : 1);
-    const pulseK = p.contrast * sync * clamp01(d.ear[5] * 1.2) * (calm ? 0.2 : 0.75);
+    const pulseK = p.contrast * sync * clamp01(d.ear[5] * 1.2) * (1 - quiet) * 0.75;
     const punch = 1 - pulseK + pulseK * Math.max(a.hits[0], (1 - fract(beat)) ** 2 * (a.confidence > 0.3 ? 0.8 : 0));
     const master = p.brightness * (0.45 + 0.55 * E) * (d.blackout ? 0 : 1);
     // strobes: flashes on the grid, never faster than the limit
@@ -426,7 +437,7 @@ export class Renderer {
     const wide = Math.max(3, rig.size[0]) * (0.35 + 0.9 * s.spread);
     // figures shrink to the frame instead of piling up on its edges
     const ph = this.motion * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
-    const maxV = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy);
+    const maxV = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy) * lerp(1, 0.16, this.quiet);
     const mir = this.mirror, axis = rig.center[0];
     // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
     const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
@@ -446,7 +457,7 @@ export class Renderer {
       const pair = mir ? Math.min(f.index, f.n - 1 - f.index) : f.index;
       const hh = hash(s.seed * 3 + pair * 977);
       const wantCrowd = smooth(-0.12, 0.12, p.focus * 1.24 - 0.12 - hh + (d.section === "drop" ? 0.12 * p.focus : 0));
-      this.crowdMix[k] += (wantCrowd - this.crowdMix[k]) * Math.min(1, dt * (0.4 + 3 * p.speed));
+      this.crowdMix[k] += (wantCrowd - this.crowdMix[k]) * Math.min(1, dt * (0.4 + 3 * p.speed * (1 - this.quiet)));
       const m = this.crowdMix[k];
       // aim centre: performer / a bit over the heads of the audience
       const cx = lerp(st[0], cr[0], m), cy = lerp(st[1], cr[1] + 2.2, m), cz = lerp(st[2], cr[2], m);
@@ -517,7 +528,7 @@ export class Renderer {
       if (me.role === "lasers") y = Math.max(y, me.y + 0.36 * Math.hypot(x - me.x, z - me.z), (ar?.y ?? 0) + 5);
       if (aimDir(me, x - me.x, y - me.y, z - me.z, pan[k], tilt[k], pt)) {
         // in the dark the heads travel fast to be in place when the light comes back
-        const lim = maxV * dt * (this.fixLevel[k] < 0.03 ? 2.5 : 1);
+        const lim = maxV * dt * (this.fixLevel[k] < 0.03 ? lerp(2.5, 8, this.quiet) : 1);
         const dp = pt[0] - pan[k], dtl = pt[1] - tilt[k];
         const far = Math.max(Math.abs(dp), Math.abs(dtl));
         const kk = far > lim ? lim / far : 1;

@@ -30,6 +30,8 @@ export interface AutoParams extends Record<Knob, number> {
   roles: Record<RoleId, boolean>;
   /** open air: beams may go to the sky. Indoors the lights up high never point above themselves */
   outdoor: boolean;
+  /** remember the songs it hears and use them to know what comes next */
+  learn: boolean;
 }
 
 /** one light scene: everything the renderer needs to redraw it (the "preset" the program creates by itself) */
@@ -108,6 +110,10 @@ export interface AutoReport {
   sections: number[];
   /** beats until an expected drop, 0 = none expected */
   dropIn: number;
+  /** the drop is known from an earlier time, not guessed */
+  dropSure: boolean;
+  /** what the program remembers of the music, and whether it knows what is playing */
+  memory: { minutes: number; state: "off" | "learning" | "maybe" | "known" };
   audio: Record<AudioKey, number>;
   show: Record<ShowKey, number>;
   elapsed: number;
@@ -162,6 +168,7 @@ const BASE: AutoParams = {
   // lasers need a safe installation, so they only join when the operator says so
   roles: { heads: true, wash: true, pixels: true, strobes: true, blinders: true, lasers: false, screens: true, smoke: true },
   outdoor: false,
+  learn: true,
 };
 
 /** controls after choosing a show type (keeps what belongs to the venue: roles, latency, limits, duration) */
@@ -193,6 +200,7 @@ export function normalizeDoc(raw: unknown): AutoshowDoc {
   out.sensitivity = num(p.sensitivity, d.sensitivity);
   out.latency = num(p.latency, d.latency, -200, 500);
   out.outdoor = p.outdoor === true;
+  out.learn = p.learn !== false;
   out.roles = { ...d.roles };
   for (const r of ROLES) if (typeof p.roles?.[r] === "boolean") out.roles[r] = p.roles[r];
   const scenes = (Array.isArray(o.scenes) ? o.scenes : []).filter(validScene).slice(0, MAX_SCENES);

@@ -10,6 +10,7 @@
 import { Engine } from "./Engine.ts";
 import { AutoShow, type AutoMsg } from "../auto/auto.ts";
 import { defaultParams } from "../auto/types.ts";
+import { openSongs } from "./songStore.ts";
 import type { FromEngine, ToEngine } from "./protocol.ts";
 
 interface WorkerScope {
@@ -33,6 +34,7 @@ const auto = new AutoShow(defaultParams());
 engine.base = auto;
 auto.onTempo = (bpm, beat) => engine.followClock(bpm, beat);
 auto.onScenes = (scenes, taste) => scope.postMessage({ t: "auto.saved", scenes, taste });
+openSongs(auto.memory);
 const REPORT_MS = 66;
 let lastReport = 0;
 /** analysis is wanted (audio connected) even while the show is stopped */
