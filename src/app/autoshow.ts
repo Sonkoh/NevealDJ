@@ -6,7 +6,7 @@ import type { Venue } from "../auto/renderer.ts";
 import { addStageObjects, makeStageObject } from "./sceneOps.ts";
 import { objectSize } from "./stageCatalog.ts";
 import { create } from "zustand";
-import { applyShowType, normalizeDoc, type AutoParams, type AutoReport, type AutoshowDoc, type Scene, type ShowType, type Suggestion } from "../auto/types.ts";
+import { applyShowType, normalizeDoc, type AutoParams, type AutoReport, type AutoshowDoc, type Knob, type Scene, type ShowType, type Suggestion } from "../auto/types.ts";
 import type { Show, StageObject } from "../show/types.ts";
 import { onAuto, sendToEngine } from "./engineBridge.ts";
 import { useApp } from "./store.ts";
@@ -44,6 +44,10 @@ function update(fn: (d: AutoshowDoc) => AutoshowDoc): void {
 
 export function setParams(patch: Partial<AutoParams>): void {
   update((d) => ({ ...d, params: { ...d.params, ...patch } }));
+}
+/** a control moved by hand: with AUTO on, it is taken from it */
+export function setKnob(k: Knob, v: number): void {
+  update((d) => ({ ...d, params: { ...d.params, [k]: v, ...(d.params.auto && !d.params.mine.includes(k) ? { mine: [...d.params.mine, k] } : {}) } }));
 }
 export function chooseType(type: ShowType): void {
   update((d) => ({ ...d, params: applyShowType(d.params, type) }));

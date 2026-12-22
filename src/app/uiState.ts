@@ -18,6 +18,8 @@ export interface DmxStatusInfo {
 
 export interface UiState {
   blackout: boolean;
+  /** white light only while its button is held */
+  white: boolean;
   /** "Blackout all outputs": send zeros on every DMX output, regardless of the engine */
   dmxPanic: boolean;
   /** effects speed multiplier (sent with master) */
@@ -34,6 +36,7 @@ export interface UiState {
 
 export const useUi = create<UiState>(() => ({
   blackout: false,
+  white: false,
   dmxPanic: false,
   fxSpeed: 1,
   engine: "loading",
@@ -50,6 +53,9 @@ export function holdBlackout(on: boolean): void {
   holding = on;
   if (on) before = useUi.getState().blackout;
   useUi.setState({ blackout: on || before });
+}
+export function holdWhite(on: boolean): void {
+  if (useUi.getState().white !== on) useUi.setState({ white: on });
 }
 export function toggleBlackout(): void {
   useUi.setState((s) => ({ blackout: !s.blackout }));

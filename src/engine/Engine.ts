@@ -23,6 +23,10 @@ import type { PlaybackStatus, ToEngine } from "./protocol.ts";
 import { RunningEffect, buildTargets } from "./effects.ts";
 import { Playback } from "./playback.ts";
 import type { PlaybackHost } from "./playback.ts";
+import { roleOf } from "../auto/rig.ts";
+
+const WHITE = [A.Dimmer, A.ColorR, A.ColorG, A.ColorB];
+const CLEAR = [A.ColorWheel, A.ColorSpin, A.CTC, A.UV, A.Strobe, A.Gobo, A.Gobo2, A.Prism, A.Macro];
 
 /** One tick result. Arrays are the engine's own buffers: copy them before the next tick. */
 export interface EngineFrameData {
@@ -99,6 +103,12 @@ export class Engine implements PlaybackHost {
   // ---- masters, tempo
   private grand = 1;
   private blackout = false;
+  private white = false;
+  /** 0..1: the white comes and goes with a short fade, it never flashes */
+  private whiteMix = 0;
+  /** elements that light the room, and the ones that go dark meanwhile (lasers and strobes) */
+  private whiteOn: Int32Array = new Int32Array(0);
+  private whiteOff: Int32Array = new Int32Array(0);
   private fxSpeed = 1;
   bpm = 120;
   /** optional generator drawn right after the defaults (see src/auto) */
@@ -233,6 +243,7 @@ export class Engine implements PlaybackHost {
       case "master":
         this.grand = Math.max(0, Math.min(1, msg.grand));
         this.blackout = !!msg.blackout;
+        this.white = !!msg.white;
         if (msg.fxSpeed !== undefined && Number.isFinite(msg.fxSpeed)) this.fxSpeed = Math.max(0, msg.fxSpeed);
         break;
       case "tempo": {
@@ -343,6 +354,15 @@ export class Engine implements PlaybackHost {
       }
     }
     this.highlight = new Int32Array(0);
+    const on: number[] = [], off: number[] = [];
+    for (const lf of layout.fixtures) {
+      const role = roleOf(lf.profile.kind);
+      if (!role || role === "smoke" || role === "screens") continue;
+      const to = role === "lasers" || role === "strobes" ? off : on;
+      for (let k = 0; k < lf.elementCount; k++) to.push(lf.elementBase + k);
+    }
+    this.whiteOn = Int32Array.from(on);
+    this.whiteOff = Int32Array.from(off);
     this.pmElems = new Int32Array(0);
     this.pmRgb = new Float32Array(0);
 
@@ -565,6 +585,20 @@ export class Engine implements PlaybackHost {
         out[b + A.ColorB] += (this.pmRgb[i * 3 + 2] - out[b + A.ColorB]) * amt;
         out[b + A.ColorWheel] = 0;
       }
+    }
+
+    // 8b. white while it is held: over everything, under the grand master and the blackout. Heads keep their aim
+    this.whiteMix = Math.max(0, Math.min(1, this.whiteMix + (this.white ? dt / 0.2 : -dt / 0.5)));
+    if (this.whiteMix > 0) {
+      const w = this.whiteMix * this.whiteMix * (3 - 2 * this.whiteMix);
+      for (const e of this.whiteOn) {
+        const b = e * L_STRIDE;
+        for (const c of WHITE) out[b + c] += (1 - out[b + c]) * w;
+        if (w < 0.3) continue;
+        for (const c of CLEAR) out[b + c] = 0;
+        out[b + A.Shutter] = out[b + A.Iris] = 1;
+      }
+      for (const e of this.whiteOff) out[e * L_STRIDE + A.Dimmer] *= 1 - w;
     }
 
     // 9. grand master & blackout on master intensity (pixels are scaled through element 0)

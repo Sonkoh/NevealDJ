@@ -151,6 +151,11 @@ MediaFx) so cues/effects control them like lights.
 - `roll.ts`: rate of the noise pulses (1/2/4/8 per beat); a roll that doubles is a build-up. `Director.expect` votes for the bar line of the drop
   (network, roll, phrase, silence); `hold` freezes and gathers just before it, `rage` opens everything for the first bars.
 - `few` (a couple of travelling beams) and `clap` (one group in one colour on claps that sound alone) also replace the patterns for a while.
+- Pulse: once firm, the grid of `analyzer.ts` changes tempo or phase only for the drums (`drums`); a melody in a break counts a quarter.
+- Slow crossfade (`Director.melt`, `Renderer.meltPlan`): every light has a turn on a wheel; more groups the darker the show.
+- `pilot.ts` (AUTO): controls = values of the user + pull of slow averages of the music. What is at 0 or in `mine` is not touched.
+- White while held: in the `Engine`, after everything and before grand master / blackout; lasers and strobes go dark.
+- Scene lock: `Director.view` is a frozen copy (prototype = the director) that the renderer reads instead; the director keeps listening underneath.
 - `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
 ### Aim calibration (src/viz/calibrate.ts, src/app/calibration.ts, CalibPanel)

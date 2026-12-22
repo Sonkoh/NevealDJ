@@ -38,7 +38,7 @@ export type ToEngine =
   | { t: "pb.pause"; cuelistId: string }
   | { t: "pb.fader"; cuelistId: string; level: number /* 0..1 */ }
   | { t: "pb.offAll" }
-  | { t: "master"; grand: number; blackout: boolean; fxSpeed?: number /* effect speed multiplier */ }
+  | { t: "master"; grand: number; blackout: boolean; white?: boolean /* everything that lights, in white */; fxSpeed?: number /* effect speed multiplier */ }
   | { t: "tempo"; bpm: number; /** performance.now()-based timestamp of a beat (for phase alignment), optional */ beatAt?: number }
   /** highlight/locate: elements forced to full white open, centred (attrs) */
   | { t: "highlight"; elems: Int32Array }

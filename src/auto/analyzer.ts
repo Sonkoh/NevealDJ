@@ -18,6 +18,10 @@ export const BANDS = 24;
 
 const ENV = 1024;
 const MASK = ENV - 1;
+/** how present the drums must be to move a firm grid */
+const DRUMS = 0.4;
+/** what a firm grid needs to change: votes for another tempo, votes for another phase; without drums a vote is worth less */
+const TEMPO_VOTES = 10, PHASE_VOTES = 30, NO_DRUMS = 0.25;
 const GROUPS = [30, 140, 500, 2500, 7000, 16000];
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 const wrap = (x: number): number => x - Math.round(x);
@@ -150,6 +154,9 @@ export class Analyzer {
   halfReady = false;
   /** beats heard with a sure grid: the tempo of a known song is not dropped in a passage without drums */
   private settled = 0;
+  /** 0..1: drums are carrying the pulse. A firm grid moves for them, and hardly for a melody in a break */
+  private drums = 0;
+  private quietTime = 0;
   private pattern = new Float32Array(48 * 5);
   private patternBar = 0;
   private patternPos = -1;
@@ -306,6 +313,10 @@ export class Analyzer {
     this.env[k] = low + 0.7 * mid + 0.4 * high;
     this.envBeat[k] = 1.6 * low + 0.6 * mid + 0.15 * high;
     this.fluxAvg += (this.env[k] - this.fluxAvg) * 0.01;
+    this.drums = this.drums * 0.9967 + (this.fired[0] && this.groups[0] > 0.6 ? 0.18 * (1 - this.drums) : 0);
+    // after a real silence another song may start: nothing is taken for granted
+    this.quietTime = this.silent ? this.quietTime + 0.01 : 0;
+    if (this.quietTime > 1.5) this.settled = 0;
 
     // ---- slow statistics used by the features
     const power = rms * rms;
@@ -406,22 +417,25 @@ export class Analyzer {
     const clear = this.silent ? 0 : clamp01(Math.max(this.acAt(L), this.acAt(2 * L), this.acAt(4 * L)) * 1.35);
     this.clarity += (clear - this.clarity) * 0.15;
     if (clear < 0.16) return; // no usable pulse: keep the current grid running
-    const ratio = best / this.bpm;
+    const ratio = best / this.bpm, firm = this.settled >= 24;
+    const free = firm && this.drums < DRUMS;
     if (Math.abs(ratio - 1) < 0.02) {
+      if (free) { this.tempoVotes = 0; return; }
       this.bpm += (best - this.bpm) * (this.settled < 8 || this.confidence > 0.4 ? 0.12 : 0.015);
       this.tempoVotes = 0;
       return;
     }
     // a different tempo must win consistently before the grid moves
-    if (Math.abs(best / (this.tempoCand || 1) - 1) < 0.02) this.tempoVotes++;
-    else this.tempoVotes = 1;
+    if (Math.abs(best / (this.tempoCand || 1) - 1) < 0.02) this.tempoVotes += free ? NO_DRUMS : 1;
+    else this.tempoVotes = free ? NO_DRUMS : 1;
     this.tempoCand = best;
     const octave = Math.abs(ratio - 2) < 0.05 || Math.abs(ratio - 0.5) < 0.02;
-    const need = this.confidence < 0.3 && this.settled < 8 ? 4 : octave ? 40 : this.confidence < 0.3 ? 24 : 14;
+    const need = this.confidence < 0.3 && this.settled < 8 ? 4 : firm ? (octave ? 60 : TEMPO_VOTES) : octave ? 40 : this.confidence < 0.3 ? 24 : 14;
     if (this.tempoVotes >= need && bs > this.combScore(this.bpm) * 1.12) {
       this.bpm = best;
       this.tempoVotes = 0;
       this.confidence *= 0.4;
+      this.settled = Math.min(this.settled, 12);
       this.phaseMiss = 99;
     }
   }
@@ -448,6 +462,7 @@ export class Analyzer {
     const contrast = this.silent ? 0 : clamp01((bs / (mean + 1e-6) - 1.6) / 3);
     this.confidence += (contrast * clamp01(this.clarity * 1.8) - this.confidence) * 0.06;
     if (contrast < 0.12) return;
+    const free = this.settled >= 24 && this.drums < DRUMS;
     // the flux peak trails the attack by about 18 ms (half of the analysis window)
     const phase = (best + 1.8) / P;
     // only the grid of half beats is decided here; which one is the beat, in downbeat.ts
@@ -456,9 +471,9 @@ export class Analyzer {
     const sure = contrast > 0.3 || this.settled < 8;
     if (Math.abs(err) < 0.12) {
       this.phaseMiss = 0;
-      this.beatPos += err * (sure ? 0.12 : 0.03);
-      this.bpm += err * this.bpm * (sure ? 0.0015 : 0.0002);
-    } else if ((this.phaseMiss += sure ? 1 : 0.2) > (this.confidence < 0.25 ? 6 : 16)) {
+      this.beatPos += err * (free ? 0.015 : sure ? 0.12 : 0.03);
+      this.bpm += err * this.bpm * (free ? 0 : sure ? 0.0015 : 0.0002);
+    } else if ((this.phaseMiss += (sure ? 1 : 0.2) * (free ? NO_DRUMS : 1)) > (this.settled >= 24 ? PHASE_VOTES : this.confidence < 0.25 ? 6 : 16)) {
       this.beatPos += err;
       this.phaseMiss = 0;
     }

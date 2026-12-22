@@ -148,7 +148,7 @@ export function startEngineClient(): () => void {
   const sendCuelists = (s: Show) => post({ t: "cuelists", cuelists: s.cuelists, executors: s.executors });
   const sendMaster = () => {
     const ui = useUi.getState();
-    post({ t: "master", grand: useApp.getState().show.settings.grandMaster, blackout: ui.blackout, fxSpeed: ui.fxSpeed });
+    post({ t: "master", grand: useApp.getState().show.settings.grandMaster, blackout: ui.blackout, white: ui.white, fxSpeed: ui.fxSpeed });
   };
   const sendTempo = (bpm: number, beatAt?: number) => post({ t: "tempo", bpm, beatAt });
 
@@ -169,7 +169,7 @@ export function startEngineClient(): () => void {
     tapBeatAt = null;
   });
   const unsubUi = useUi.subscribe((u, pu) => {
-    if (u.blackout !== pu.blackout || u.fxSpeed !== pu.fxSpeed) sendMaster();
+    if (u.blackout !== pu.blackout || u.white !== pu.white || u.fxSpeed !== pu.fxSpeed) sendMaster();
   });
 
   return () => {

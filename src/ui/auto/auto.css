@@ -33,6 +33,9 @@
 .nv-auto-group { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
 .nv-auto-group h4, .nv-auto-box h4 { margin: 0; font-size: 11px; font-weight: 600; color: var(--text-0); }
 .nv-auto-knob { display: grid; grid-template-columns: 112px minmax(0, 1fr) 38px; align-items: center; gap: 2px 8px; font-size: var(--fs-sm); }
+.nv-auto-knob.has-auto { grid-template-columns: 112px minmax(0, 1fr) 34px 16px; }
+.nv-auto-a { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: var(--ctl); color: var(--text-2); font-size: 10px; font-weight: 600; line-height: 16px; }
+.nv-auto-a.is-on { background: var(--accent); color: #fff; }
 .nv-auto-knob-label { color: var(--text-1); white-space: nowrap; }
 .nv-auto-knob-num { text-align: right; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--text-1); }
 .nv-auto-ends { grid-column: 2; display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--text-2); white-space: nowrap; }
@@ -52,6 +55,7 @@
 .nv-auto-clock b { font-size: 22px; line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-0); }
 .nv-auto-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .nv-auto-btns .nv-btn { justify-content: flex-start; min-width: 0; }
+.nv-auto-lock { width: 100%; justify-content: center; }
 .nv-auto-now { display: flex; align-items: center; gap: 7px; font-size: var(--fs-xs); min-width: 0; }
 .nv-auto-now small { color: var(--text-2); }
 .nv-auto-nowname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,9 +76,12 @@
 .nv-auto-scene .nv-auto-sec { margin: 0; width: 58px; text-align: center; padding: 1px 0; flex: none; }
 .nv-auto-scene .nv-iconbtn.is-active { color: var(--fam-intensity); }
 .nv-auto-note.is-warn { color: var(--warn); }
-.nv-auto-black { height: 34px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #000; color: var(--text-0); font: inherit; font-size: var(--fs-sm); font-weight: 600; touch-action: none; user-select: none; flex: none; }
-.nv-auto-black:hover { border-color: var(--text-2); }
-.nv-auto-black.is-on { background: var(--danger); border-color: var(--danger); color: #fff; }
+.nv-auto-holds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: none; }
+.nv-auto-hold { height: 34px; padding: 0 4px; line-height: 1.1; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #000; color: var(--text-0); font: inherit; font-size: var(--fs-sm); font-weight: 600; touch-action: none; user-select: none; flex: none; }
+.nv-auto-hold:hover { border-color: var(--text-2); }
+.nv-auto-hold.is-white { background: #e8e8ea; color: #1d1d1f; }
+.nv-auto-hold.is-on { background: var(--danger); border-color: var(--danger); color: #fff; }
+.nv-auto-hold.is-white.is-on { background: #fff; border-color: var(--accent); color: #000; box-shadow: 0 0 0 3px var(--accent-soft); }
 .nv-auto-transport { overflow-y: auto; }
 @media (max-width: 1060px) {
   .nv-auto-live { grid-template-columns: 236px minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); overflow: hidden; }

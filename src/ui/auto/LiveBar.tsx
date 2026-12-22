@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { answer, forgetEverything, laserCheck, runShow, setParams, setScenes, useAuto, useAutoDoc } from "../../app/autoshow.ts";
 import { sendToEngine } from "../../app/engineBridge.ts";
-import { holdBlackout } from "../../app/uiState.ts";
+import { holdBlackout, holdWhite } from "../../app/uiState.ts";
 import { useApp } from "../../app/store.ts";
 import { SHOW_KEYS, type AutoParams, type Knob, type Scene, type ShowKey, type Suggestion } from "../../auto/types.ts";
 import { useT } from "../../i18n/index.ts";
@@ -11,24 +11,24 @@ import { Meter, useReport } from "./Meter.tsx";
 const HINT: ShowKey[] = ["arc", "reserve", "fatigue", "darkness", "room", "variety"];
 const SEC_COLOR = ["#3a3a3c", "#5b7a99", "#3f7f55", "#b8791f", "#c2375a", "#6b56b0"];
 
-/** dark while it is pressed (mouse, touch, or Space / Enter with the focus on it) */
-function Blackout() {
+/** dark, or white, while it is pressed (mouse, touch, or Space / Enter with the focus on it) */
+function Hold({ kind, act }: { kind: "black" | "white"; act: (on: boolean) => void }) {
   const t = useT();
   const [on, setOn] = useState(false);
-  const hold = (v: boolean) => { setOn(v); holdBlackout(v); };
+  const hold = (v: boolean) => { setOn(v); act(v); };
   useEffect(() => {
-    // never leave the room dark if the release is lost
-    const off = () => { setOn(false); holdBlackout(false); };
+    // never leave the room like that if the release is lost
+    const off = () => { setOn(false); act(false); };
     window.addEventListener("blur", off);
     return () => { window.removeEventListener("blur", off); off(); };
-  }, []);
+  }, [act]);
   const key = (e: React.KeyboardEvent, v: boolean) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) hold(v); } };
   return (
-    <button type="button" className={"nv-auto-black" + (on ? " is-on" : "")} aria-pressed={on} data-tip={t("auto.blackTip")}
+    <button type="button" className={"nv-auto-hold is-" + kind + (on ? " is-on" : "")} aria-pressed={on} data-tip={t(`auto.${kind}Tip`)}
       onPointerDown={(e) => { if (e.button !== 0) return; hold(true); e.currentTarget.setPointerCapture(e.pointerId); }}
       onPointerUp={() => hold(false)} onPointerCancel={() => hold(false)} onLostPointerCapture={() => hold(false)}
       onKeyDown={(e) => key(e, true)} onKeyUp={(e) => key(e, false)} onBlur={() => hold(false)} onContextMenu={(e) => e.preventDefault()}>
-      {t("auto.black")}
+      {t("auto." + kind)}
     </button>
   );
 }
@@ -40,6 +40,8 @@ function Transport() {
   const scene = useAuto((s) => (s.running && s.report?.running ? s.report.scene : null));
   const recalled = useAuto((s) => !!s.report?.recalled);
   const riff = useAuto((s) => !!s.report?.riff);
+  const locked = useAuto((s) => !!s.report?.locked);
+  const melt = useAuto((s) => !!s.report?.melt);
   const few = useAuto((s) => s.report?.few ?? 0);
   const clap = useAuto((s) => !!s.report?.clapping);
   const moment = useAuto((s) => s.report?.moment ?? "warmup");
@@ -47,7 +49,7 @@ function Transport() {
   const drops = useAuto((s) => s.report?.drops ?? 0);
   const palette = useAuto((s) => s.report?.palette);
   const clock = (time >= 3600 ? Math.floor(time / 3600) + ":" : "") + String(Math.floor(time / 60) % 60).padStart(2, "0") + ":" + String(time % 60).padStart(2, "0");
-  const cmd = (c: "hit" | "next" | "like" | "dislike") => sendToEngine({ t: "auto.cmd", cmd: c });
+  const cmd = (c: "hit" | "next" | "like" | "dislike" | "lock" | "unlock") => sendToEngine({ t: "auto.cmd", cmd: c });
   return (
     <div className="nv-auto-transport">
       <Button variant={running ? "danger" : "primary"} size="md" icon={running ? "stop" : "play"} disabled={!running && !has} onClick={() => runShow(!running)}>
@@ -56,7 +58,10 @@ function Transport() {
       {running ? (
         <>
           <div className="nv-auto-clock"><b>{clock}</b><span>{t("auto.m." + moment)} · {t("auto.drops")}: {drops}</span></div>
-          <Blackout />
+          <div className="nv-auto-holds"><Hold kind="black" act={holdBlackout} /><Hold kind="white" act={holdWhite} /></div>
+          <Button size="sm" className="nv-auto-lock" icon={locked ? "lock" : "unlock"} active={locked} aria-pressed={locked} tip={t("auto.lockTip")} onClick={() => cmd(locked ? "unlock" : "lock")}>
+            {t(locked ? "auto.locked" : "auto.lock")}
+          </Button>
           <div className="nv-auto-btns">
             <Button size="sm" icon="zap" tip={t("auto.hitTip")} onClick={() => cmd("hit")}>{t("auto.hit")}</Button>
             <Button size="sm" icon="refresh" tip={t("auto.nextTip")} onClick={() => cmd("next")}>{t("auto.next")}</Button>
@@ -66,7 +71,7 @@ function Transport() {
           {scene && (
             <div className="nv-auto-now">
               <span className="nv-auto-pal">{palette?.map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-              <span className="nv-auto-nowname">{clap ? t("auto.clapNow") : few > 0 ? t("auto.fewNow") : riff ? t("auto.riffNow") : <>{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</>}</span>
+              <span className="nv-auto-nowname">{clap ? t("auto.clapNow") : few > 0 ? t("auto.fewNow") : melt ? t("auto.meltNow") : riff ? t("auto.riffNow") : <>{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</>}</span>
               <small>{t(recalled ? "auto.recalled" : "auto.invented")}</small>
             </div>
           )}

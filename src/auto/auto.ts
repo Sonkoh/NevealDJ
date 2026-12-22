@@ -6,13 +6,14 @@ import type { PatchLayout } from "../core/layout.ts";
 import type { Fixture } from "../show/types.ts";
 import { Analyzer } from "./analyzer.ts";
 import { Director } from "./director.ts";
+import { Pilot } from "./pilot.ts";
 import { Ear } from "./ear.ts";
 import { KICK, SongMemory } from "./memory.ts";
 import { TasteNet } from "./nets.ts";
 import { Renderer, type Venue } from "./renderer.ts";
 import { buildRig } from "./rig.ts";
 import { Advisor } from "./suggest.ts";
-import { SHOW_TYPES, type AutoParams, type AutoReport, type Scene, type SuggestionId } from "./types.ts";
+import { KNOBS, SHOW_TYPES, type AutoParams, type AutoReport, type Knob, type Scene, type SuggestionId } from "./types.ts";
 
 export type AutoMsg =
   | { t: "auto.params"; params: AutoParams }
@@ -24,7 +25,7 @@ export type AutoMsg =
   | { t: "auto.audio"; rate: number; analog?: boolean; port?: MessagePort }
   | { t: "auto.pcm"; pcm: Float32Array }
   | { t: "auto.noaudio" }
-  | { t: "auto.cmd"; cmd: "next" | "hit" | "like" | "dislike" | "restart" | "one" }
+  | { t: "auto.cmd"; cmd: "next" | "hit" | "like" | "dislike" | "restart" | "one" | "lock" | "unlock" }
   | { t: "auto.scene"; id: string }
   /** everything learned about the music is erased */
   | { t: "auto.forget" }
@@ -58,8 +59,13 @@ export class AutoShow {
   private kicks = new Uint8Array(4);
   private bassTop = 0;
   private quietFor = 0;
+  /** the controls as the user left them; the director gets them after AUTO */
+  private asked: AutoParams;
+  private readonly pilot = new Pilot();
+  private pilotT = 0;
 
   constructor(params: AutoParams, seed = (Math.random() * 2 ** 31) | 0) {
+    this.asked = params;
     this.director = new Director(params, new TasteNet(), seed);
     this.analyzer = new Analyzer(48000);
     this.prior();
@@ -87,7 +93,8 @@ export class AutoShow {
     switch (m.t) {
       case "auto.params": {
         const type = d.params.type;
-        d.params = m.params;
+        this.asked = m.params;
+        d.params = this.running ? this.pilot.apply(m.params) : m.params;
         if (type !== m.params.type) this.prior();
         break;
       }
@@ -111,8 +118,10 @@ export class AutoShow {
           this.advisor.reset();
           this.hist.fill(0);
           this.renderer?.clear();
+          this.pilot.reset();
         }
         this.running = m.on;
+        if (!m.on) d.params = this.asked;
         break;
       case "auto.audio":
         this.memory.stop();
@@ -150,6 +159,7 @@ export class AutoShow {
       }
       case "auto.cmd":
         if (m.cmd === "one") this.setOne();
+        else if (m.cmd === "lock" || m.cmd === "unlock") d.lock(m.cmd === "lock" && this.running);
         else if (m.cmd === "hit") d.forceDrop(this.beat);
         else if (m.cmd === "restart") { d.reset(); this.advisor.reset(); this.hist.fill(0); }
         else {
@@ -259,10 +269,20 @@ export class AutoShow {
       this.beat += Math.abs(err) > 0.35 ? err : err * Math.min(1, dt * 9);
     }
     this.mix = Math.max(0, Math.min(1, this.mix + (this.running ? dt * 1.5 : -dt * 1.5)));
+    this.pilotT += dt;
+    if (this.running && this.asked.auto && this.pilotT >= 0.1) {
+      // in silence, and with the scene locked, the hands stay still
+      if (!a.silent && !d.view) {
+        const e = d.ear;
+        this.pilot.hear(this.pilotT, { tension: e[0], energy: e[2], robotic: e[3], rhythmic: e[4], melodic: e[5], vocal: e[6], aggressive: e[7], calm: d.quiet });
+        d.params = this.pilot.apply(this.asked);
+      }
+      this.pilotT = 0;
+    }
     if (this.running && r) {
       d.tick(dt, a, this.beat, a.barOffset, r.lit, r.light);
     }
-    if (this.active && r) r.render(out, now, dt, this.beat, a.barOffset, d, a, this.mix * this.mix);
+    if (this.active && r) r.render(out, now, dt, this.beat, a.barOffset, d.view ?? d, a, this.mix * this.mix);
     this.slow += dt;
     if (this.slow >= 1) {
       if (this.running) {
@@ -301,7 +321,7 @@ export class AutoShow {
         bass: a.groups[0], brightness: f[11], density: Math.min(1, f[13] * 0.4 + f[14] * 0.4 + f[15] * 0.4), repetition: a.repetition, syncopation: a.syncopation,
       },
       show: { energy: d.energy, arc: d.arc, tension: d.section === "build" ? Math.max(0.3, e[0]) : e[0], reserve: d.reserve, fatigue: d.fatigue, novelty: d.novelty, contrast: d.contrast, darkness: d.dark, room: r?.room ?? 0, variety: d.rep.variety() },
-      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, few: d.few, riff: d.riff !== null, clapping: d.clapping, blackout: d.blackout, palette: d.colors,
+      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, few: (d.view ?? d).few, riff: (d.view ?? d).riff !== null, melt: (d.view ?? d).melt !== null, clapping: (d.view ?? d).clapping, locked: d.view !== null, knobs: this.running && this.asked.auto ? (Object.fromEntries(KNOBS.map((k) => [k, d.params[k]])) as Record<Knob, number>) : null, blackout: d.blackout, palette: d.colors,
       suggestions: this.advisor.active, history: this.hist.slice(), lit: r?.lit ?? 0, drops: d.drops,
     };
   }

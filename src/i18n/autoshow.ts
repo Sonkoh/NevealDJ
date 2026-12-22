@@ -2,7 +2,7 @@
 import { registerMessages } from "./index.ts";
 
 registerMessages("es", {
-  "auto.start": "Iniciar show", "auto.stop": "Detener show", "auto.black": "Mantén para apagar", "auto.blackTip": "Todo a oscuras mientras lo mantienes presionado", "auto.hit": "Golpe", "auto.hitTip": "Lanza un drop ahora mismo", "auto.next": "Otra escena", "auto.nextTip": "Cambia de escena ahora",
+  "auto.start": "Iniciar show", "auto.stop": "Detener show", "auto.black": "Mantén: negro", "auto.white": "Mantén: blanco", "auto.whiteTip": "Todo en blanco fijo mientras lo mantienes presionado, para los aplausos. Láseres y estrobos se apagan. Si apagas a la vez, manda el negro", "auto.blackTip": "Todo a oscuras mientras lo mantienes presionado", "auto.lock": "Bloquear escena", "auto.locked": "Escena bloqueada", "auto.lockTip": "La escena actual sigue latiendo con la música, pero no cambia: ni figura, ni colores, ni apagones, aunque venga un drop. Pulsa otra vez para soltarla", "auto.hit": "Golpe", "auto.hitTip": "Lanza un drop ahora mismo", "auto.next": "Otra escena", "auto.nextTip": "Cambia de escena ahora",
   "auto.like": "Me gusta", "auto.likeTip": "Guarda esta escena y hará más como ella", "auto.dislike": "No me gusta", "auto.dislikeTip": "Quita esta escena y hará menos como ella",
   "auto.noRig": "No hay luces en el show", "auto.noRigBody": "Añádelas en Construir o carga el show de demostración desde Archivo.",
   "auto.startHint": "Elige de dónde viene la música e inicia el show.",
@@ -14,6 +14,9 @@ registerMessages("es", {
   "auto.k.intensity": "Intensidad", "auto.k.brightness": "Brillo", "auto.k.darkness": "Oscuridad", "auto.k.speed": "Velocidad", "auto.k.sync": "Sincronización", "auto.k.inhuman": "Inhumanidad", "auto.k.repeat": "Repetibilidad", "auto.k.focus": "Foco", "auto.k.symmetry": "Simetría", "auto.k.few": "Pocas luces", "auto.fewNow": "Pocas luces en movimiento", "auto.clapNow": "Luz con las palmas", "auto.k.ambient": "Luz del salón",
   "auto.k.colorVar": "Variación de color", "auto.k.colorRate": "Ritmo de color", "auto.k.contrast": "Contraste", "auto.k.strobe": "Estrobo", "auto.k.blinder": "Cegadoras", "auto.k.haze": "Humo",
   "auto.e.sync": "Suave|Clavada", "auto.e.inhuman": "Humano|Imposible a mano", "auto.e.repeat": "Improvisado|Siempre igual", "auto.e.focus": "Escenario|Público", "auto.e.symmetry": "Libre|En espejo", "auto.e.ambient": "Solo el show|Iluminado", "auto.e.colorVar": "Un solo color|Libre",
+  "auto.pilotTip": "La música mueve los controles por ti, alrededor de donde los dejaste. Si tocas uno, pasa a ser tuyo. Lo que está a 0 sigue a 0", "auto.pilotOne": "Lo mueve la música. Pulsa para quedártelo", "auto.pilotMine": "Lo llevas tú. Pulsa para devolverlo a AUTO",
+  "auto.k.melt": "Fundidos", "auto.meltNow": "Fundido suave entre luces",
+  "auto.h.melt": "Con qué frecuencia unas luces se van apagando poco a poco mientras otras se encienden, sobre todo en las partes calmas",
   "auto.k.riff": "Frases", "auto.riffNow": "Frase con el ritmo",
   "auto.h.riff": "Con qué frecuencia las luces tocan una frase de dos compases, con golpes, respuestas y silencios sobre los acentos de la canción, y la repiten",
   "auto.h.few": "Con qué frecuencia se quedan solo unos pocos haces moviéndose en la oscuridad. No ocurre si la oscuridad está a cero",
@@ -75,7 +78,7 @@ registerMessages("es", {
 });
 
 registerMessages("en", {
-  "auto.start": "Start show", "auto.stop": "Stop show", "auto.black": "Hold for blackout", "auto.blackTip": "Everything goes dark while you hold it", "auto.hit": "Hit", "auto.hitTip": "Fire a drop right now", "auto.next": "New scene", "auto.nextTip": "Change scene now",
+  "auto.start": "Start show", "auto.stop": "Stop show", "auto.black": "Hold: black", "auto.white": "Hold: white", "auto.whiteTip": "Everything in steady white while you hold it, for the applause. Lasers and strobes go dark. If you hold black too, black wins", "auto.blackTip": "Everything goes dark while you hold it", "auto.lock": "Lock scene", "auto.locked": "Scene locked", "auto.lockTip": "The current scene keeps beating with the music but does not change: same figure, colours and no blackouts, even if a drop comes. Press again to release it", "auto.hit": "Hit", "auto.hitTip": "Fire a drop right now", "auto.next": "New scene", "auto.nextTip": "Change scene now",
   "auto.like": "Like", "auto.likeTip": "Keeps this scene and makes more like it", "auto.dislike": "Dislike", "auto.dislikeTip": "Removes this scene and makes fewer like it",
   "auto.noRig": "There are no lights in the show", "auto.noRigBody": "Add them in Build or load the demo show from File.",
   "auto.startHint": "Choose where the music comes from and start the show.",
@@ -86,6 +89,9 @@ registerMessages("en", {
   "auto.k.intensity": "Intensity", "auto.k.brightness": "Brightness", "auto.k.darkness": "Darkness", "auto.k.speed": "Speed", "auto.k.sync": "Sync", "auto.k.inhuman": "Inhumanity", "auto.k.repeat": "Repetition", "auto.k.focus": "Focus", "auto.k.symmetry": "Symmetry", "auto.k.few": "Few lights", "auto.fewNow": "Few lights, moving", "auto.clapNow": "Light on the claps", "auto.k.ambient": "Room light",
   "auto.k.colorVar": "Colour variation", "auto.k.colorRate": "Colour pace", "auto.k.contrast": "Contrast", "auto.k.strobe": "Strobe", "auto.k.blinder": "Blinders", "auto.k.haze": "Smoke",
   "auto.e.sync": "Loose|Exact", "auto.e.inhuman": "Human|Impossible by hand", "auto.e.repeat": "Improvised|Always the same", "auto.e.focus": "Stage|Audience", "auto.e.symmetry": "Free|Mirrored", "auto.e.ambient": "Show only|Lit", "auto.e.colorVar": "One colour|Free",
+  "auto.pilotTip": "The music moves the controls for you, around where you left them. Touch one and it is yours. What is at 0 stays at 0", "auto.pilotOne": "Moved by the music. Press to take it", "auto.pilotMine": "You have it. Press to give it back to AUTO",
+  "auto.k.melt": "Crossfades", "auto.meltNow": "Slow crossfade between lights",
+  "auto.h.melt": "How often some lights go out little by little while others come on, mostly in the calm parts",
   "auto.k.riff": "Phrases", "auto.riffNow": "Playing a phrase",
   "auto.h.riff": "How often the lights play a two-bar phrase, with hits, answers and silences on the accents of the song, and repeat it",
   "auto.h.few": "How often only a few beams stay on, moving in the dark. It does not happen with darkness at zero",

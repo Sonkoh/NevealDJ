@@ -1,15 +1,15 @@
 import { useMemo } from "react";
-import { chooseType, editArea, laserCheck, setParams, useAutoDoc } from "../../app/autoshow.ts";
+import { chooseType, editArea, laserCheck, setKnob, setParams, useAuto, useAutoDoc } from "../../app/autoshow.ts";
 import { useApp } from "../../app/store.ts";
 import { PALETTES, ROLES, SHOW_TYPES, type AutoParams, type Knob, type Moment, type ShowType } from "../../auto/types.ts";
 import { useT } from "../../i18n/index.ts";
 import { Button, ColorSwatch, Fader, Field, IconButton, NumberField, Panel, Select, Toggle } from "../common/index.ts";
 
 const ENDS: Knob[] = ["sync", "inhuman", "repeat", "focus", "symmetry", "ambient", "colorVar"];
-const HINTS: Knob[] = [...ENDS, "darkness", "few", "riff"];
+const HINTS: Knob[] = [...ENDS, "darkness", "few", "melt", "riff"];
 const GROUPS: { id: string; color: string; knobs: Knob[] }[] = [
   { id: "energy", color: "var(--fam-gobo)", knobs: ["intensity", "speed"] },
-  { id: "light", color: "var(--fam-intensity)", knobs: ["brightness", "darkness", "few", "ambient", "contrast"] },
+  { id: "light", color: "var(--fam-intensity)", knobs: ["brightness", "darkness", "few", "melt", "ambient", "contrast"] },
   { id: "music", color: "var(--fam-beam)", knobs: ["sync", "riff", "repeat"] },
   { id: "space", color: "var(--fam-position)", knobs: ["focus", "symmetry", "inhuman"] },
   { id: "color", color: "var(--fam-color)", knobs: ["colorVar", "colorRate"] },
@@ -20,11 +20,14 @@ const MOMENTS: Moment[] = ["auto", "warmup", "build", "peak", "release", "closin
 function Row({ k, p, color }: { k: Knob; p: AutoParams; color: string }) {
   const t = useT();
   const ends = ENDS.includes(k) ? t("auto.e." + k).split("|") : null;
+  const auto = p.auto && !p.mine.includes(k);
+  const live = useAuto((s) => (auto && s.running && s.report?.knobs ? Math.round(s.report.knobs[k] * 100) / 100 : null)), value = live ?? p[k];
   return (
-    <div className="nv-auto-knob" data-tip={HINTS.includes(k) ? t("auto.h." + k) : undefined}>
+    <div className={"nv-auto-knob" + (p.auto ? " has-auto" : "")} data-tip={HINTS.includes(k) ? t("auto.h." + k) : undefined}>
       <span className="nv-auto-knob-label">{t("auto.k." + k)}</span>
-      <Fader value={p[k]} onChange={(v) => setParams({ [k]: Math.round(v * 100) / 100 })} thickness={18} color={color} resetValue={(SHOW_TYPES[p.type][k] as number | undefined) ?? 0.5} />
-      <span className="nv-auto-knob-num">{Math.round(p[k] * 100)}%</span>
+      <Fader value={value} onChange={(v) => setKnob(k, Math.round(v * 100) / 100)} thickness={18} color={color} resetValue={(SHOW_TYPES[p.type][k] as number | undefined) ?? 0.5} />
+      <span className="nv-auto-knob-num">{Math.round(value * 100)}%</span>
+      {p.auto && <button type="button" className={"nv-auto-a" + (auto ? " is-on" : "")} aria-pressed={auto} aria-label={`AUTO: ${t("auto.k." + k)}`} data-tip={t(auto ? "auto.pilotOne" : "auto.pilotMine")} onClick={() => setParams({ mine: auto ? [...p.mine, k] : p.mine.filter((x) => x !== k), ...(auto ? { [k]: value } : {}) })}>A</button>}
       {ends && <span className="nv-auto-ends"><i>{ends[0]}</i><i>{ends[1]}</i></span>}
     </div>
   );
@@ -58,7 +61,9 @@ export function ManualPanel() {
   const stage = useApp((s) => s.show.stage), fixtures = useApp((s) => s.show.fixtures), profiles = useApp((s) => s.show.profiles);
   const lasers = useMemo(() => laserCheck({ stage, fixtures, profiles }), [stage, fixtures, profiles]);
   return (
-    <Panel title={t("auto.manual")} icon="sliders" fill>
+    <Panel title={t("auto.manual")} icon="sliders" fill actions={
+      <Button size="sm" className="nv-auto-pilot" active={p.auto} aria-pressed={p.auto} tip={t("auto.pilotTip")} onClick={() => setParams({ auto: !p.auto, mine: [] })}>AUTO</Button>
+    }>
       <div className="nv-auto-col">
         <Field label={t("auto.type")}>
           <Select value={p.type} options={(Object.keys(SHOW_TYPES) as ShowType[]).map((v) => ({ value: v, label: t("auto.t." + v) }))} onChange={chooseType} />

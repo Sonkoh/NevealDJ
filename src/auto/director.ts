@@ -109,6 +109,9 @@ export class Director {
   riff: Riff | null = null;
   riffBeat = 0;
   private riffSoft = false;
+  /** the light passes slowly from some lights to others: groups that take turns, and beats that each one lasts */
+  melt: { seed: number; beat: number; groups: number; turn: number; end: number } | null = null;
+  private meltRest = 0;
   private readonly accents = new Accents();
   private readonly riffs = new Map<Section, Riff>();
   private lastHope = -99;
@@ -116,6 +119,9 @@ export class Director {
   /** 0..1 the last instant before an expected drop: movement freezes and lights leave, to make it bigger */
   hold = 0;
   private motif: Scene | null = null;
+  /** the scene is locked by hand: the director keeps listening, but the lights see this frozen copy of it */
+  view: Director | null = null;
+  readonly locked: boolean = false;
   private off = 0;
   private hopeEar = -1;
   private hopeRoll = -1;
@@ -160,12 +166,29 @@ export class Director {
     this.rand = mulberry(seed);
   }
 
+  /** freeze the look that is on stage (it keeps beating), or let it go: the next change comes on the next "1" */
+  lock(on: boolean): void {
+    if (!on) {
+      if (this.view) this.pendingScene = true;
+      this.view = null;
+      return;
+    }
+    const v = this.view ?? this;
+    // everything that is not frozen here (controls, scene, colours) is still read from the director itself
+    this.view = Object.assign(Object.create(this) as Director, {
+      locked: true, section: v.section, sectionBeat: v.sectionBeat, sectionTime: v.sectionTime, quiet: v.quiet, energy: v.energy, ear: v.ear.slice(),
+      few: v.few, fewSeed: v.fewSeed, fewBeat: v.fewBeat, riff: v.riff, riffBeat: v.riffBeat, melt: v.melt, rage: Math.min(v.rage, 0.45),
+      hit: 0, hold: 0, blackout: false, climb: 0, rollRate: 0, clap: 0, clapping: false, dropIn: 0, dropSure: false,
+    });
+  }
+
   reset(): void {
+    this.view = null;
     this.elapsed = 0; this.drops = 0; this.lastDrop = -1e9; this.reserve = 0.5; this.fatigue = 0; this.novelty = 0;
     this.section = "calm"; this.sectionTime = 0; this.scene = null; this.rep.recent.length = 0; this.hit = 0; this.blackout = false;
     this.dark = this.params.darkness; this.armed = 0; this.probs.fill(0); this.ear.fill(0); this.paletteTime = 0; this.bo = 0;
     this.planDrop = this.planBreak = this.dropCheck = -1; this.planHole = [-1, -1]; this.planSure = this.planWrong = this.dropSure = false; this.planned = 0;
-    this.climb = this.rollRate = this.rage = this.rollStep = this.peak = 0; this.phrase.fill(0); this.riff = null; this.riffs.clear(); this.accents.reset(); this.lastHope = -99; this.ripe = this.hold = 0; this.motif = null; this.hope = this.hopeEar = this.hopeRoll = this.hopeGap = -1;
+    this.climb = this.rollRate = this.rage = this.rollStep = this.peak = 0; this.phrase.fill(0); this.riff = this.melt = null; this.meltRest = 0; this.riffs.clear(); this.accents.reset(); this.lastHope = -99; this.ripe = this.hold = 0; this.motif = null; this.hope = this.hopeEar = this.hopeRoll = this.hopeGap = -1;
     this.clap = 0; this.clapping = false; this.lastClap = -99; this.few = 0; this.fewRest = 0; this.quiet = 0; this.kickP.fill(0); this.gaps.fill(0); this.breath = 0; this.breathRest = 0; this.built = 0;
   }
 
@@ -365,9 +388,21 @@ export class Director {
     if (s === "build") this.armed = 30;
     this.pendingScene = true;
     this.few = 0;
-    this.riff = null;
-    this.chooseFew(this.sectionBeat, true);
+    this.riff = this.melt = null;
+    this.chooseMelt(this.sectionBeat);
+    if (!this.melt) this.chooseFew(this.sectionBeat, true);
     this.chooseRiff(beat, true);
+  }
+
+  /** should the light flow now from some lights to others? It belongs to the calm music, and to some long grooves */
+  private chooseMelt(beat: number): void {
+    const p = this.params, s = this.section, soft = s === "calm" || s === "break" || this.quiet > 0.5;
+    if (p.melt < 0.01 || this.meltRest > this.elapsed || s === "drop" || s === "build" || s === "silence" || p.darkness < 0.03) return;
+    if (this.rand() >= p.melt * (soft ? 1.1 : 0.35)) return;
+    const seed = Math.floor(this.rand() * 2 ** 31);
+    // the darker the show, the fewer the lights that share each moment
+    const groups = Math.max(2, Math.min(9, Math.round(1.7 / (1.02 - p.darkness))));
+    this.melt = { seed, beat, groups, turn: (soft && groups < 5 ? 8 : 4) * (p.speed < 0.3 ? 2 : 1), end: beat + (soft ? 64 : 32) };
   }
 
   /** should the lights play a sentence now? It needs a couple of repetitions of the song to know its accents */
@@ -375,7 +410,7 @@ export class Director {
     const p = this.params, s = this.quiet > 0.5 ? "break" : this.sceneSection(), soft = s === "calm" || s === "break";
     this.riff = null;
     this.riffSoft = soft;
-    if (this.few > 0 || p.riff < 0.01 || p.sync < 0.35 || this.dark > p.darkness + 0.22 || (p.darkness < 0.08)) return;
+    if (this.few > 0 || this.melt || p.riff < 0.01 || p.sync < 0.35 || this.dark > p.darkness + 0.22 || (p.darkness < 0.08)) return;
     // the first bars of a drop belong to the explosion
     if ((fresh && !soft) || this.rage > 0.6) return;
     const odds = s === "groove" ? 1.25 : s === "drop" ? 1.1 : soft ? 0.8 : 0.9;
@@ -436,6 +471,7 @@ export class Director {
     this.armed = 1;
     this.enter("drop", beat, true);
     this.hit = this.rage = 1;
+    if (this.view) this.view.hit = 1;
   }
 
   /** every engine tick. `lit` = fraction of lights on, `light` = mean level of the last frame */
@@ -542,19 +578,29 @@ export class Director {
     const newBar = bar !== this.lastBar;
     this.lastBar = bar;
     this.paletteTime += dt;
+    if (this.view && this.scene) {
+      this.view.hit *= Math.exp(-dt * 1.6);
+      if (p.palette !== this.asked || (p.palette === "custom" && this.custom !== p.colors)) this.choosePalette(a);
+      return;
+    }
     const now = this.section === "drop" || p.sync < 0.4 || a.confidence < 0.25;
     if (!this.scene || (this.pendingScene && (now || newBar))) this.change(beat);
     // the second phrase of a drop keeps its figure and changes a single thing; so do most long grooves
     else if (newBar && (this.section === "drop" || this.section === "groove") && this.params.repeat < 0.97 && bar > Math.floor((this.sceneBeat - barOffset) / 4) && (bar - Math.round((this.sectionBeat - barOffset) / 4)) % (this.section === "drop" ? 8 : 16) === 0 && this.rand() < 0.8) this.evolve(beat);
     else if (newBar && this.novelty >= 1 && (((bar - Math.floor((this.sectionBeat - barOffset) / 4)) % 4) + 4) % 4 === 0) this.change(beat);
-    if (this.few > 0) {
+    const phrase = newBar && (((bar - Math.round((this.sectionBeat - barOffset) / 4)) % 4) + 4) % 4 === 0;
+    if (this.melt) {
+      if (newBar && beat >= this.melt.end - 0.5) { this.melt = null; this.meltRest = this.elapsed + 10; }
+    } else if (phrase && this.few === 0 && !this.riff) this.chooseMelt(Math.floor((beat - barOffset) / 4) * 4 + barOffset);
+    if (this.melt) this.few = 0;
+    else if (this.few > 0) {
       // a build-up gathers lights as the tension grows
       if (this.section === "build") {
         const q = Math.max(0, (this.ear[0] - 0.45) / 0.4);
         this.few = q >= 1 || this.dropSure && this.dropIn < 8 ? 0 : this.fewBase + Math.round(q * 5);
       }
       if (this.few === 0 || (newBar && (beat >= this.fewEnd - 0.5 || this.dark > p.darkness + 0.08 + 0.16 * p.few))) { this.few = 0; this.fewRest = this.elapsed + (this.section === "break" || this.section === "calm" ? 6 : 14) * (1.6 - p.few); }
-    } else if (newBar && (((bar - Math.round((this.sectionBeat - barOffset) / 4)) % 4) + 4) % 4 === 0) this.chooseFew(Math.floor((beat - barOffset) / 4) * 4 + barOffset, false);
+    } else if (phrase) this.chooseFew(Math.floor((beat - barOffset) / 4) * 4 + barOffset, false);
     if (this.few > 0) this.riff = null;
     else if (newBar) {
       const n = bar - Math.round((this.sectionBeat - barOffset) / 4);
@@ -586,6 +632,13 @@ export class Director {
   change(beat: number, force?: Scene): void {
     this.pendingScene = false;
     const p = this.params;
+    if (this.view) {
+      // another scene asked by hand: the new one is the locked one
+      this.few = 0; this.riff = this.melt = null; this.view = null;
+      this.change(beat, force);
+      this.lock(true);
+      return;
+    }
     // the figure of the first drop is the signature of the night: it comes back changed in one thing
     if (!force && this.section === "drop" && this.motif && p.repeat > 0.15 && p.repeat < 0.97 && this.rand() < 0.35 + 0.4 * p.repeat) {
       this.scene = this.motif;
