@@ -3,6 +3,7 @@
 Controlador de iluminación DMX y pantallas con visualizador 3D en tiempo real. Es una app de escritorio hecha con Tauri 2, TypeScript y Rust.
 
 - **Construir:** armas el escenario (truss, tarimas, pantallas LED, público) y agregas equipos reales de cualquier marca, tomados de la Open Fixture Library (653 modelos). Además hay 16 genéricos Neveal.
+- **Asistente de sala** (Construir → Asistente): dibujas la habitación, haces una lista de lo que tienes sin colocarlo y eliges entre propuestas de distribución según lo que buscas (fiesta, concierto, boda, charla o vídeo).
 - **Programar:** controlas las luces con valores reales (colores, grados, Hz, gobos, prismas) en vez de canales 0–255. Puedes seleccionar por FID (`1 thru 10 + 15`), apuntar luces a un punto del escenario, usar 21 plantillas de efectos y abanicos, y guardar presets.
 - **Show:** cue lists con tracking, executors con fader y GO/ATRÁS/FLASH, una grilla de lanzamiento, TAP de tempo, gran master y blackout.
 - **Media:** pantallas LED con videos, imágenes y generadores, capas y FX. Se envían a pantalla completa en otros monitores y sirven como fuente de pixel mapping.
@@ -37,7 +38,7 @@ Para probar todo sin armar nada, usa **Archivo → Cargar show de demostración*
 
 ```bash
 npm run typecheck                                       # TypeScript
-node --test "tests/engine/*.test.ts" "tests/viz/*.test.ts"   # tests del motor y la cinemática
+node --test "tests/engine/*.test.ts" "tests/viz/*.test.ts" "tests/planner/*.test.ts"   # tests del motor y la cinemática
 cd src-tauri && cargo test                              # tests de salida DMX
 npm run library -- --ofl <ruta-a-open-fixture-library>  # regenerar la librería de equipos
 ```

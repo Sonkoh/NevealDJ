@@ -34,7 +34,7 @@ export function builtinEntries(): LibraryEntry[] {
 }
 
 let indexPromise: Promise<LibraryEntry[]> | null = null;
-function libraryIndex(): Promise<LibraryEntry[]> {
+export function libraryIndex(): Promise<LibraryEntry[]> {
   indexPromise ??= loadLibraryIndex().catch((e: unknown) => {
     indexPromise = null;
     throw e;

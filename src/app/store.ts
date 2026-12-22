@@ -50,6 +50,20 @@ export interface AppState {
 
 const HISTORY_LIMIT = 200;
 
+/**
+ * The planner draft (room, equipment list) is not undoable: undo / redo only restores what the
+ * planner had placed in the scene at that point.
+ */
+function keepPlan(target: Show, current: Show): Show {
+  if (!current.planner || target.planner === current.planner) return target;
+  const was = target.planner?.applied;
+  const now = current.planner.applied;
+  if (!was && !now) return { ...target, planner: current.planner };
+  // ids that do not exist in the restored scene are ignored when a proposal is applied again
+  const applied = { template: "frontal" as const, stage: [], groups: {}, ...was, fixtures: { ...now?.fixtures, ...was?.fixtures } };
+  return { ...target, planner: { ...current.planner, applied } };
+}
+
 export const useApp = create<AppState>((set, get) => ({
   show: createEmptyShow(),
   filePath: null,
@@ -80,14 +94,14 @@ export const useApp = create<AppState>((set, get) => ({
     const { past, show, future } = get();
     const entry = past[past.length - 1];
     if (!entry) return;
-    set({ show: entry.show, past: past.slice(0, -1), future: [{ show, label: entry.label }, ...future], dirty: true });
+    set({ show: keepPlan(entry.show, show), past: past.slice(0, -1), future: [{ show, label: entry.label }, ...future], dirty: true });
   },
 
   redo() {
     const { past, show, future } = get();
     const entry = future[0];
     if (!entry) return;
-    set({ show: entry.show, future: future.slice(1), past: past.concat({ show, label: entry.label }), dirty: true });
+    set({ show: keepPlan(entry.show, show), future: future.slice(1), past: past.concat({ show, label: entry.label }), dirty: true });
   },
 
   setSelection(sel) {

@@ -1,0 +1,71 @@
+/* Room planner (Build workspace, assistant tab) */
+.nv-plan { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.nv-plan-steps { flex: none; display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+.nv-plan-step { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--text-1); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.nv-plan-step:hover { color: var(--text-0); background: var(--bg-3); }
+.nv-plan-step b { font-size: 10px; color: var(--text-2); }
+.nv-plan-step.is-active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+.nv-plan-step.is-active b { color: var(--accent-2); }
+.nv-plan-count { font-size: 10px; font-family: var(--mono); color: var(--text-2); }
+.nv-plan-body { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 12px; }
+.nv-plan-body > * { flex: none; }
+.nv-plan-foot { flex: none; display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.nv-plan-foot .nv-btn { flex: 1; }
+.nv-plan-note { font-size: var(--fs-xs); color: var(--text-1); line-height: 1.45; }
+.nv-plan-row { display: flex; gap: 6px; }
+.nv-plan-featrow { display: flex; align-items: center; gap: 8px; padding: 7px 9px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm); font-size: var(--fs-sm); }
+.nv-plan-featrow .nv-num { flex: 1; }
+.nv-plan-toggles { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+
+.nv-plan-room { width: 100%; max-width: 420px; align-self: center; aspect-ratio: 1; background: var(--bg-0); border: 1px solid var(--line); border-radius: var(--radius); touch-action: none; user-select: none; }
+.nv-plan-floor { fill: var(--bg-2); }
+.nv-plan-grid { stroke: var(--line); }
+.nv-plan-wall { stroke: var(--text-1); }
+.nv-plan-wall.is-open { stroke: var(--line-2); }
+.nv-plan-label { fill: var(--text-2); text-anchor: middle; pointer-events: none; }
+.nv-plan-dim { fill: var(--text-0); text-anchor: middle; font-family: var(--mono); pointer-events: none; }
+.nv-plan-edge { stroke: transparent; }
+.nv-plan-edge.is-x { cursor: ew-resize; }
+.nv-plan-edge.is-y { cursor: ns-resize; }
+.nv-plan-edge:hover { stroke: rgba(124, 92, 255, 0.35); }
+.nv-plan-handle { fill: var(--accent); cursor: nwse-resize; }
+.nv-plan-feature { fill: var(--text-2); stroke: var(--bg-0); cursor: grab; }
+.nv-plan-feature.is-door { fill: var(--warn); }
+.nv-plan-feature.is-selected { stroke: #fff; }
+
+.nv-plan-quick { display: flex; flex-wrap: wrap; gap: 5px; }
+.nv-plan-quick button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--text-0); font-size: 11.5px; }
+.nv-plan-quick button:hover { background: var(--bg-3); border-color: var(--accent); }
+.nv-plan-quick .nv-icon { color: var(--accent-2); }
+.nv-plan-quick .is-stage .nv-icon { color: var(--fam-media); }
+.nv-plan-results { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.nv-plan-results .nv-build-fxrow { padding-left: 8px; }
+.nv-plan-list { display: flex; flex-direction: column; gap: 4px; }
+.nv-plan-item { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.nv-plan-item-main { display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 8px; }
+.nv-plan-item-main > .nv-icon { flex: none; color: var(--text-2); margin-right: 5px; }
+.nv-plan-item-name { flex: 1; min-width: 0; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-plan-item-size { padding: 6px 8px 8px; border-top: 1px solid var(--line); }
+.nv-plan-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 10px; text-align: center; color: var(--text-1); font-size: var(--fs-sm); border: 1px dashed var(--line-2); border-radius: var(--radius); }
+
+.nv-plan-card { display: flex; flex-direction: column; gap: 7px; padding: 8px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--radius); }
+.nv-plan-card.is-applied { border-color: var(--ok); }
+.nv-plan-card-view { display: block; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--bg-0); overflow: hidden; }
+.nv-plan-card-view:hover { outline: 1px solid var(--accent); }
+.nv-plan-card header { display: flex; align-items: center; gap: 7px; }
+.nv-plan-card p { margin: 0; font-size: var(--fs-xs); color: var(--text-1); line-height: 1.4; }
+.nv-plan-score { margin-left: auto; font-family: var(--mono); font-weight: 700; color: var(--accent-2); }
+.nv-plan-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 10.5px; color: var(--text-1); }
+.nv-plan-metrics i { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: var(--bg-4); overflow: hidden; }
+.nv-plan-metrics b { display: block; height: 100%; background: var(--accent); }
+.nv-plan-facts { display: flex; gap: 12px; font-size: var(--fs-xs); color: var(--text-1); }
+.nv-plan-extra { font-size: var(--fs-xs); color: var(--fam-media); line-height: 1.4; }
+.nv-plan-warn { display: flex; gap: 6px; font-size: var(--fs-xs); color: var(--warn); line-height: 1.4; }
+.nv-plan-warn .nv-icon { flex: none; margin-top: 1px; }
+.nv-plan-thumb { display: block; width: 100%; height: 180px; }
+.nv-plan-obj { fill: var(--bg-4); stroke: var(--text-2); }
+.nv-plan-obj.is-crowd { fill: rgba(255, 255, 255, 0.035); stroke: none; }
+.nv-plan-obj.is-screen { fill: var(--fam-media); stroke: none; }
+.nv-plan-obj.is-dj-booth, .nv-plan-obj.is-person { fill: var(--text-1); stroke: none; }
+.nv-plan-obj.is-truss, .nv-plan-obj.is-truss-tower { fill: none; stroke: var(--text-1); }
+.nv-plan-obj.is-suggested:not(.is-crowd) { stroke: var(--fam-media); }

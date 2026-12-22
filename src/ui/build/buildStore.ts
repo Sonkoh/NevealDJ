@@ -43,7 +43,7 @@ interface BuildState {
   placing: Placing | null;
   /** keep the placement tool active after each click */
   sticky: boolean;
-  paletteTab: "stage" | "fixtures";
+  paletteTab: "stage" | "fixtures" | "planner";
   trussSection: string;
   trussElevation: number;
   selectedModel: string | null;

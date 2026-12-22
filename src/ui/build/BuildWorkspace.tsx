@@ -8,6 +8,7 @@ import { Panel } from "../common/Panel.tsx";
 import { Splitter } from "../common/Splitter.tsx";
 import { StagePalette } from "./StagePalette.tsx";
 import { FixtureBrowser } from "./FixtureBrowser.tsx";
+import { PlannerPanel } from "./planner/PlannerPanel.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Outliner } from "./Outliner.tsx";
 import { BuildOverlay } from "./BuildOverlay.tsx";
@@ -44,9 +45,10 @@ function BuildLeft() {
         tabs={[
           { id: "stage", label: t("build.tab.stage"), icon: "truss" },
           { id: "fixtures", label: t("build.tab.fixtures"), icon: "movinghead" },
+          { id: "planner", label: t("build.tab.planner"), icon: "wand" },
         ]}
       />
-      <div className="nv-build-left-body">{tab === "stage" ? <StagePalette /> : <FixtureBrowser />}</div>
+      <div className="nv-build-left-body">{tab === "stage" ? <StagePalette /> : tab === "fixtures" ? <FixtureBrowser /> : <PlannerPanel />}</div>
     </div>
   );
 }

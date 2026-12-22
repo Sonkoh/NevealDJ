@@ -119,6 +119,13 @@ renders per-screen canvases/textures for the viz (`setScreenSource`), fullscreen
 Screens are also patched as virtual fixtures (`neveal:led-screen` profile: dimmer, RGB tint, MediaClip, MediaSpeed,
 MediaFx) so cues/effects control them like lights.
 
+### Room planner (src/planner, src/app/planner.ts, src/ui/build/planner)
+- `propose(doc, specs)` (pure): room + unpositioned inventory + goal -> scored `Proposal[]`. Each template lays out the focus
+  area, builds lighting zones (own truss, else ceiling, else suggested truss), splits fixtures by affinity and is measured.
+  Metrics are geometric estimates.
+- The draft lives in `show.planner` and is kept across undo/redo. `applyToShow` is one undo step and MOVES the fixtures of
+  the previous proposal (`planner.applied`), so patch, groups and cues survive.
+
 ### Rust (src-tauri)
 - DMX output thread at fixed rate (default 40 Hz) sending the latest universes to each configured output:
   Enttec USB Pro (serial, label 6), Open DMX FTDI (serial break + 250 kbaud 8N2), Art-Net (ArtDmx UDP 6454), sACN (E1.31).

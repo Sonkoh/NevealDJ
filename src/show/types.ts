@@ -4,6 +4,8 @@
  * All positions are metres, Y up, right-handed (three.js convention). Rotations are Euler XYZ degrees.
  */
 
+import type { PlannerDoc } from "../planner/types.ts";
+
 export type Vec3 = [number, number, number];
 
 export interface Transform {
@@ -291,6 +293,8 @@ export interface Show {
   outputs: ScreenOutput[];
   pixelMaps: PixelMap[];
   settings: ShowSettings;
+  /** room planner draft: room, unpositioned inventory, goal and what the last proposal created */
+  planner?: PlannerDoc;
   /**
    * RESERVED for the future track-sync feature (tracklist analysis -> auto generated shows synced
    * to incoming audio). Do not use yet; keep the key so files stay forward compatible.
