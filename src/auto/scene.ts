@@ -3,6 +3,8 @@ import { COLOR_MODES, DIMS, FORMS, HUMAN_COLORS, HUMAN_DIMS, HUMAN_FORMS, MAX_SC
 import type { TasteNet } from "./nets.ts";
 
 type Rng = () => number;
+/** up to here (inhumanity) the show tells one clear idea at a time; above, everything may happen at once */
+export const CLEAR = 0.9;
 //                solid breathe pulse chase center altern spark spectr plane sphere neural
 const DIM_W: Record<SceneSection, number[]> = {
   calm: [2, 4, 0, 0.3, 0.3, 0, 0.5, 0.6, 1.5, 1.5, 3],
@@ -39,7 +41,8 @@ export function isMirror(seed: number, symmetry: number): boolean {
 }
 
 export function inventScene(section: SceneSection, p: AutoParams, r: Rng): Scene {
-  const h = p.inhuman;
+  // the strange patterns are the spice of the show, not its bread: only the top of the control brings many
+  const h = p.inhuman > 0.5 ? 0.2 + 0.8 * ((p.inhuman - 0.5) * 2) ** 2 : p.inhuman * 0.4;
   const rates: Record<SceneSection, number[]> = {
     calm: [0.125, 0.25], break: [0.125, 0.25, 0.5], groove: h > 0.6 ? [1, 1, 2, 2, 4] : [0.5, 1, 1, 2], build: [1, 1, 2], drop: h > 0.6 ? [1, 2, 2, 4, 4] : [1, 1, 2],
   };
@@ -81,10 +84,10 @@ export function varyScene(s: Scene, p: AutoParams, amount: number, r: Rng): Scen
 /** the same idea with ONE thing changed: where it points, what draws the rhythm, the colour or the size */
 export function evolveScene(s: Scene, p: AutoParams, r: Rng): Scene {
   const fresh = inventScene(s.section, p, r), c = { ...s };
-  const what = Math.floor(r() * 4);
+  const what = Math.floor(r() * (p.inhuman > CLEAR ? 4 : 3));
   if (what === 0) c.form = fresh.form;
-  else if (what === 1) c.dim2 = fresh.dim2;
-  else if (what === 2) c.color = fresh.color;
+  else if (what === 1) c.color = fresh.color;
+  else if (what === 3) c.dim2 = fresh.dim2;
   else { c.lead = 1 - s.lead; c.rate = s.rate >= 2 ? s.rate / 2 : s.rate * 2; }
   return c;
 }

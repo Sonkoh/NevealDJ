@@ -22,8 +22,8 @@ test("claps alone light up a group in one colour, and it is dark between them", 
   for (const seed of [101, 111]) {
     const a = watch(true, {}, seed), msg = JSON.stringify(a);
     assert.ok(a.n >= 4, msg);
-    assert.ok(a.lit / a.n > 0.75, msg);
-    assert.ok(a.dark / a.n > 0.6, msg);
+    assert.ok(a.lit / a.n > 0.7, msg);
+    assert.ok(a.dark / a.n > 0.7, msg);
   }
 });
 

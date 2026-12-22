@@ -10,7 +10,7 @@ import type { Director } from "./director.ts";
 import { mulberry, PatternNet } from "./nets.ts";
 import { aimDir, laserRoom, type Rig } from "./rig.ts";
 import { panTiltDir } from "../viz/kinematics.ts";
-import { isMirror } from "./scene.ts";
+import { CLEAR, isMirror } from "./scene.ts";
 import type { AutoParams, DimPattern, RoleId } from "./types.ts";
 
 const TAU = Math.PI * 2;
@@ -94,6 +94,10 @@ export class Renderer {
   /** what develops by itself with the phrases; it stands still while the scene is locked */
   private phraseNo = 0;
   private riffTurn = 0;
+  /** one idea at a time: who leads, who keeps a still light behind, who answers; and where the beams stand */
+  private oneIdea = true;
+  private pose = 0;
+  private readonly part: Partial<Record<RoleId, "lead" | "answer" | "bed" | "off">> = {};
   private meltMix = 0;
   private riffV = [0, 0];
   private clapK: Float32Array;
@@ -152,12 +156,12 @@ export class Renderer {
   private ranks(seed: number, p: AutoParams): void {
     // which lights go dark first: whole groups for a human show, single (symmetric) lights for an inhuman one
     const fx = this.rig.fixtures, r = mulberry(seed ^ 0x51ed);
-    const roleKey: Record<string, number> = {};
+    const roleKey: Record<string, number> = {}, ih = p.inhuman > CLEAR ? p.inhuman : p.inhuman * 0.4;
     const v = fx.map((f) => {
       roleKey[f.role] ??= r();
       const pair = this.mirror ? Math.min(f.index, f.n - 1 - f.index) : f.index;
-      const block = Math.floor(pair / Math.max(1, Math.round(lerp(4, 1, p.inhuman))));
-      return roleKey[f.role] * (1.1 - p.inhuman * 0.8) + hash(seed + block * 7919 + f.role.length * 131) * (0.25 + p.inhuman);
+      const block = Math.floor(pair / Math.max(1, Math.round(lerp(4, 1, ih))));
+      return roleKey[f.role] * (1.1 - ih * 0.8) + hash(seed + block * 7919 + f.role.length * 131) * (0.25 + ih);
     });
     const order = v.map((_, i) => i).filter((i) => fx[i].role !== "smoke").sort((a, b) => v[a] - v[b]);
     // lights with the same value share the rank so that pairs switch together
@@ -232,9 +236,9 @@ export class Renderer {
       return;
     }
     const first = way === 0 ? 0 : turn, gap = Math.max(1, Math.floor(half / k));
-    const at = Math.floor(hash(seed + 3 + (way === 1 ? first * 101 : 0)) * half);
+    const at = Math.floor(hash(seed + 3 + (way === 1 ? (first % 2) * 101 : 0)) * half);
     // consecutive turns never repeat the place
-    const shift = way === 1 ? turn % gap : way === 3 ? (turn & 1) * Math.max(1, half >> 1) : 0;
+    const shift = way === 1 ? (turn & 1) % gap : way === 3 ? (turn & 1) * Math.max(1, half >> 1) : 0;
     for (let j = 0; j < k; j++) put((at + shift + (way === 3 ? j : j * gap)) % half, 1);
   }
 
@@ -263,6 +267,20 @@ export class Renderer {
     if (this.mirror) for (const k of order) if (fx[k].twin < k) meltAt[k] = meltAt[fx[k].twin];
   }
 
+  /** hands out the parts among the families: the darker the show, the fewer that take part */
+  private cast(lead: number, drop: boolean, want: number, p: AutoParams): void {
+    const fams = (["heads", "wash", "pixels"] as const).filter((r) => p.roles[r] && this.rig.fixtures.some((f) => f.role === r));
+    const n = fams.length, size = (r: RoleId): number => this.rig.fixtures.filter((f) => f.role === r).length;
+    const all = fams.reduce((s, r) => s + size(r), 0), first = Math.min(n - 1, Math.floor(lead * n));
+    let sum = 0;
+    for (const r of ["heads", "wash", "pixels"] as const) this.part[r] = "off";
+    for (let i = 0; i < n; i++) {
+      const r = fams[(first + i) % n];
+      sum += size(r) / all;
+      this.part[r] = i === 0 ? "lead" : drop && i === 1 ? "answer" : sum <= 1.12 - want ? "bed" : "off";
+    }
+  }
+
   private dim(pat: DimPattern, i: number, k: number, beat: number, rate: number, duty: number, a: Analyzer, seed: number, mirror: boolean): number {
     const { rig } = this;
     const step = beat * rate;
@@ -279,7 +297,8 @@ export class Renderer {
       case "sparkle":
         // calm: stars that come and go, each at its own pace
         if (this.quiet > 0.5) return Math.max(0, Math.sin(TAU * (beat * (0.02 + 0.03 * hash(seed + i * 61)) + hash(seed + i * 389)))) ** 3;
-        return hash(seed + i * 389 + Math.floor(step * 2) * 7121) > 0.72 ? 1 - 0.7 * fract(step * 2) : 0;
+        // it looks random, but it says the same every two bars
+        return hash(seed + i * 389 + (((Math.floor(step * 2) % Math.max(1, Math.round(16 * rate))) + 16) % 64) * 7121) > 0.72 ? 1 - 0.7 * fract(step * 2) : 0;
       case "spectrum": { const b = this.soft[Math.min(23, Math.floor(u * 23.99))]; return b * b * 1.5; }
       case "plane": {
         const t1 = hash(seed) * TAU + beat * 0.03, t2 = hash(seed + 1) * 1.2 - 0.6;
@@ -377,6 +396,10 @@ export class Renderer {
     this.few(d, p, beat, quiet);
     this.claps(d, p, quiet);
     const alone = this.soloOn;
+    this.oneIdea = p.inhuman <= CLEAR;
+    // beams that blink stand still, and take a new place on the first beat of a phrase; beams that travel stay lit
+    const steady = s.dim === "solid" || s.dim === "breathe", still = this.oneIdea && rage < 0.3 && quiet < 0.4 && !alone && !steady;
+    this.pose = still ? hash(s.seed + Math.floor(rel / (sec === "drop" ? 4 : sec === "build" ? 8 : 16)) * 31) : this.motion;
     const melt = !alone && d.melt && d.hit < 0.35 && !d.blackout && d.hold < 0.3 ? d.melt : null;
     if (melt) this.meltPlan(d);
     // enters and leaves without a jump
@@ -390,7 +413,7 @@ export class Renderer {
       this.riffAll = r.cells[now].who < 0 && r.cells[now].kind !== "swell";
       // the beams travel to the next pose in the dark, or while the last hit dies
       const next = this.riffV[0] + this.riffV[1] < 0.35 ? cellAt(r, Math.min(RIFF - 0.01, t + 0.5)) : now;
-      this.riffPose = quiet > 0.4 ? this.motion : hash(r.seed + next * 37) + this.riffTurn * 0.17 + (r.cells[next].kind === "swell" ? t * 0.03 : 0);
+      this.riffPose = quiet > 0.4 ? this.motion : hash(r.seed + (next % 2) * 37 + this.riffTurn * 7) + (r.cells[next].kind === "swell" ? t * 0.03 : 0);
     }
     const riffing = this.riffOn;
     // few beams must be seen moving, whatever the scene is
@@ -411,6 +434,7 @@ export class Renderer {
       else if (err < 0 && this.cut <= 0) this.fill = Math.min(1, this.fill - err * dt * 0.3);
       else this.cut = Math.max(0, Math.min(0.94, this.cut + err * dt * 0.35));
     }
+    this.cast(s.lead, sec === "drop", p.darkness + calmDark * p.contrast, p);
     const duty = lerp(s.duty, 1, this.fill * 0.7);
     const sharp = 1 + p.contrast * 1.6 * (calm ? 0.4 : 1);
     const pulseK = p.contrast * sync * clamp01(d.ear[5] * 1.2) * (1 - quiet) * 0.75;
@@ -449,8 +473,8 @@ export class Renderer {
         else if (alone) v = this.solo[k] * p.brightness * (0.75 + 0.25 * E) * (d.blackout ? 0 : 1) * (1 - 0.35 * pulseK * (1 - Math.max(a.hits[0], (1 - fract(beat)) ** 2)));
         else if (riffing && f.role !== "screens") {
           // one family asks, everybody answers; after four times the rest join in
-          const main = s.lead < 0.5 ? "heads" : "wash", half = (mir ? Math.abs(f.u * 2 - 1) > 0.5 : f.u >= 0.5) ? 1 : 0;
-          const gain = this.riffAll || f.role === main || !p.roles[main] ? 1 : this.riffTurn > 0 ? 0.8 : 0.12;
+          const half = (mir ? Math.abs(f.u * 2 - 1) > 0.5 : f.u >= 0.5) ? 1 : 0;
+          const part = this.part[f.role], gain = this.riffAll || part === "lead" ? 1 : part === "off" ? 0 : this.riffTurn > 0 ? 0.8 : 0.12;
           v = Math.max(this.riffV[half] * gain, 0.22 * smooth(0.4, 0.05, p.darkness)) * p.brightness * (0.7 + 0.3 * E);
         }
         else if (melt && f.role !== "screens") {
@@ -460,13 +484,18 @@ export class Renderer {
         }
         else if (f.role === "screens") v = this.roleGain(f.role, d, p, s.lead) * (d.blackout ? 0 : 1) * p.brightness;
         else {
-          const pat = (f.role === "heads") === s.lead < 0.5 ? s.dim : s.dim2;
-          const j = mir ? rig.twin[i] : i, kj = rig.owner[j];
-          v = this.dim(pat, j, kj, rel, rate, duty, a, s.seed, mir);
-          v = Math.max((v < 0 ? 0 : v > 1 ? 1 : v) ** sharp, this.fill * 0.4);
-          v *= smooth(this.cut - 0.04, this.cut + 0.04, this.rank[kj]) * this.roleGain(f.role, d, p, s.lead) * punch * master;
+          const part = this.oneIdea ? this.part[f.role] ?? "off" : null;
+          if (part === "bed" || (part === "off" && rage < 0.05 && d.hit < 0.35)) v = part === "bed" ? (0.16 + 0.34 * this.fill) * master * (1 - d.hold) : 0;
+          else {
+            const pat = part ? s.dim : (f.role === "heads") === s.lead < 0.5 ? s.dim : s.dim2;
+            const j = mir ? rig.twin[i] : i, kj = rig.owner[j];
+            // the answer comes between the hits of the leader
+            v = this.dim(pat, j, kj, part === "answer" ? rel + 0.5 / rate : rel, rate, duty, a, s.seed, mir);
+            v = Math.max((v < 0 ? 0 : v > 1 ? 1 : v) ** sharp, this.fill * 0.4);
+            v *= smooth(this.cut - 0.04, this.cut + 0.04, this.rank[kj]) * (part ? (part === "off" ? 0 : 1) : this.roleGain(f.role, d, p, s.lead)) * (part && !steady ? 1 : punch) * master;
+          }
           // right before the drop only a few are left
-          if (d.hold > 0 && p.darkness > 0.03) v *= 1 - d.hold * smooth(0.7, 0.5, this.rank[kj]);
+          if (d.hold > 0 && p.darkness > 0.03) v *= 1 - d.hold * smooth(0.7, 0.5, this.rank[mir ? rig.owner[rig.twin[i]] : k]);
           // the explosion: nothing hides, everything beats
           if (rage > 0.05 && !d.blackout) v = Math.max(v, Math.min(1, rage * 1.5) * (0.25 + 0.75 * punch) * p.brightness * ((f.index + Math.floor(rel)) & 1 ? 0.45 : 1));
           if (d.hit > 0.35 && sync > 0.4 && !d.blackout) v = Math.max(v, (d.hit - 0.35) * 1.4 * p.brightness * p.contrast);
@@ -475,6 +504,8 @@ export class Renderer {
         if (single && !f.hasColor && !palIsWhite && f.role !== "screens") v = 0;
       }
       if (this.fade < 1) v = lerp(this.snapL[i], v, smooth(0, 1, this.fade));
+      // claps alone: everybody else steps aside
+      if (this.oneIdea && d.clapping && d.hit < 0.35 && f.role !== "screens") v *= 0.1;
       if (this.clapOn && this.clapK[k] > 0 && !(single && !f.hasColor && !palIsWhite)) v = Math.max(v, this.clapV * p.brightness);
       target[i] = v > 1 ? 1 : v;
       mean += Math.max(target[i], floorOf(f)) * this.weight[i];
@@ -525,6 +556,10 @@ export class Renderer {
       // calm music: two colours at most
       const span = quiet > 0.5 ? Math.min(1, 2 / pn) : 1;
       if (riffing) q += this.riffAll ? 1 / pn : 0;
+      else if (this.oneIdea && rage < 0.3) {
+        // one colour speaks and another one stays behind; the big moments may split the row in two
+        q += this.part[f.role] !== "lead" ? 1 / pn : sec === "drop" && s.color === "alternate" ? (fx[rig.owner[j]].index & 1) / pn : 0;
+      }
       else switch (s.color) {
         case "roles": q += (f.role === "heads" ? 0 : f.role === "pixels" ? 2 : 1) / pn; break;
         case "alternate": q += (fx[rig.owner[j]].index & 1) / pn; break;
@@ -611,7 +646,7 @@ export class Renderer {
     const ar = venue.area, yaw = ((ar?.yaw ?? 0) * Math.PI) / 180, cYaw = Math.cos(yaw), sYaw = Math.sin(yaw);
     const wide = Math.max(3, rig.size[0]) * (0.35 + 0.9 * s.spread);
     // figures shrink to the frame instead of piling up on its edges
-    const ph = (this.riffOn ? this.riffPose : this.motion) * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
+    const ph = (this.riffOn ? this.riffPose : this.pose) * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
     const free = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy);
     // nobody runs in calm music, not even to start a new figure
     const maxV = (1 + 0.6 * d.rage + (this.riffOn ? 0.5 : 0)) * lerp(free, Math.min(free, 45), smooth(0.2, 0.7, this.quiet));

@@ -151,6 +151,7 @@ MediaFx) so cues/effects control them like lights.
 - `roll.ts`: rate of the noise pulses (1/2/4/8 per beat); a roll that doubles is a build-up. `Director.expect` votes for the bar line of the drop
   (network, roll, phrase, silence); `hold` freezes and gathers just before it, `rage` opens everything for the first bars.
 - `few` (a couple of travelling beams) and `clap` (one group in one colour on claps that sound alone) also replace the patterns for a while.
+- One idea at a time (`CLEAR` in `scene.ts`, up to 90 % inhumanity): `Renderer.cast` hands out lead / answer / bed / off among heads, wash and pixels. Beams that blink stand still and take a new place at the start of a phrase; the lead has one colour and the rest another. Ideas last at least eight bars. The first bars of a drop are the exception.
 - Pulse: once firm, the grid of `analyzer.ts` changes tempo or phase only for the drums (`drums`); a melody in a break counts a quarter.
 - Slow crossfade (`Director.melt`, `Renderer.meltPlan`): every light has a turn on a wheel; more groups the darker the show.
 - `pilot.ts` (AUTO): controls = values of the user + pull of slow averages of the music. What is at 0 or in `mine` is not touched.

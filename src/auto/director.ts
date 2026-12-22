@@ -401,7 +401,9 @@ export class Director {
     if (this.rand() >= p.melt * (soft ? 1.1 : 0.35)) return;
     const seed = Math.floor(this.rand() * 2 ** 31);
     // the darker the show, the fewer the lights that share each moment
-    const groups = Math.max(2, Math.min(9, Math.round(1.7 / (1.02 - p.darkness))));
+    let groups = Math.max(2, Math.min(9, Math.round(1.7 / (1.02 - p.darkness))));
+    // with a beat, the round trip lasts whole phrases
+    if (!soft) groups = groups < 3 ? 2 : groups < 6 ? 4 : 8;
     this.melt = { seed, beat, groups, turn: (soft && groups < 5 ? 8 : 4) * (p.speed < 0.3 ? 2 : 1), end: beat + (soft ? 64 : 32) };
   }
 
@@ -429,7 +431,7 @@ export class Director {
     const k = p.few * clamp01((p.darkness - 0.1) * 4) * (p.few > 0.97 ? 1.6 : 1.15);
     const odds = s === "break" || s === "calm" ? 1.5 : s === "build" ? (fresh ? 0.9 : 0) : s === "groove" ? (fresh ? 0.25 : 0.75) : s === "drop" ? (fresh || this.elapsed - this.lastDrop < 12 ? 0 : 0.2) : 0;
     if (k <= 0.01 || this.fewRest > this.elapsed || this.rand() >= k * odds) return;
-    const bars = s === "drop" ? 2 : s === "groove" ? (this.rand() < 0.4 + 0.4 * p.few ? 4 : 2) : s === "build" ? 16 : 8;
+    const bars = s === "drop" ? 4 : s === "groove" ? 8 : s === "build" ? 16 : 8;
     this.fewBase = 1 + Math.floor(this.rand() * 3.4);
     this.few = this.fewBase;
     this.fewSeed = Math.floor(this.rand() * 2 ** 31);
@@ -503,7 +505,7 @@ export class Director {
 
     this.hope = this.expect(a, beat, barOffset);
     this.peak = Math.max(this.peak - dt * 0.12, this.climb);
-    this.rage = Math.max(0, this.rage - (dt * a.bpm) / 60 / 32);
+    this.rage = Math.max(0, this.rage - (dt * a.bpm) / 60 / 20);
     // a roll that speeds up without a groove under it is a build-up, whatever the network thinks
     if (this.climb > 0.7 && this.rollRate >= 4 && (this.section === "break" || this.section === "calm" || (this.section === "groove" && beat - this.lastKick > 4)) && this.sectionTime > 3 && !a.silent) this.enter("build", beat);
 
@@ -588,7 +590,8 @@ export class Director {
     // the second phrase of a drop keeps its figure and changes a single thing; so do most long grooves
     else if (newBar && (this.section === "drop" || this.section === "groove") && this.params.repeat < 0.97 && bar > Math.floor((this.sceneBeat - barOffset) / 4) && (bar - Math.round((this.sectionBeat - barOffset) / 4)) % (this.section === "drop" ? 8 : 16) === 0 && this.rand() < 0.8) this.evolve(beat);
     else if (newBar && this.novelty >= 1 && (((bar - Math.floor((this.sectionBeat - barOffset) / 4)) % 4) + 4) % 4 === 0) this.change(beat);
-    const phrase = newBar && (((bar - Math.round((this.sectionBeat - barOffset) / 4)) % 4) + 4) % 4 === 0;
+    // an idea is given eight bars to be understood: a new one only at the next phrase
+    const phrase = newBar && (((bar - Math.round((this.sectionBeat - barOffset) / 4)) % 8) + 8) % 8 === 0;
     if (this.melt) {
       if (newBar && beat >= this.melt.end - 0.5) { this.melt = null; this.meltRest = this.elapsed + 10; }
     } else if (phrase && this.few === 0 && !this.riff) this.chooseMelt(Math.floor((beat - barOffset) / 4) * 4 + barOffset);
@@ -606,12 +609,12 @@ export class Director {
       const n = bar - Math.round((this.sectionBeat - barOffset) / 4);
       // a sentence is said four or eight times; then another one, or something else
       if (this.riffSoft !== this.quiet > 0.5 && this.section === "groove") this.chooseRiff(beat, false); // the drums left, or came back
-      else if (this.riff ? (beat - this.riffBeat > 60 || (this.section === "build" && this.hold > 0)) : n > 0 && n % 4 === 0) this.chooseRiff(beat, false);
+      else if (this.riff ? (beat - this.riffBeat > 124 || (this.section === "build" && this.hold > 0)) : n > 0 && n % 8 === 0) this.chooseRiff(beat, false);
     }
     // madness: colours jump with the music
     if (this.rage > 0.5 && p.colorRate > 0.02 && p.sync > 0.4 && Math.floor(beat / 2) !== Math.floor((beat - (dt * a.bpm) / 60) / 2)) this.colorStep++;
     if (newBar) {
-      const every = Math.max(this.quiet > 0.5 ? 8 : 1, Math.round(2 ** (6 - 5 * p.colorRate)));
+      const every = Math.max(this.quiet > 0.5 ? 8 : 1, 2 ** Math.round(5.5 - 4.5 * p.colorRate));
       if (p.colorRate > 0.02 && ((bar % every) + every) % every === 0) this.colorStep++;
     }
     this.choosePalette(a);
