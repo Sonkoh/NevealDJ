@@ -124,6 +124,8 @@ MediaFx) so cues/effects control them like lights.
 - `propose(doc, specs)` (pure): room + unpositioned inventory + goal -> scored `Proposal[]`. Each template lays out the focus
   area, builds lighting zones (own truss, else ceiling, else suggested truss), splits fixtures by affinity and is measured.
   Metrics are geometric estimates.
+- `PLANS` in `layout.ts` lists the event layouts: zones, the zone that makes each one different (`key`) and the goals it suits.
+  Staged goals never put lights around the audience. `propose` picks by score minus likeness to those already picked.
 - The draft lives in `show.planner` and is kept across undo/redo. `applyToShow` is one undo step and MOVES the fixtures of
   the previous proposal (`planner.applied`), so patch, groups and cues survive.
 

@@ -3,7 +3,7 @@
 Controlador de iluminación DMX y pantallas con visualizador 3D en tiempo real. Es una app de escritorio hecha con Tauri 2, TypeScript y Rust.
 
 - **Construir:** armas el escenario (truss, tarimas, pantallas LED, público) y agregas equipos reales de cualquier marca, tomados de la Open Fixture Library (653 modelos). Además hay 16 genéricos Neveal.
-- **Asistente de sala** (Construir → Asistente): dibujas la habitación, haces una lista de lo que tienes sin colocarlo y eliges entre propuestas de distribución según lo que buscas (fiesta, concierto, boda, charla o vídeo). También eliges si quieres luces en el piso fuera del escenario.
+- **Asistente de sala** (Construir → Asistente): dibujas la habitación, haces una lista de lo que tienes sin colocarlo y eliges entre propuestas de distribución según lo que buscas (fiesta, concierto, boda, charla o vídeo). Propone hasta 8 montajes distintos (dedos, en V, portal, tres planos, pasarela, torres en el público...) y, si quieres, un escenario más grande. También eliges si quieres luces en el piso fuera del escenario.
 - **Programar:** controlas las luces con valores reales (colores, grados, Hz, gobos, prismas) en vez de canales 0–255. Puedes seleccionar por FID (`1 thru 10 + 15`), apuntar luces a un punto del escenario, usar 21 plantillas de efectos y abanicos, y guardar presets.
 - **Calibrar puntería** (Programar → Posición): con las luces reales encendidas llevas cada cabeza móvil a unos puntos conocidos y el programa calcula dónde está y cómo está girada de verdad. No hace falta medir el montaje al milímetro.
 - **Show:** cue lists con tracking, executors con fader y GO/ATRÁS/FLASH, una grilla de lanzamiento, TAP de tempo, gran master y blackout.

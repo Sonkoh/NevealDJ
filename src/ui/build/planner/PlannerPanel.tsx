@@ -268,7 +268,7 @@ function ItemRow({ item }: { item: PlanItem }) {
 function ProposalsStep({ onList }: { onList: () => void }) {
   const t = useT();
   const doc = useApp((s) => plannerDoc(s.show));
-  const { items, room, goal, priority, suggestRig, showCrowd, floorLights = "auto" } = doc;
+  const { items, room, goal, priority, suggestRig, showCrowd, suggestStage = true, floorLights = "auto" } = doc;
   const [loaded, setLoaded] = useState<{ specs: Map<string, FixtureSpec>; raws: Record<string, unknown>; failed: string[] } | null>(null);
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [placed, setPlaced] = useState<Proposal | null>(null);
@@ -308,9 +308,9 @@ function ProposalsStep({ onList }: { onList: () => void }) {
 
   useEffect(() => {
     if (!loaded) return;
-    const h = setTimeout(() => setProposals(propose({ room, items, goal, priority, suggestRig, showCrowd, floorLights }, loaded.specs)), 60);
+    const h = setTimeout(() => setProposals(propose({ room, items, goal, priority, suggestRig, suggestStage, showCrowd, floorLights }, loaded.specs)), 60);
     return () => clearTimeout(h);
-  }, [loaded, room, items, goal, priority, suggestRig, showCrowd, floorLights]);
+  }, [loaded, room, items, goal, priority, suggestRig, suggestStage, showCrowd, floorLights]);
 
   // re-send after every re-patch (the engine forgets it) and always switch off when leaving
   useEffect(() => {
@@ -348,6 +348,7 @@ function ProposalsStep({ onList }: { onList: () => void }) {
         </Field>
         <div className="nv-plan-toggles">
           <Toggle value={suggestRig} onChange={(v) => updatePlanner({ suggestRig: v })} label={t("plan.suggestRig")} tip={t("plan.suggestRigTip")} />
+          <Toggle value={suggestStage} onChange={(v) => updatePlanner({ suggestStage: v })} label={t("plan.suggestStage")} tip={t("plan.suggestStageTip")} />
           <Toggle value={showCrowd} onChange={(v) => updatePlanner({ showCrowd: v })} label={t("plan.crowd")} />
         </div>
         {loaded?.failed.map((n) => <Warn key={n} text={`${n}: ${t("plan.noProfile")}`} />)}

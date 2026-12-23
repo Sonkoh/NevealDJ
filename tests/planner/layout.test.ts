@@ -57,7 +57,7 @@ test("aimEuler points local +Y along the requested direction", () => {
 
 test("every proposal stays in the room, keeps doors / columns clear and accounts for every unit", () => {
   for (const r of ROOMS) for (const items of [BAR, CLUB]) for (const goal of PLAN_GOALS) for (const suggestRig of [true, false]) {
-    const ps = propose(doc(r, items, { goal, suggestRig }), specs(items));
+    const ps = propose(doc(r, items, { goal, suggestRig, suggestStage: suggestRig }), specs(items));
     const tag = `${r.w}x${r.d} ${goal} ${suggestRig}`;
     assert.ok(ps.length >= 1, tag);
     for (const p of ps) {
@@ -79,7 +79,7 @@ test("every proposal stays in the room, keeps doors / columns clear and accounts
       for (const f of p.fixtures) {
         assert.ok(f.position.every(Number.isFinite) && f.rotation.every(Number.isFinite), at);
         assert.ok(Math.abs(f.position[0]) <= r.w / 2 + 0.01 && Math.abs(f.position[2]) <= r.d / 2 + 0.01 && f.position[1] >= 0 && f.position[1] <= r.h + 0.01, `${at} ${f.zone} ${f.position}`);
-        const floor = !["back", "front", "sides", "center", "towers", "towerTop"].includes(f.zone);
+        const floor = !["back", "front", "sides", "center", "towers", "towerTop", "mid", "fingers", "vee", "pods", "square", "wall", "ladders", "delay", "portal", "portalSide"].includes(f.zone);
         if (floor) assert.ok(!obst.some((o) => overlaps(o, { x: f.position[0], z: f.position[2], w: 0.1, d: 0.1, yaw: 0 })), `${at} light on obstacle`);
         if (f.parent != null) assert.equal(p.stage[f.parent].type, "truss");
       }
@@ -109,7 +109,7 @@ test("symmetric rooms with even counts give mirrored layouts", () => {
 });
 
 test("no rig allowed: nothing floats", () => {
-  for (const p of propose(doc(room(8, 7, 3), BAR, { suggestRig: false }), specs(BAR))) {
+  for (const p of propose(doc(room(8, 7, 3), BAR, { suggestRig: false, suggestStage: false }), specs(BAR))) {
     assert.ok(p.fixtures.every((f) => f.position[1] === 0), p.template);
     assert.equal(p.hungWeight, 0);
   }
@@ -135,6 +135,24 @@ test("floor lights off the stage: none when not wanted, always some when wanted"
   // with a truss to hang from, a clear floor costs no lights
   const best = propose(doc(ROOMS[3], CLUB, { floorLights: "no" }), specs(CLUB))[0];
   console.log("unplaced", JSON.stringify(best.unplaced), best.template);
+});
+
+test("event layouts: several different ones, a stage show never surrounds the room, and light also reaches the people", () => {
+  const items = [fx("neveal:beam-7r", 10), fx("neveal:wash-zoom", 20), fx("neveal:pixel-bar-12", 20), fx("neveal:strobe", 10), fx("neveal:laser-rgb", 4), fx("neveal:flower", 50), st("screen", 3, { w: 3, h: 1.7 }), st("deck", 1, { w: 2, d: 1, h: 0.6 }), st("dj-booth", 1, { w: 2, d: 0.8, h: 1.05 })];
+  for (const r of [room(13, 20, 6), room(30, 40, 9), room(30, 40, 9, { canHang: true })]) for (const goal of ["concert", "party"] as const) {
+    const ps = propose(doc(r, items, { goal }), specs(items)), tag = `${r.w}x${r.d} ${goal}`;
+    console.log(tag, ps.map((p) => `${p.template} ${Math.round(p.score * 100)} -${Object.values(p.unplaced).reduce((a, b) => a + b, 0)}`).join(", "));
+    assert.ok(ps.length >= 6, `${tag}: ${ps.length}`);
+    for (const p of ps) {
+      const deck = p.stage.filter((s) => s.type === "deck"), area = deck.reduce((a, s) => a + Number(s.params.w) * Number(s.params.d), 0);
+      assert.ok(area >= r.w * r.d * 0.04, `${tag} ${p.template} stage ${area}`);
+      if (goal === "concert") assert.ok(!p.fixtures.some((f) => ["corners", "uplight", "upBack", "sides"].includes(f.zone)), `${tag} ${p.template}`);
+      const fixed = p.fixtures.filter((f) => f.itemId === "neveal:flower" || f.itemId === "neveal:pixel-bar-12");
+      assert.ok(fixed.filter((f) => f.dir[2] > 0.3).length > fixed.length * 0.3 || ["central", "perimeter", "corner", "side", "u", "square"].includes(p.template), `${tag} ${p.template} towards the people`);
+    }
+  }
+  const own = propose(doc(room(13, 20, 6), items, { goal: "concert", suggestStage: false }), specs(items));
+  assert.ok(own.every((p) => p.stage.filter((s) => s.type === "deck").length === 1 && !p.extras.some((e) => e.type === "deck")));
 });
 
 test("empty inventory, screens role and performance", () => {

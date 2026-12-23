@@ -12,25 +12,42 @@ import type { FixtureItem, FixtureSpec, MetricId, PlacedFixture, PlacedStage, Pl
 import { aimEuler, clamp, DEG, dirToWorld, type Frame, insideRoom, obstacleRects, overlaps, r3, rayToWall, type Rect, toWorld } from "./geom.ts";
 
 type Role = "head" | "wash" | "bar" | "blinder" | "laser" | "effect" | "fog";
-type Zone = "back" | "front" | "sides" | "center" | "floorBack" | "floorFront" | "corners" | "uplight" | "upBack" | "towers" | "towerTop" | "fog";
+type Zone =
+  | "back" | "front" | "sides" | "center" | "floorBack" | "floorFront" | "corners" | "uplight" | "upBack" | "towers" | "towerTop" | "fog"
+  | "mid" | "fingers" | "vee" | "pods" | "wall" | "portal" | "portalSide" | "ladders" | "delay" | "runway" | "square";
 
-const TEMPLATES: Record<TemplateId, Zone[]> = {
-  frontal: ["back", "front", "floorBack", "floorFront", "uplight", "corners"],
-  side: ["back", "front", "floorBack", "floorFront", "uplight", "corners"],
-  u: ["back", "sides", "front", "floorBack", "floorFront", "uplight", "corners"],
-  perimeter: ["sides", "corners", "uplight", "upBack", "floorFront", "floorBack"],
-  central: ["center", "floorBack", "floorFront", "uplight", "corners"],
-  corner: ["towers", "towerTop", "front", "floorBack", "floorFront", "uplight"],
-  towers: ["towers", "towerTop", "floorBack", "floorFront", "uplight", "corners"],
+/**
+ * The layouts used in real events. `goals`: the kinds of event each one suits: with a stage the audience stands in front
+ * of it, so nothing surrounds the room; a dance floor may be surrounded. `key`: what makes it different; without lights
+ * there it is not worth proposing.
+ */
+const PLANS: Record<TemplateId, { zones: Zone[]; key: Zone[]; goals: PlanGoal[] }> = {
+  frontal: { zones: ["back", "front", "floorBack", "floorFront"], key: [], goals: ["party", "concert", "elegant", "speech", "stream"] },
+  layers: { zones: ["back", "mid", "front", "floorBack", "floorFront"], key: ["mid"], goals: ["concert", "speech", "stream"] },
+  fingers: { zones: ["fingers", "back", "front", "floorBack", "floorFront"], key: ["fingers"], goals: ["concert", "party"] },
+  vee: { zones: ["vee", "front", "floorBack", "floorFront"], key: ["vee"], goals: ["concert", "party", "stream"] },
+  pods: { zones: ["pods", "front", "floorBack", "floorFront"], key: ["pods"], goals: ["concert", "party", "stream"] },
+  wall: { zones: ["wall", "front", "floorFront"], key: ["wall"], goals: ["concert", "party", "stream"] },
+  portal: { zones: ["portal", "portalSide", "back", "floorBack", "floorFront"], key: ["portal", "portalSide"], goals: ["concert", "party", "elegant", "speech", "stream"] },
+  ladders: { zones: ["ladders", "back", "front", "floorBack"], key: ["ladders"], goals: ["concert", "speech", "stream"] },
+  delay: { zones: ["back", "front", "delay", "floorBack", "floorFront"], key: ["delay"], goals: ["concert", "speech", "party"] },
+  runway: { zones: ["runway", "back", "front", "floorBack", "floorFront"], key: ["runway"], goals: ["concert", "elegant", "party"] },
+  towers: { zones: ["towers", "towerTop", "floorBack", "floorFront"], key: ["towers", "towerTop"], goals: ["party", "concert", "elegant", "speech", "stream"] },
+  square: { zones: ["square", "back", "floorBack", "floorFront"], key: ["square"], goals: ["party"] },
+  central: { zones: ["center", "floorBack", "floorFront", "uplight", "corners"], key: ["center"], goals: ["party"] },
+  u: { zones: ["back", "sides", "front", "floorBack", "floorFront", "uplight", "corners"], key: ["sides"], goals: ["party", "elegant"] },
+  perimeter: { zones: ["sides", "corners", "uplight", "upBack", "floorFront", "floorBack"], key: [], goals: ["party", "elegant"] },
+  corner: { zones: ["towers", "towerTop", "front", "floorBack", "floorFront", "uplight"], key: [], goals: ["party", "elegant"] },
+  side: { zones: ["back", "front", "floorBack", "floorFront", "uplight", "corners"], key: [], goals: ["party", "elegant"] },
 };
 
 const AFFINITY: Record<Exclude<Role, "fog">, Partial<Record<Zone, number>>> = {
-  head: { back: 3, center: 3, sides: 2, front: 1, floorBack: 1.5, towerTop: 4, towers: 0.3, corners: 1.5 },
-  wash: { front: 3, sides: 2, back: 1, center: 1.5, towers: 2.5, uplight: 1, upBack: 0.8, corners: 0.6, floorBack: 0.4 },
-  bar: { floorFront: 3, back: 1, towers: 1, uplight: 0.8, upBack: 1, floorBack: 1 },
-  blinder: { back: 2, towers: 2, sides: 0.6, center: 0.5, floorBack: 1, corners: 0.5 },
-  laser: { back: 3, towers: 1.5, floorBack: 2, sides: 0.5, corners: 0.5 },
-  effect: { center: 4, back: 2, sides: 1.5, front: 1.5, towers: 2, corners: 0.8 },
+  head: { back: 3, center: 3, sides: 2, front: 1, floorBack: 1.5, towerTop: 4, towers: 0.3, corners: 1.5, mid: 2.5, fingers: 4, vee: 4, pods: 4, wall: 3, portal: 3, portalSide: 1.5, ladders: 1.5, delay: 1, runway: 1.5, square: 4 },
+  wash: { front: 3, sides: 2, back: 1, center: 1.5, towers: 2.5, uplight: 1, upBack: 0.8, corners: 0.6, floorBack: 0.4, mid: 1.5, fingers: 1, vee: 1.5, pods: 1.5, wall: 0.5, portal: 2, portalSide: 1.5, ladders: 3, delay: 1.5, runway: 0.3, square: 1.5 },
+  bar: { floorFront: 3, back: 1, towers: 1, uplight: 0.8, upBack: 1, floorBack: 1, mid: 0.8, fingers: 1, vee: 1.5, pods: 1, wall: 4, portal: 1.5, portalSide: 3, ladders: 1.5, delay: 0.6, runway: 4, square: 1.5 },
+  blinder: { back: 2, towers: 2, sides: 0.6, center: 0.5, floorBack: 1, corners: 0.5, front: 1, mid: 1, fingers: 1, vee: 1.5, pods: 1.5, wall: 2, portal: 2.5, portalSide: 2.5, ladders: 0.5, delay: 1.5, runway: 0.5, square: 1 },
+  laser: { back: 3, towers: 1.5, floorBack: 2, sides: 0.5, corners: 0.5, mid: 2, wall: 2, portal: 2, vee: 2, pods: 1.5 },
+  effect: { center: 4, back: 2, sides: 1.5, front: 1.5, towers: 2, corners: 0.8, mid: 1.5, fingers: 3, vee: 3, pods: 3, wall: 3, portal: 2.5, portalSide: 2.5, ladders: 1, delay: 3, runway: 1.5, square: 3 },
 };
 
 /** goal multipliers on top of the affinities */
@@ -52,11 +69,15 @@ const GOAL_WEIGHTS: Record<PlanGoal, Partial<Record<MetricId, number>>> = {
 const MAX_RIG: Record<PlanGoal, number> = { party: 5, concert: 6.5, elegant: 4, speech: 5, stream: 4 };
 const CROWD_DENSITY: Record<PlanGoal, number> = { party: 1.2, concert: 1.5, elegant: 0.4, speech: 0.9, stream: 0 };
 /** how much each zone reads as "show" from the audience */
-const ZONE_IMPACT: Record<Zone, number> = { back: 1, center: 0.9, towers: 0.8, towerTop: 0.9, sides: 0.75, floorBack: 0.85, corners: 0.7, floorFront: 0.6, front: 0.3, upBack: 0.35, uplight: 0.25, fog: 0 };
-const HUNG: Zone[] = ["back", "front", "sides", "center"];
+const ZONE_IMPACT: Record<Zone, number> = { back: 1, center: 0.9, towers: 0.8, towerTop: 0.9, sides: 0.75, floorBack: 0.85, corners: 0.7, floorFront: 0.6, front: 0.3, upBack: 0.35, uplight: 0.25, fog: 0, mid: 0.85, fingers: 1, vee: 1, pods: 0.95, wall: 1, portal: 0.95, portalSide: 0.85, ladders: 0.65, delay: 0.6, runway: 0.85, square: 0.95 };
+const HUNG: Zone[] = ["back", "front", "sides", "center", "mid", "fingers", "vee", "pods", "portal", "square"];
 /** floor zones that are off the stage; around the audience / along the side walls */
 const OFF_STAGE: Zone[] = ["floorFront", "corners", "uplight", "upBack"];
 const AROUND: Zone[] = ["corners", "uplight"];
+/** share of the room for the stage when a bigger one is proposed: width, depth */
+const STAGE_SHARE: Record<PlanGoal, [number, number]> = { party: [0.5, 0.18], concert: [0.66, 0.24], elegant: [0.42, 0.16], speech: [0.55, 0.2], stream: [0.5, 0.2] };
+/** events where everybody looks at the stage */
+const STAGED: PlanGoal[] = ["concert", "speech", "stream"];
 
 export function roleOf(kind: FixtureSpec["kind"]): Role | null {
   switch (kind) {
@@ -98,7 +119,20 @@ interface Focus {
   deckH: number;
   /** half width including the main speakers */
   outer: number;
+  /** half width of the screens behind the stage */
+  screens: number;
   collisions: number;
+}
+
+/** do two floor segments cross (or touch within the width of a truss)? */
+function cross(a: [number, number], b: [number, number], c: [number, number], d: [number, number]): boolean {
+  const wide = (p: [number, number], q: [number, number]): [[number, number], [number, number]] => {
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, x = ((q[0] - p[0]) / l) * 0.2, z = ((q[1] - p[1]) / l) * 0.2;
+    return [[p[0] - x, p[1] - z], [q[0] + x, q[1] + z]];
+  };
+  const side = (p: [number, number], q: [number, number], r: [number, number]) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const [p, q] = wide(a, b), [r, t] = wide(c, d);
+  return side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0;
 }
 
 /** units of a truss section list, consumed while building */
@@ -120,8 +154,14 @@ class Builder {
   warnings: PlanWarning[] = [];
   extras: Proposal["extras"] = [];
   pool: Pool = { truss: [], towers: [] };
+  template: TemplateId;
+  /** hanging truss already built: ends and height */
+  runs: { a: [number, number]; b: [number, number]; y: number }[] = [];
+  /** walkway from the stage into the audience (local) */
+  tongue: { w: number; z0: number; z1: number; x: number } | null = null;
 
-  constructor(doc: PlannerDoc, specs: Map<string, FixtureSpec>, frame: Frame) {
+  constructor(doc: PlannerDoc, specs: Map<string, FixtureSpec>, frame: Frame, template: TemplateId) {
+    this.template = template;
     this.doc = doc;
     this.specs = specs;
     this.frame = frame;
@@ -133,6 +173,10 @@ class Builder {
   }
   items(...types: StageObjectType[]): StageItem[] {
     return this.doc.items.filter((i): i is StageItem => i.kind === "stage" && types.includes(i.type) && i.qty > 0);
+  }
+  /** height of the hanging lights: higher in a big room */
+  get rigTop(): number {
+    return Math.min(this.doc.room.h - 0.25, MAX_RIG[this.doc.goal] * clamp(this.doc.room.w / 16, 1, 1.5));
   }
   /** free width centred on the frame axis at local depth z (at local x offset 0) */
   widthAt(z: number): number {
@@ -188,10 +232,10 @@ class Builder {
   warnOnce(w: PlanWarning) {
     if (!this.warnings.some((o) => o.key === w.key && JSON.stringify(o.vars) === JSON.stringify(w.vars))) this.warnings.push(w);
   }
-  extra(type: "truss" | "truss-tower", size: number) {
+  extra(type: "truss" | "truss-tower" | "deck", size: number, count = 1) {
     const e = this.extras.find((x) => x.type === type && x.size === size);
-    if (e) e.count++;
-    else this.extras.push({ type, size, count: 1 });
+    if (e) e.count += count;
+    else this.extras.push({ type, size, count });
   }
 
   // ---------------------------------------------------------------- focus area
@@ -267,6 +311,30 @@ class Builder {
       }
     }
 
+    // a bigger stage: more platform at both sides and in front of the own one
+    if (this.doc.suggestStage !== false && this.frame.yaw !== 45 && Math.min(this.widthAt(z), this.depth) >= 7) {
+      const [kw, kd] = STAGE_SHARE[goal];
+      if (!deckD) deckZ = z;
+      const across = this.widthAt(deckZ) - 2 * Math.abs(shift);
+      const W = Math.min(across * kw, across - 2 * spkW - 0.8, 24), D = clamp(this.depth * kd, 2, 12);
+      const h = deckH || clamp(Math.round(room.h) / 10, 0.4, 1);
+      let side = deckD ? Math.max(0, Math.floor((W - deckW) / 2)) : Math.max(1, Math.floor(W / 2));
+      let ahead = Math.max(0, Math.round(D - deckD));
+      const whole = (): Rect => this.rect(shift, deckZ + (deckD + ahead) / 2, deckW + 2 * side, deckD + ahead);
+      while (side + ahead > 0 && this.obstacles.some((o) => overlaps(o, whole()))) { side = Math.max(0, side - 1); ahead = Math.max(0, ahead - 1); }
+      const total = deckW + 2 * side, area = total * (deckD + ahead) - deckW * deckD;
+      if (area > 1.9 && total >= 2 && deckD + ahead >= 1) {
+        const add = (x: number, zc: number, w: number, d: number) => { if (w > 0.1 && d > 0.1) this.put(null, "deck", { w: r3(w), d: r3(d), h: deckH || h }, this.rect(shift + x, zc, w, d), 0, false); };
+        if (deckD) for (const e of [-1, 1]) add((e * (deckW + side)) / 2, deckZ + deckD / 2, side, deckD);
+        add(0, deckZ + deckD + ahead / 2, total, ahead);
+        this.extra("deck", 2, Math.ceil(area / 2 - 0.01));
+        this.decks = [{ r: whole(), h: deckH || h }];
+        deckH ||= h;
+        deckW = total;
+        deckD += ahead;
+      }
+    }
+
     // screens hang / stand behind, raised over the performers when there is height for it
     if (screenRow.length) {
       let x = -screenW / 2;
@@ -287,14 +355,14 @@ class Builder {
     // booths / tables of the performer
     const booths = units(this.items("dj-booth"));
     const people = units(this.items("person"));
-    let front = decks.length && deckD ? deckZ + deckD : z + 0.4;
+    let front = deckD ? deckZ + deckD : z + 0.4;
     let actor: [number, number] = [shift, deckD ? deckZ + deckD * 0.55 : Math.max(z + 1.1, this.depthFor(1.2, z) ?? z)];
     let boothW = 0;
     if (booths.length) {
       boothW = booths.reduce((s, b) => s + b.size[0], 0) + (booths.length - 1) * 0.1;
       const bd = Math.max(...booths.map((b) => b.size[2]));
       const onDeck = deckD >= bd + 0.6 && deckW >= boothW;
-      let bz = onDeck ? deckZ + Math.min(1 + bd / 2, deckD - bd / 2 - 0.1) : (deckD ? deckZ + deckD + 0.9 : z + 1) + bd / 2;
+      let bz = onDeck ? deckZ + Math.min(Math.max(1 + bd / 2, deckD * 0.45), deckD - bd / 2 - 0.1) : (deckD ? deckZ + deckD + 0.9 : z + 1) + bd / 2;
       const need = this.depthFor(boothW + 2 * Math.abs(shift), bz - bd / 2);
       if (need == null) booths.splice(0).forEach((b) => this.miss(b.item.id));
       else bz = Math.max(bz, need + bd / 2);
@@ -358,7 +426,18 @@ class Builder {
       if (pair === 0) outer = Math.max(outer, x0 + w / 2);
     });
 
-    return { width, front, backZ: (deckD ? deckZ : z) + 0.32, actor, deckH: this.surfaceAt(actor), outer, collisions };
+    if (this.template === "runway" && this.doc.suggestStage !== false && deckD) {
+      const w = deckW >= 10 ? 3 : 2, len = Math.floor(clamp((this.depth - front) * 0.35, 0, 10));
+      const r = this.rect(shift, deckZ + deckD + len / 2, w, len);
+      if (len >= 2 && this.free(r)) {
+        this.put(null, "deck", { w, d: len, h: deckH }, r, 0, false);
+        this.extra("deck", 2, Math.ceil((w * len) / 2));
+        this.decks.push({ r, h: deckH });
+        this.tongue = { w, z0: deckZ + deckD, z1: deckZ + deckD + len, x: shift };
+      }
+    }
+
+    return { width, front, screens: screenRow.length ? screenW / 2 : 0, backZ: (deckD ? deckZ : z) + 0.32, actor, deckH: this.surfaceAt(actor), outer, collisions };
   }
   surfaceAt(p: [number, number]): number {
     return this.surface(this.rect(p[0], p[1], 0.05, 0.05)) ?? 0;
@@ -389,8 +468,9 @@ class Builder {
    * One or two (mirrored) hanging lines. Own truss first, then the ceiling, then suggested truss on
    * towers. Nothing is committed unless every line of the zone can be built.
    */
-  rig(lines: { x: number; z: number; yaw: number; max: number }[], minLen: number): ZoneBuild | null {
-    const { room, suggestRig, goal } = this.doc;
+  rig(lines: { x: number; z: number; yaw: number; max: number; drop?: number }[], minLen: number, opts: { /** stands on towers even if the ceiling can hold it */ stand?: boolean; /** the shape is the point: truss, not loose lights on the ceiling */ shape?: boolean } = {}): ZoneBuild | null {
+    const { suggestRig } = this.doc;
+    const room = opts.stand ? { ...this.doc.room, canHang: false } : this.doc.room;
     const half0 = trussSectionSize("box30") / 2;
     const backup: Pool = { truss: this.pool.truss.slice(), towers: this.pool.towers.slice() };
     const plan: { segs: { item: StageItem | null; length: number; section: unknown }[]; ceiling: boolean; towers: (StageItem | null)[]; y: number }[] = [];
@@ -405,8 +485,8 @@ class Builder {
         segs = [];
         own = 0;
       }
-      let y = Math.min(room.h - 0.25, MAX_RIG[goal]);
-      if (!own && room.canHang) {
+      let y = this.rigTop;
+      if (!own && room.canHang && !(opts.shape && suggestRig)) {
         plan.push({ segs: [], ceiling: true, towers: [], y: room.h });
         continue;
       }
@@ -419,7 +499,7 @@ class Builder {
       if (!room.canHang) {
         for (let i = 0; i < 2; i++) {
           // own towers only when they fit under the ceiling and are tall enough to walk under
-          const k = this.pool.towers.findIndex((t) => t.height <= room.h && t.height >= Math.min(2.2, room.h - 0.4));
+          const k = this.pool.towers.findIndex((t) => t.height <= room.h && t.height >= Math.min(suggestRig ? 2.8 : 2.2, room.h - 0.4));
           if (k >= 0) {
             const tw = this.pool.towers.splice(k, 1)[0];
             towers.push(tw.item);
@@ -431,7 +511,13 @@ class Builder {
       plan.push({ segs, ceiling: false, towers, y });
     }
     // mirrored lines at the same height
-    const y = Math.min(...plan.map((p) => p.y));
+    let y = Math.min(...plan.map((p) => p.y));
+    // two truss lines that cross need one to pass under the other
+    const ends = plan.map((p, i) => {
+      const l = lines[i], c = Math.cos(l.yaw * DEG), s = Math.sin(l.yaw * DEG), h = (p.ceiling ? 0 : p.segs.reduce((q, x) => q + x.length, 0)) / 2;
+      return { a: toWorld(this.frame, l.x - h * c, l.z + h * s), b: toWorld(this.frame, l.x + h * c, l.z - h * s) };
+    });
+    for (let k = 0; k < 2 && y > 3 && ends.some((e) => this.runs.some((r) => Math.abs(r.y - y) < 0.4 && cross(e.a, e.b, r.a, r.b))); k++) y -= 0.45;
     // tower footprints must be free
     const towerRects: Rect[][] = plan.map((p, i) => {
       if (!p.towers.length) return [];
@@ -447,7 +533,8 @@ class Builder {
       const c = Math.cos(l.yaw * DEG), s = Math.sin(l.yaw * DEG);
       const L = p.ceiling ? l.max : p.segs.reduce((q, x) => q + x.length, 0);
       const parents: number[] = [];
-      const yy = p.ceiling ? p.y : y;
+      const yy = p.ceiling ? p.y : y - (room.canHang ? l.drop ?? 0 : 0);
+      if (!p.ceiling) this.runs.push({ ...ends[i], y: yy });
       let at = -L / 2;
       for (const sg of p.segs) {
         const m = at + sg.length / 2;
@@ -470,6 +557,27 @@ class Builder {
     return { lines: out };
   }
 
+  /** vertical towers standing on their own, lights on the face that looks along `face`; left ones first, then their mirrors */
+  booms(spots: [number, number][], h: number, face: (x: number) => Vec3): ZoneBuild | null {
+    const { room, suggestRig } = this.doc, all = [...spots.map(([x, z]) => [-x, z]), ...spots], rects: Rect[] = [];
+    if (h < 1.5 || !spots.length) return null;
+    for (const [x, z] of all) {
+      const r = [0, 0.25, -0.25, 0.5].map((q) => this.rect(x + Math.sign(x) * q, z, 0.42, 0.42)).find((q) => this.free(q) && this.surface(q) != null && !rects.some((o) => overlaps(o, q)));
+      if (!r) return null;
+      rects.push(r);
+    }
+    const own = this.pool.towers.filter((t) => t.height <= room.h && t.height >= 1.5).slice(0, all.length), use = own.length === all.length;
+    if (!use && !suggestRig) return null;
+    return { lines: rects.map((r, i): Line => {
+      const tw = use ? own[i] : null, base = this.surface(r) ?? 0, top = tw ? Math.min(tw.height, room.h - base) : r3(h);
+      if (tw) this.pool.towers.splice(this.pool.towers.indexOf(tw), 1);
+      else this.extra("truss-tower", Math.ceil(top * 2) / 2);
+      this.put(tw?.item ?? null, "truss-tower", tw?.item.params ?? { height: top, section: "box30" }, r, base);
+      const [nx, , nz] = dirToWorld(this.frame, face(all[i][0]));
+      return { a: [r.x + nx * 0.17, base + Math.min(0.5, top * 0.2), r.z + nz * 0.17], b: [r.x + nx * 0.17, base + top - 0.15, r.z + nz * 0.17], parents: [], floor: false };
+    }) };
+  }
+
   floorLine(ax: number, az: number, bx: number, bz: number): Line {
     const [wax, waz] = toWorld(this.frame, ax, az);
     const [wbx, wbz] = toWorld(this.frame, bx, bz);
@@ -478,7 +586,7 @@ class Builder {
 
   zone(id: Zone, f: Focus, needLen: number, towerLines: Map<Zone, ZoneBuild>): ZoneBuild | null {
     const D = this.depth;
-    const { room, goal } = this.doc;
+    const { room } = this.doc;
     const sx = f.actor[0];
     const lineMax = (z: number) => Math.max(0, this.widthAt(z) - 0.7);
     const clampX = (z: number, half: number) => Math.min(half, this.widthAt(z) / 2 - 0.3);
@@ -490,7 +598,7 @@ class Builder {
         return this.rig([{ x: 0, z, yaw: 0, max: L }], needLen);
       }
       case "front": {
-        const y = Math.min(room.h - 0.25, MAX_RIG[goal]);
+        const y = this.rigTop;
         const rise = Math.max(0.5, y - (f.deckH + 1.6));
         const z = Math.min(Math.max(f.front + 0.9, f.actor[1] + rise * 1.1), f.front + (D - f.front) * 0.6);
         return this.rig([{ x: 0, z, yaw: 0, max: Math.min(lineMax(z), Math.max(needLen + 0.5, 2 * f.outer + 0.9, 3)) }], needLen);
@@ -576,6 +684,78 @@ class Builder {
         towerLines.set("towerTop", { lines: top });
         return towerLines.get(id)!;
       }
+      case "mid": {
+        const z = (f.backZ + 0.25 + f.front) / 2 + 0.3;
+        if (f.front - f.backZ < 2.2) return null;
+        return this.rig([{ x: 0, z, yaw: 0, max: Math.min(lineMax(z), Math.max(needLen + 0.5, f.width + 0.8, 3)) }], needLen, { shape: true });
+      }
+      case "fingers": {
+        // from the front edge of the stage out over the audience
+        const z0 = f.front - Math.min(1.2, (f.front - f.backZ) * 0.4), four = room.canHang && this.widthAt(f.front) >= 12;
+        const L = Math.min(D - 1 - z0, Math.max(needLen / (four ? 2 : 1) + 0.5, clamp(D * 0.4, 3, 14)));
+        const half = Math.min(this.widthAt(z0 + L / 2) / 2 - 0.9, Math.max(f.width / 2, 3));
+        if (L < 2 || half < 1.5) return null;
+        const xs = four ? [half, half / 3] : [half * 0.62];
+        return this.rig([-1, 1].flatMap((e) => xs.map((x) => ({ x: e * x, z: z0 + L / 2, yaw: -90, max: L }))), needLen / xs.length, { shape: true });
+      }
+      case "vee": {
+        // closed over the booth, open towards the audience
+        const z0 = f.backZ + 0.3, z1 = Math.min(D - 1, f.front + Math.min(5, (D - f.front) * 0.35));
+        const X = Math.min(this.widthAt(z1) / 2 - 0.7, Math.max(f.width / 2 + 1, 3)), x0 = 0.6;
+        if (X < 2.2 || z1 - z0 < 1.5) return null;
+        const yaw = Math.atan2(z1 - z0, X - x0) / DEG, len = Math.hypot(z1 - z0, X - x0);
+        return this.rig([{ x: -(X + x0) / 2, z: (z0 + z1) / 2, yaw, max: len }, { x: (X + x0) / 2, z: (z0 + z1) / 2, yaw: 180 - yaw, max: len }], needLen, { shape: true });
+      }
+      case "pods": {
+        // short pieces at different depths and heights
+        const half = Math.min(this.widthAt(f.front) / 2 - 1.3, Math.max(f.width / 2, 3)), n = half >= 6 ? 3 : 2;
+        if (!room.canHang || half < 2.6) return null;
+        const max = Math.min((half / n) * 1.7, Math.max(2, needLen / n + 0.4), 4), deep = Math.max(1.4, Math.min(5, f.front - f.backZ));
+        const l = Array.from({ length: n }, (_, i) => ({ x: half - ((half * 2) / (2 * n - 1)) * i, z: f.backZ + 0.4 + deep * (i % 2 ? 0.15 : 0.95), yaw: 0, max, drop: i % 2 ? 0 : Math.max(0, Math.min(1, this.rigTop - 4)) }));
+        return this.rig([...l.map((q) => ({ ...q, x: -q.x })), ...l.map((q) => ({ ...q, yaw: 180 }))], needLen / n, { shape: true });
+      }
+      case "square": {
+        const z = (f.front + D) / 2, s = Math.min(this.widthAt(z) / 2 - 1, (D - f.front) / 2 - 0.8, 4.5);
+        if (!room.canHang || s < 1.8) return null;
+        const half = (e: number) => [{ x: e * s, z, yaw: -90, max: 2 * s - 0.6 }, { x: (e * s) / 2, z: z - s, yaw: e < 0 ? 0 : 180, max: s - 0.3 }, { x: (e * s) / 2, z: z + s, yaw: e < 0 ? 0 : 180, max: s - 0.3 }];
+        return this.rig([...half(-1), ...half(1)], needLen / 4, { shape: true });
+      }
+      case "wall": {
+        // a row of towers behind the performer, clear of the screens
+        const inner = f.screens ? f.screens + 0.35 : 0.8, edge = this.widthAt(f.backZ) / 2 - 0.35;
+        const half = Math.min(edge, Math.max(f.width / 2 - 0.3, inner + 1.2, 2));
+        if (half < inner) return null;
+        const n = clamp(Math.floor((half - inner) / 1.1) + 1, 1, 5);
+        return this.booms(Array.from({ length: n }, (_, i): [number, number] => [half - (n > 1 ? ((half - inner) / (n - 1)) * i : 0), f.backZ]), Math.min(this.rigTop - f.deckH, 6), () => [0, 0, 1]);
+      }
+      case "ladders": {
+        const x = Math.max(f.outer, f.width / 2) + 0.35, deep = f.front - f.backZ, n = deep >= 5 ? 3 : 2;
+        if (x > this.widthAt(f.backZ) / 2 - 0.25 || deep < 1) return null;
+        return this.booms(Array.from({ length: n }, (_, i): [number, number] => [x, f.backZ + 0.1 + (deep - 0.5) * (i / (n - 1))]), Math.min(this.rigTop, 4.5), (q) => [-Math.sign(q), 0, 0]);
+      }
+      case "delay": {
+        const deep = D - f.front, x = this.widthAt((f.front + D) / 2) / 2 - 0.6;
+        if (deep < 7 || x < 3) return null;
+        return this.booms((deep >= 13 ? [0.33, 0.7] : [0.5]).map((k): [number, number] => [x, f.front + deep * k]), Math.min(this.rigTop, 5), (q) => [-Math.sign(q), 0, 0]);
+      }
+      case "runway": {
+        const g = this.tongue;
+        if (!g) return null;
+        const x = g.w / 2 - 0.27;
+        return { lines: [-1, 1].map((e) => this.floorLine(g.x + e * x, g.z0 + 0.1, g.x + e * x, g.z1 - 0.05)) };
+      }
+      case "portal":
+      case "portalSide": {
+        const cached = towerLines.get(id);
+        if (cached) return cached;
+        const z = f.front + 0.3, L = Math.min(lineMax(z), Math.max(2 * f.outer + 0.9, 4, id === "portal" ? needLen + 0.5 : 0));
+        const top = this.rig([{ x: 0, z, yaw: 0, max: L }], L * 0.8, { stand: true });
+        if (!top) return null;
+        const { a, b } = top.lines[0], [nx, , nz] = dirToWorld(this.frame, [0, 0, 1]);
+        towerLines.set("portal", top);
+        towerLines.set("portalSide", { lines: [a, b].map((q): Line => ({ a: [q[0] + nx * 0.17, 0.5, q[2] + nz * 0.17], b: [q[0] + nx * 0.17, q[1] - 0.45, q[2] + nz * 0.17], parents: [], floor: false })) });
+        return towerLines.get(id)!;
+      }
       case "fog": {
         const x = Math.min(f.outer + 0.45, this.widthAt(f.front) / 2 - 0.4);
         const z0 = 0.5, z1 = Math.max(f.front + 1, 1.8);
@@ -587,7 +767,7 @@ class Builder {
 
 // -------------------------------------------------------------------- fixtures
 
-const PAIRED: Zone[] = ["sides", "center", "corners", "uplight", "towers", "towerTop", "fog"];
+const PAIRED: Zone[] = ["sides", "center", "corners", "uplight", "towers", "towerTop", "fog", "fingers", "vee", "pods", "square", "wall", "ladders", "delay", "runway", "portalSide"];
 
 function unitWidth(u: Unit): number {
   const [w, , d] = u.spec.dims;
@@ -676,8 +856,28 @@ function interleave(units: Unit[]): Unit[] {
   return all.sort((a, b) => (Math.abs(a.p - b.p) > 1e-9 ? a.p - b.p : a.p <= 0.5 ? a.g - b.g : b.g - a.g)).map((x) => x.u);
 }
 
-function beamDir(b: Builder, zone: Zone, role: Role, u: Unit, p: Vec3, f: Focus): Vec3 {
-  const { room } = b.doc;
+/** lines of one side of a mirrored zone */
+const sideOf = (lines: Line[]): Line[] => (lines.length > 2 ? lines.slice(0, lines.length / 2) : lines.slice(0, 1));
+const lineLen = (l: Line): number => Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1], l.b[2] - l.a[2]);
+
+/** share the lights of each side over its lines; what does not fit comes back */
+function spread(lists: Unit[][], lines: Line[]): { per: Unit[][]; rest: Unit[] } {
+  if (lines.length <= 2) return { per: lines.map((_, i) => lists[i] ?? []), rest: [] };
+  const n = lines.length / 2, per = lines.map((): Unit[] => []), used = lines.map(() => 0), rest: Unit[] = [];
+  [0, 1].forEach((s) => (lists[s] ?? []).forEach((u) => {
+    const w = unitWidth(u);
+    let best = -1;
+    for (let i = s * n; i < (s + 1) * n; i++) if (used[i] + w <= lineLen(lines[i]) + 0.02 && (best < 0 || used[i] / lineLen(lines[i]) < used[best] / lineLen(lines[best]) - 1e-9)) best = i;
+    if (best < 0) { rest.push(u); return; }
+    per[best].push(u);
+    used[best] += w;
+  }));
+  return { per, rest };
+}
+
+/** `crowd`: this light is one of those that face the audience */
+function beamDir(b: Builder, zone: Zone, role: Role, u: Unit, p: Vec3, f: Focus, crowd: boolean): Vec3 {
+  const { room, goal } = b.doc;
   const fw = (d: Vec3) => dirToWorld(b.frame, d);
   const to = (lx: number, y: number, lz: number): Vec3 => {
     const [x, z] = toWorld(b.frame, lx, lz);
@@ -694,9 +894,20 @@ function beamDir(b: Builder, zone: Zone, role: Role, u: Unit, p: Vec3, f: Focus)
   // lasers stay above the audience: level from the rig, clearly upwards from the floor
   if (role === "laser") return fw(p[1] > 2.4 ? [0, 0.08, 1] : [0, 0.75, 1]);
   if (u.spec.movable) return HUNG.includes(zone) ? [0, -1, 0] : zone === "towers" ? fw([0, 0, 1]) : [0, 1, 0];
+  // a show also lights the people: only what lights faces looks back at the stage
+  const show = goal === "party" || goal === "concert", far = f.front + clamp((b.depth - f.front) * 0.45, 2, 10), out = to(lx * 1.15, 1.6, far);
   switch (zone) {
-    case "front": return to(f.actor[0] + (lx - f.actor[0]) * 0.35, f.deckH + 1.4, f.actor[1]);
-    case "back": return role === "blinder" ? to(lx, 1.6, mid) : to(lx * 0.8, 0, f.front + 1);
+    case "mid": return role === "wash" && !crowd ? to(lx * 0.8, f.deckH, f.front) : out;
+    case "portal": return role === "wash" && !crowd ? to(f.actor[0] + (lx - f.actor[0]) * 0.4, f.deckH + 1.2, f.actor[1]) : out;
+    case "fingers": case "vee": case "pods": case "square": return role === "wash" ? to(lx * 1.2, 0, lz + 1.5) : to(lx * 1.3, 1.5, Math.max(lz + 4, f.front + 2));
+    case "wall": case "portalSide": return to(lx * 1.1, 1.8, far);
+    case "ladders": return role === "wash" || role === "bar" ? to(0, f.deckH + 1.2, lz + 0.4) : to(lx * 0.3, 1.8, far);
+    case "delay": return to(0, 0.8, lz + 1);
+    case "runway": return fw([Math.sign(lx) * 0.5, 1, 0]);
+    case "front": if (show && (role !== "wash" || crowd)) return out;
+      return to(f.actor[0] + (lx - f.actor[0]) * 0.35, f.deckH + 1.4, f.actor[1]);
+    case "back": if (show && role !== "wash") return out;
+      return role === "blinder" ? to(lx, 1.6, mid) : to(lx * 0.8, 0, f.front + 1);
     case "sides": return to(0, role === "blinder" ? 1.5 : 0, lz);
     case "center": return role === "blinder" ? [0, -1, 0] : to(lx * 1.4, 0, mid + (lz - mid) * 1.8);
     case "towers": return role === "wash" ? to(lx * 0.3, 0, Math.min(mid, f.front + 3)) : to(lx * 0.6, 1.5, mid);
@@ -723,8 +934,8 @@ function placeUnits(b: Builder, zone: Zone, line: Line, units: Unit[], f: Focus,
   const total = list.reduce((s, u) => s + unitWidth(u), 0);
   const gap = Math.max(0, L - total) / list.length;
   let at = 0;
-  for (const u of list) {
-    const w = unitWidth(u);
+  for (const [k0, u] of list.entries()) {
+    const w = unitWidth(u), crowd = (b.doc.goal === "party" || b.doc.goal === "concert") && list.length >= 5 && Math.min(k0, list.length - 1 - k0) % 3 === 1;
     // far corners first, fog behind the stage line: pack from the start; everything else spreads
     const s0 = zone === "corners" ? at + w / 2 : at + gap / 2 + w / 2;
     at += zone === "corners" ? Math.max(w, (L - 0.4) / Math.max(1, list.length - 1 || 1)) : w + gap;
@@ -752,8 +963,16 @@ function placeUnits(b: Builder, zone: Zone, line: Line, units: Unit[], f: Focus,
         continue;
       }
     }
+    if (!line.floor) {
+      // another line passes here: a bit further along this one
+      const busy = (q: number) => out.some((o) => Math.hypot(line.a[0] + tan[0] * q - o.position[0], line.a[1] + tan[1] * q - o.position[1], line.a[2] + tan[2] * q - o.position[2]) < 0.2);
+      for (let k = 1; k <= 12 && busy(s); k++) {
+        const q = s + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.12;
+        if (q >= 0 && q <= L && !busy(q)) s = q;
+      }
+    }
     const p: Vec3 = [r3(line.a[0] + tan[0] * s), r3(line.floor ? y : line.a[1] + tan[1] * s), r3(line.a[2] + tan[2] * s)];
-    const dir = beamDir(b, zone, u.role, u, p, f);
+    const dir = beamDir(b, zone, u.role, u, p, f, crowd);
     const dl = Math.hypot(...dir) || 1;
     let parent: number | undefined;
     if (line.parents.length) {
@@ -782,7 +1001,7 @@ function frameFor(t: TemplateId, doc: PlannerDoc): Frame | null {
 }
 
 function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, shift: number): { b: Builder; f: Focus; fixtures: PlacedFixture[] } | null {
-  const frame = frameFor(t, doc);
+  const frame = frameFor(t, doc), { room } = doc;
   if (!frame) return null;
   const units: Unit[][] = [];
   for (const item of doc.items) {
@@ -798,12 +1017,18 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
   const banned = new Set<Zone>();
   const caps = new Map<Zone, number>();
   for (let guard = 0; guard < 24; guard++) {
-    const b = new Builder(doc, specs, frame);
+    const b = new Builder(doc, specs, frame, t);
     const f = b.focus(shift);
     b.resetPool();
     const onStage = doc.floorLights === "no";
     // without its floor positions the perimeter layout needs somewhere else for the rest
-    const zones = (onStage && t === "perimeter" ? [...TEMPLATES[t], "back" as Zone] : TEMPLATES[t]).filter((z) => !banned.has(z) && !(onStage && OFF_STAGE.includes(z)));
+    const wanted: Zone[] = PLANS[t].zones.slice();
+    if (onStage && t === "perimeter") wanted.push("back");
+    if (doc.goal === "elegant") wanted.push("uplight", "upBack");
+    // facing a stage nothing stands around the audience, unless it was asked for or there is nowhere else
+    const bare = !doc.room.canHang && !doc.suggestRig && !b.pool.truss.length;
+    if (doc.floorLights === "yes" || (bare && !onStage)) wanted.push(...AROUND);
+    const zones = [...new Set(wanted)].filter((z) => !banned.has(z) && !(onStage && OFF_STAGE.includes(z)));
     const D = b.depth;
     const est = (z: Zone): number => {
       const cap = caps.get(z);
@@ -817,8 +1042,9 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
         case "center": return Math.min(8, b.widthAt((f.front + D) / 2) - 1.3);
         case "floorBack": return b.widthAt(f.backZ) - 0.2;
         case "floorFront": return b.widthAt(f.front) - 0.6;
+        case "fingers": case "vee": case "pods": case "square": case "wall": case "ladders": case "delay": case "runway": case "portalSide": return 40;
         case "upBack": return b.widthAt(0.3) - 0.6;
-        default: return Math.max(0, b.widthAt(z === "back" ? f.backZ + 0.25 : f.front + 1) - 0.7);
+        default: return Math.max(0, b.widthAt(z === "back" || z === "mid" ? f.backZ + 0.25 : f.front + 1) - 0.7);
       }
     };
     const capNow = new Map<Zone, number>([...zones, "fog" as Zone].map((z) => [z, est(z)]));
@@ -845,7 +1071,7 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
         retry = true;
         break;
       }
-      const L = z === "towerTop" ? 0.95 : Math.hypot(zb.lines[0].b[0] - zb.lines[0].a[0], zb.lines[0].b[1] - zb.lines[0].a[1], zb.lines[0].b[2] - zb.lines[0].a[2]);
+      const L = z === "towerTop" ? 0.95 : sideOf(zb.lines).reduce((s, l) => s + lineLen(l), 0) - (sideOf(zb.lines).length - 1) * 0.35;
       if (z !== "fog" && need > L + 0.02) {
         caps.set(z, L);
         retry = true;
@@ -861,11 +1087,34 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
     // fog first: it has to stay beside the stage
     built.sort((x, y) => (y.z === "fog" ? 1 : 0) - (x.z === "fog" ? 1 : 0));
     let rest: Unit[] = left.slice();
-    for (const { z, zb, lists } of built) zb.lines.forEach((l, i) => rest.push(...placeUnits(b, z, l, lists[i] ?? [], f, fixtures)));
+    for (const { z, zb, lists } of built) {
+      const sh = spread(lists, zb.lines);
+      rest.push(...sh.rest);
+      zb.lines.forEach((l, i) => rest.push(...placeUnits(b, z, l, sh.per[i], f, fixtures)));
+    }
+    // a truss also takes a second row on its other chord
+    for (const { z, zb } of built) {
+      if (!rest.length || !HUNG.includes(z)) continue;
+      const row = zb.lines.map((l): Line => {
+        const len = lineLen(l) || 1, ox = (-(l.b[2] - l.a[2]) / len) * 0.45, oz = ((l.b[0] - l.a[0]) / len) * 0.45;
+        const side = Math.abs(l.a[0] + ox) < room.w / 2 - 0.2 && Math.abs(l.a[2] + oz) < room.d / 2 - 0.2 && Math.abs(l.b[0] + ox) < room.w / 2 - 0.2 && Math.abs(l.b[2] + oz) < room.d / 2 - 0.2 ? 1 : -1;
+        return { ...l, a: [l.a[0] + ox * side, l.a[1], l.a[2] + oz * side], b: [l.b[0] + ox * side, l.b[1], l.b[2] + oz * side] };
+      });
+      const take: Unit[][] = row.map(() => []), used = row.map(() => 0), over: Unit[] = [];
+      for (const u of rest) {
+        const w = unitWidth(u);
+        let k = -1;
+        for (let i = 0; i < row.length; i++) if (u.role !== "fog" && used[i] + w <= lineLen(row[i]) && (k < 0 || used[i] < used[k] - 1e-9)) k = i;
+        if (k < 0) over.push(u);
+        else { take[k].push(u); used[k] += w; }
+      }
+      row.forEach((l, i) => over.push(...placeUnits(b, z, l, take[i], f, fixtures)));
+      rest = over;
+    }
     // whatever found its spot taken goes to any other free floor position, alternating sides
     for (const z of ["floorFront", "corners", "uplight", "upBack", "floorBack"] as Zone[]) {
       if (!rest.length) break;
-      if (onStage && OFF_STAGE.includes(z)) continue;
+      if ((onStage && OFF_STAGE.includes(z)) || (AROUND.includes(z) && !zones.includes(z)) || (z === "upBack" && STAGED.includes(doc.goal))) continue;
       const lines = b.zone(z, f, 0, towerLines)?.lines ?? [];
       const split = lines.map((_, i) => rest.filter((_, k) => k % lines.length === i));
       if (lines.length) rest = lines.flatMap((l, i) => placeUnits(b, z, l, split[i], f, fixtures));
@@ -929,9 +1178,12 @@ function measure(t: TemplateId, b: Builder, f: Focus, fixtures: PlacedFixture[],
 
   // free floor + light coverage on a grid in front of the stage
   const step = Math.max(0.25, Math.sqrt((room.w * room.d) / 1200));
+  const [ox, , oz] = dirToWorld(b.frame, [0, 0, 1]);
   const pools: { x: number; z: number; r: number }[] = [];
   for (const p of lights) {
     const s = specs.get(p.itemId)!;
+    // a head over the stage or behind it also reaches the people in front
+    if (s.movable && ["back", "mid", "wall", "portal", "floorBack", "towers", "towerTop", "vee", "pods"].includes(p.zone)) pools.push({ x: p.position[0] * 1.15 + ox * clamp(room.d * 0.3, 3, 9), z: p.position[2] + oz * clamp(room.d * 0.3, 3, 9), r: 2.2 });
     if (s.movable) pools.push({ x: p.position[0], z: p.position[2], r: p.dir[1] < -0.5 ? clamp(p.position[1] * 0.9, 1.5, 5) : 1.8 });
     else if (p.dir[1] < -0.12) {
       const len = p.position[1] / -p.dir[1];
@@ -939,13 +1191,12 @@ function measure(t: TemplateId, b: Builder, f: Focus, fixtures: PlacedFixture[],
     } else if (role(p) === "blinder" || role(p) === "effect") pools.push({ x: p.position[0] + p.dir[0] * 2.5, z: p.position[2] + p.dir[2] * 2.5, r: 2 });
   }
   let cells = 0, freeCells = 0, lit = 0;
-  const [ox, , oz] = dirToWorld(b.frame, [0, 0, 1]);
   for (let x = -room.w / 2 + step / 2; x < room.w / 2; x += step) {
     for (let z = -room.d / 2 + step / 2; z < room.d / 2; z += step) {
       cells++;
       if ((x - b.frame.x) * ox + (z - b.frame.z) * oz < f.front + 0.3) continue;
       const q: Rect = { x, z, w: 0.02, d: 0.02, yaw: 0 };
-      if (b.occ.some((o) => overlaps(o, q)) || b.obstacles.some((o) => overlaps(o, q))) continue;
+      if (b.occ.some((o) => overlaps(o, q)) || b.decks.some((o) => overlaps(o.r, q)) || b.obstacles.some((o) => overlaps(o, q))) continue;
       freeCells++;
       if (pools.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 <= c.r * c.r)) lit++;
     }
@@ -966,10 +1217,10 @@ function measure(t: TemplateId, b: Builder, f: Focus, fixtures: PlacedFixture[],
     const dx = p.position[0] - ax, dz = p.position[2] - az, dy = p.position[1] - (f.deckH + 1.6);
     const fwd = dx * ox + dz * oz;
     const flat = Math.hypot(dx, dz);
-    if (fwd <= 0.3 || (p.zone !== "front" && p.zone !== "sides" && p.zone !== "center" && p.zone !== "towers")) continue;
+    if (fwd <= 0.3 || (p.zone !== "front" && p.zone !== "sides" && p.zone !== "center" && p.zone !== "towers" && p.zone !== "portal" && p.zone !== "portalSide" && p.zone !== "ladders" && p.zone !== "fingers")) continue;
     const el = Math.atan2(dy, flat) / DEG;
     const face = fwd / (flat || 1);
-    frontLight += face * (el >= 20 && el <= 65 ? 1 : el > 5 && el < 75 ? 0.6 : 0.25) * (p.zone === "front" ? 1 : p.zone === "towers" ? 0.35 : 0.5);
+    frontLight += face * (el >= 20 && el <= 65 ? 1 : el > 5 && el < 75 ? 0.6 : 0.25) * (p.zone === "front" || p.zone === "portal" ? 1 : p.zone === "towers" || p.zone === "ladders" || p.zone === "portalSide" ? 0.35 : 0.5);
   }
   const visibility = clamp(frontLight / 3.5, 0, 1);
 
@@ -1013,6 +1264,7 @@ function measure(t: TemplateId, b: Builder, f: Focus, fixtures: PlacedFixture[],
   if (low < 2.1) {
     warnings.push({ key: "lowRig", vars: { h: low.toFixed(1) } });
     score *= 0.85;
+    if (room.h <= 4 && room.w * room.d >= 150) warnings.push({ key: "lowRoom", vars: { h: room.h } });
   }
   if (lights.some((p) => role(p) === "laser")) warnings.push({ key: "laser" });
   if ((goal === "speech" || goal === "stream") && lights.length && visibility < 0.25) warnings.push({ key: "noFrontLight" });
@@ -1026,7 +1278,13 @@ function measure(t: TemplateId, b: Builder, f: Focus, fixtures: PlacedFixture[],
 
   if (doc.showCrowd && CROWD_DENSITY[goal] > 0) {
     const a = audience(b, f);
-    if (a) b.stage.push({ type: "crowd", params: { w: r3(a.w), d: r3(a.d), density: CROWD_DENSITY[goal] }, position: [r3(a.x), 0, r3(a.z)], rotation: [0, b.frame.yaw, 0], suggested: true });
+    const g = b.tongue, people = (x: number, z: number, w: number, d: number) => { if (w > 0.8 && d > 0.8) b.stage.push({ type: "crowd", params: { w: r3(w), d: r3(d), density: CROWD_DENSITY[goal] }, position: [r3(x), 0, r3(z)], rotation: [0, b.frame.yaw, 0], suggested: true }); };
+    if (a && g) {
+      // the audience stands at both sides of the runway and at its end
+      const z0 = a.z - a.d / 2, tip = b.frame.z + g.z1 + 0.6, k = g.w / 2 + 0.5;
+      for (const e of [-1, 1]) { const from = g.x * e + k, w = a.w / 2 - from; people(e * (from + w / 2), (z0 + tip) / 2, w, tip - z0); }
+      people(a.x, (tip + a.z + a.d / 2) / 2, a.w, a.z + a.d / 2 - tip);
+    } else if (a) people(a.x, a.z, a.w, a.d);
   }
   // a rotated crowd block swaps its sides so that it still fills the same area
   const crowd = b.stage[b.stage.length - 1];
@@ -1055,11 +1313,22 @@ function signature(p: Proposal): string {
   return JSON.stringify([p.stage.map((s) => [s.type, s.position]), p.fixtures.map((f) => [f.itemId, f.position])]);
 }
 
-/** ranked proposals (best first) for the document; `specs` is keyed by inventory item id */
-export function propose(doc: PlannerDoc, specs: Map<string, FixtureSpec>, max = 5): Proposal[] {
+/** how alike two proposals look, 0..1: the same share of lights in the same places */
+function alike(a: Proposal, b: Proposal): number {
+  const share = (p: Proposal) => { const m = new Map<string, number>(); for (const f of p.fixtures) m.set(f.zone, (m.get(f.zone) ?? 0) + 1 / p.fixtures.length); return m; };
+  const x = share(a), y = share(b);
+  let s = 0;
+  for (const [z, v] of x) s += Math.min(v, y.get(z) ?? 0);
+  return s;
+}
+
+/** proposals for the document: the best first, then the best among those that look different from the ones before */
+export function propose(doc: PlannerDoc, specs: Map<string, FixtureSpec>, max = 8): Proposal[] {
   if (!doc.items.some((i) => i.qty > 0)) return [];
   const out: Proposal[] = [];
-  for (const t of Object.keys(TEMPLATES) as TemplateId[]) {
+  for (const t of Object.keys(PLANS) as TemplateId[]) {
+    const { goals, key } = PLANS[t];
+    if (!goals.includes(doc.goal)) continue;
     let best: Proposal | null = null;
     // slide the stage sideways only when something is in the way
     for (const shift of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.5, -2.5]) {
@@ -1067,13 +1336,22 @@ export function propose(doc: PlannerDoc, specs: Map<string, FixtureSpec>, max = 
       const r = build(t, doc, specs, shift);
       if (!r) continue;
       const hit = r.f.collisions > 0;
+      // without its own thing it is just another frontal
+      if (key.length && r.fixtures.filter((x) => key.includes(x.zone as Zone)).length < Math.max(2, r.fixtures.length * 0.12)) break;
       const p = measure(t, r.b, r.f, r.fixtures, doc, specs);
       if (!best || p.score > best.score + 0.02) best = p;
       if (!hit) break;
     }
     if (best) out.push(best);
   }
-  out.sort((a, b) => b.score - a.score);
-  const seen = new Set<string>();
-  return out.filter((p) => !seen.has(signature(p)) && !!seen.add(signature(p))).slice(0, max);
+  // a layout that leaves much more of the equipment out than the others does not suit this room
+  const outside = (p: Proposal) => { const n = Object.values(p.unplaced).reduce((q, v) => q + v, 0); return n / Math.max(1, n + p.fixtures.length); };
+  const least = Math.min(1, ...out.map(outside));
+  const seen = new Set<string>(), left = out.filter((p) => outside(p) <= least + 0.2 && !seen.has(signature(p)) && !!seen.add(signature(p))), picked: Proposal[] = [];
+  while (left.length && picked.length < max) {
+    const worth = (p: Proposal) => p.score - 0.3 * Math.max(0, ...picked.map((q) => alike(p, q)));
+    left.sort((a, b) => worth(b) - worth(a));
+    picked.push(left.shift()!);
+  }
+  return picked;
 }

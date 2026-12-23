@@ -65,6 +65,8 @@ export interface PlannerDoc {
   priority: PlanPriority;
   /** proposals may add truss / towers that are not in the inventory */
   suggestRig: boolean;
+  /** proposals may make the stage bigger with platforms that are not in the inventory; missing = yes */
+  suggestStage?: boolean;
   showCrowd: boolean;
   /** lights standing on the floor off the stage (around the audience, along the walls); missing = "auto" */
   floorLights?: FloorLights;
@@ -81,7 +83,9 @@ export interface FixtureSpec {
   movable: boolean;
 }
 
-export type TemplateId = "frontal" | "u" | "perimeter" | "central" | "corner" | "towers" | "side";
+export type TemplateId =
+  | "frontal" | "u" | "perimeter" | "central" | "corner" | "towers" | "side"
+  | "layers" | "fingers" | "vee" | "pods" | "wall" | "portal" | "ladders" | "delay" | "runway" | "square";
 export type MetricId = "coverage" | "impact" | "space" | "ease" | "visibility" | "ambience";
 
 export interface PlacedStage {
@@ -106,7 +110,7 @@ export interface PlacedFixture {
 }
 
 export interface PlanWarning {
-  key: "unplaced" | "lowRig" | "obstacle" | "tooTall" | "laser" | "noFrontLight" | "unusedRig" | "noFloor";
+  key: "unplaced" | "lowRig" | "obstacle" | "tooTall" | "laser" | "noFrontLight" | "unusedRig" | "noFloor" | "lowRoom";
   vars?: Record<string, number | string>;
 }
 
@@ -122,7 +126,7 @@ export interface Proposal {
   /** inventory item id -> units that did not fit */
   unplaced: Record<string, number>;
   /** rig added on top of the inventory */
-  extras: { type: "truss" | "truss-tower"; size: number; count: number }[];
+  extras: { type: "truss" | "truss-tower" | "deck"; size: number; count: number }[];
   warnings: PlanWarning[];
   /** free floor in front of the stage area, m² */
   freeArea: number;
