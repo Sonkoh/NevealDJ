@@ -6,7 +6,7 @@
 import type { SceneSection } from "./types.ts";
 
 export type Gesture = "swell" | "hit" | "ping" | "stutter" | "rest";
-/** who: -1 everybody, 0 / 1 each half */
+/** who: -1 everybody (big hits), else the lights that the figure chooses */
 export interface Cell { at: number; len: number; kind: Gesture; who: -1 | 0 | 1 }
 export interface Riff { cells: Cell[]; seed: number; section: SceneSection }
 /** length of a sentence in beats, and slots per beat of the accents */
@@ -96,15 +96,20 @@ export function cellAt(riff: Riff, t: number): number {
   return i;
 }
 
-/** light of one half. `div` = hits per beat of the fast gestures */
-export function play(riff: Riff, t: number, half: 0 | 1, div: number): number {
-  const c = riff.cells[cellAt(riff, t)], x = t - c.at, q = Math.min(1, x / c.len), mine = c.who < 0 || c.who === half;
+/** what a sentence says at one moment: how much light, for everybody or for the ones that the figure chooses in this step */
+export interface Voice { level: number; all: boolean; step: number; kind: Gesture }
+
+/** `div` = steps per beat of the fast gestures */
+export function speak(riff: Riff, t: number, div: number): Voice {
+  const at = cellAt(riff, t), c = riff.cells[at], x = t - c.at, q = Math.min(1, x / c.len), k = Math.floor(x * div + 1e-6);
+  // everybody together only for the big hits; if not, that would say nothing
+  const say = (level: number, all = c.who < 0 && c.kind === "hit", step = at): Voice => ({ level, all, step, kind: c.kind });
   switch (c.kind) {
-    case "rest": return 0;
-    case "swell": return mine ? 0.75 * (q < 0.68 ? ease(q / 0.68) ** 1.3 : ease(1 - (q - 0.68) / 0.32)) : 0;
+    case "rest": return say(0);
+    case "swell": return say(0.75 * (q < 0.68 ? ease(q / 0.68) ** 1.3 : ease(1 - (q - 0.68) / 0.32)));
     // full for an instant and then it falls, never to be cut before the next thing
-    case "hit": return mine ? (x < 0.3 ? 1 : Math.exp(-(x - 0.3) * (2.4 / Math.max(0.7, c.len * 0.6)))) * (q > 0.9 ? (1 - q) * 10 : 1) : 0;
-    case "ping": { const k = Math.floor(x * div), side = (k + (c.who === 1 ? 1 : 0)) & 1; return side === half ? 0.85 : 0; }
-    default: return (Math.floor(x * div) & 1) === 0 ? 1 : 0.35;
+    case "hit": return say((x < 0.3 ? 1 : Math.exp(-(x - 0.3) * (2.4 / Math.max(0.7, c.len * 0.6)))) * (q > 0.9 ? (1 - q) * 10 : 1));
+    case "ping": return say(0.85, false, at + k);
+    default: return say((k & 1) === 0 ? 1 : 0.35);
   }
 }

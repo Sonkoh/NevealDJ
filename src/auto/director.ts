@@ -112,6 +112,9 @@ export class Director {
   /** the light passes slowly from some lights to others: groups that take turns, and beats that each one lasts */
   melt: { seed: number; beat: number; groups: number; turn: number; end: number } | null = null;
   private meltRest = 0;
+  /** lights that can take different parts, and how small that makes the rig (0..1) */
+  lights = 99;
+  compact = 0;
   private readonly accents = new Accents();
   private readonly riffs = new Map<Section, Riff>();
   private lastHope = -99;
@@ -404,6 +407,8 @@ export class Director {
     let groups = Math.max(2, Math.min(9, Math.round(1.7 / (1.02 - p.darkness))));
     // with a beat, the round trip lasts whole phrases
     if (!soft) groups = groups < 3 ? 2 : groups < 6 ? 4 : 8;
+    // a turn with nobody in it would be a hole
+    if (this.lights < 12) groups = Math.max(2, Math.min(groups, this.lights >> 1));
     this.melt = { seed, beat, groups, turn: (soft && groups < 5 ? 8 : 4) * (p.speed < 0.3 ? 2 : 1), end: beat + (soft ? 64 : 32) };
   }
 
@@ -412,7 +417,7 @@ export class Director {
     const p = this.params, s = this.quiet > 0.5 ? "break" : this.sceneSection(), soft = s === "calm" || s === "break";
     this.riff = null;
     this.riffSoft = soft;
-    if (this.few > 0 || this.melt || p.riff < 0.01 || p.sync < 0.35 || this.dark > p.darkness + 0.22 || (p.darkness < 0.08)) return;
+    if (this.few > 0 || this.melt || p.riff < 0.01 || p.sync < 0.35 || this.dark > p.darkness + 0.22 + 0.5 * this.compact || (p.darkness < 0.08)) return;
     // the first bars of a drop belong to the explosion
     if ((fresh && !soft) || this.rage > 0.6) return;
     const odds = s === "groove" ? 1.25 : s === "drop" ? 1.1 : soft ? 0.8 : 0.9;
@@ -426,6 +431,7 @@ export class Director {
   /** should the show shrink to a couple of travelling beams now? `fresh` = a section begins, else a new phrase */
   private chooseFew(beat: number, fresh: boolean): void {
     const p = this.params, s = this.section;
+    if (this.lights < 3) return; // they are few already
     // a show that must stay lit has no room for it, and on average the darkness is still the requested one
     if (this.dark > p.darkness + 0.04 + 0.16 * p.few) return;
     const k = p.few * clamp01((p.darkness - 0.1) * 4) * (p.few > 0.97 ? 1.6 : 1.15);

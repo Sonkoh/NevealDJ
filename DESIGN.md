@@ -108,7 +108,7 @@ Compiled once per fixture at patch time into a flat "channel plan" (closures / s
   lights with the screen's average colour.
 - Composite: HDR + volumetrics + bloom (dual-filter mip chain) + ACES tonemap + FXAA. Overlays (gizmo, selection,
   helpers) rendered last.
-- Camera: orbit + **WASD/QE fly** (right mouse look, shift = fast), top/front/side presets, fixture POV.
+- Camera: orbit + **WASD/QE move** (level with the floor; with the right mouse button held, look and fly where you look; shift = fast), top/front/side presets, fixture POV.
 - Picking: ray vs per-object OBB (CPU), marquee via projected positions.
 - Quality presets scale render resolution, volumetric steps/resolution, bloom, haze grid.
 
@@ -152,6 +152,9 @@ MediaFx) so cues/effects control them like lights.
   (network, roll, phrase, silence); `hold` freezes and gathers just before it, `rage` opens everything for the first bars.
 - `few` (a couple of travelling beams) and `clap` (one group in one colour on claps that sound alone) also replace the patterns for a while.
 - One idea at a time (`CLEAR` in `scene.ts`, up to 90 % inhumanity): `Renderer.cast` hands out lead / answer / bed / off among heads, wash and pixels. Beams that blink stand still and take a new place at the start of a phrase; the lead has one colour and the rest another. Ideas last at least eight bars. The first bars of a drop are the exception.
+- `figure.ts`: who is on in each step (14 rules: odd / even, walk, bounce, fill, open, gap, meet...). Riffs and stepped scenes keep their rhythm while the figure changes: three sentences with one, the fourth with another, a new pair every 32 beats. A second family fills the places that the leader leaves.
+- `ensemble.ts`: small rigs (compact 0..1, full from 7 lights down). Each light takes the next picture only while it is off, light turns are free even when positions are mirrored, families answer instead of waiting, LED bars split in pieces, prism and zoom on the big hits.
+- `support.ts`: what fixed washes (PARs) play while others lead, or when their scene would freeze: 9 plays by phrase, each with silence for every light. Under about 45 % ambient the room light goes round the PARs instead of standing still.
 - Pulse: once firm, the grid of `analyzer.ts` changes tempo or phase only for the drums (`drums`); a melody in a break counts a quarter.
 - Slow crossfade (`Director.melt`, `Renderer.meltPlan`): every light has a turn on a wheel; more groups the darker the show.
 - `pilot.ts` (AUTO): controls = values of the user + pull of slow averages of the music. What is at 0 or in `mine` is not touched.

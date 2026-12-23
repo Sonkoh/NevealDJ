@@ -46,8 +46,8 @@ const es: Record<string, string> = {
   "history.move": "mover", "history.patch": "patch", "history.rename": "renombrar", "history.rotate": "rotar", "history.unpatch": "despatchear",
 
   // shortcuts
-  "shortcut.workspaces": "Cambiar de espacio de trabajo", "shortcut.fly": "Volar por el escenario", "shortcut.flyUpDown": "Subir / bajar volando",
-  "shortcut.fast": "Volar rápido (mantener)", "shortcut.camPresets": "Vistas de cámara",
+  "shortcut.workspaces": "Cambiar de espacio de trabajo", "shortcut.fly": "Moverse por el escenario", "shortcut.flyUpDown": "Bajar / subir",
+  "shortcut.fast": "Moverse rápido (mantener)", "shortcut.camPresets": "Vistas de cámara",
 
   // stage objects & params
   "stage.floor": "Suelo", "stage.deck": "Tarima", "stage.truss": "Truss", "stage.trussTower": "Torre de truss", "stage.screen": "Pantalla LED",
@@ -65,7 +65,7 @@ const es: Record<string, string> = {
   "build.sticky": "Seguir colocando tras cada clic", "build.stickyTip": "La herramienta sigue activa hasta pulsar Esc",
   "build.placeFailed": "No se pudo colocar", "build.dropMiss": "Suéltalo sobre el escenario o el suelo",
   "build.tool.select": "Seleccionar", "build.tool.move": "Mover", "build.tool.rotate": "Rotar", "build.snap": "Imán (ajustar a rejilla)",
-  "build.snapGrid": "Tamaño de rejilla", "build.snapAngle": "Paso de ángulo", "build.flyHint": "Clic derecho + WASD para volar · Q/E subir/bajar · Shift rápido",
+  "build.snapGrid": "Tamaño de rejilla", "build.snapAngle": "Paso de ángulo", "build.flyHint": "WASD para moverte · Q/E bajar/subir · Clic derecho para mirar · Shift rápido",
   "build.searchFixtures": "Buscar entre {n} modelos…", "build.nevealGenerics": "Neveal (genéricos)", "build.loadingLibrary": "Cargando biblioteca…",
   "build.libraryError": "No se pudo cargar la biblioteca", "build.noResults": "Sin resultados", "build.moreResults": "…y {n} más: afina la búsqueda",
   "build.pixels": "{n} píxeles", "build.dims": "Medidas", "build.power": "Consumo", "build.beam": "Apertura", "build.addToStage": "Añadir al escenario…",
@@ -190,8 +190,8 @@ const en: Record<string, string> = {
   "history.duplicate": "duplicate", "history.edit": "edit", "history.hang": "hang on truss", "history.mirror": "mirror",
   "history.move": "move", "history.patch": "patch", "history.rename": "rename", "history.rotate": "rotate", "history.unpatch": "unpatch",
 
-  "shortcut.workspaces": "Switch workspace", "shortcut.fly": "Fly around the stage", "shortcut.flyUpDown": "Fly up / down",
-  "shortcut.fast": "Fly fast (hold)", "shortcut.camPresets": "Camera views",
+  "shortcut.workspaces": "Switch workspace", "shortcut.fly": "Move around the stage", "shortcut.flyUpDown": "Move down / up",
+  "shortcut.fast": "Move fast (hold)", "shortcut.camPresets": "Camera views",
 
   "stage.floor": "Floor", "stage.deck": "Deck", "stage.truss": "Truss", "stage.trussTower": "Truss tower", "stage.screen": "LED screen",
   "stage.wall": "Wall", "stage.box": "Box", "stage.cylinder": "Cylinder", "stage.stairs": "Stairs", "stage.person": "Person",
@@ -207,7 +207,7 @@ const en: Record<string, string> = {
   "build.sticky": "Keep placing after each click", "build.stickyTip": "The tool stays active until you press Esc",
   "build.placeFailed": "Could not place it", "build.dropMiss": "Drop it on the stage or the floor",
   "build.tool.select": "Select", "build.tool.move": "Move", "build.tool.rotate": "Rotate", "build.snap": "Snap to grid",
-  "build.snapGrid": "Grid size", "build.snapAngle": "Angle step", "build.flyHint": "Right-click + WASD to fly · Q/E up/down · Shift fast",
+  "build.snapGrid": "Grid size", "build.snapAngle": "Angle step", "build.flyHint": "WASD to move · Q/E down/up · Right-click to look · Shift fast",
   "build.searchFixtures": "Search {n} models…", "build.nevealGenerics": "Neveal (generics)", "build.loadingLibrary": "Loading library…",
   "build.libraryError": "Could not load the library", "build.noResults": "No results", "build.moreResults": "…and {n} more: refine your search",
   "build.pixels": "{n} pixels", "build.dims": "Size", "build.power": "Power", "build.beam": "Beam", "build.addToStage": "Add to stage…",

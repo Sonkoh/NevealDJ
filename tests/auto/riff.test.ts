@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mulberry } from "../../src/auto/nets.ts";
-import { compose, play as playRiff, RIFF } from "../../src/auto/riff.ts";
+import { compose, RIFF, speak } from "../../src/auto/riff.ts";
 import { makeTrack, play, start } from "./sim.ts";
 
 test("phrases: hits fall on the accents of the song and silences where it is silent", () => {
@@ -12,7 +12,7 @@ test("phrases: hits fall on the accents of the song and silences where it is sil
     const r = compose("groove", acc, 0.5, mulberry(s));
     assert.ok(Math.abs(r.cells.reduce((a, c) => a + c.len, 0) - RIFF) < 1e-6);
     for (const c of r.cells) if (c.kind === "hit") { if (acc[Math.round(c.at * 4)] > 0) on++; else off++; }
-    for (let t = 0; t < RIFF; t += 0.05) if (playRiff(r, t, 0, 4) + playRiff(r, t, 1, 4) < 0.05) rest++;
+    for (let t = 0; t < RIFF; t += 0.05) if (speak(r, t, 4).level < 0.05) rest++;
   }
   assert.ok(on > off * 3, `${on} / ${off}`);
   assert.ok(rest / (20 * 160) > 0.08, `${rest}`);

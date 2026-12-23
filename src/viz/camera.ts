@@ -1,6 +1,7 @@
 /**
  * Camera controller: orbit (Alt+LMB / MMB orbit, Shift+MMB pan, wheel dolly) and Unreal-style fly
- * (hold RMB to look, WASD move, Q/E down/up, Shift fast, wheel while flying = speed).
+ * (hold RMB to look, WASD move, Q/E down/up, Shift fast, wheel while flying = speed). WASD and Q/E also work without
+ * the mouse: then W/S walk level with the floor, whatever the camera looks at.
  * Smooth preset transitions. Pure state + explicit event handlers (wired by the Visualizer).
  */
 import * as THREE from "three";
@@ -114,9 +115,9 @@ export class CameraController {
   }
 
   keyDown(code: string): boolean {
-    if (!this.flying) return false;
     if (code === "KeyW" || code === "KeyA" || code === "KeyS" || code === "KeyD" || code === "KeyQ" || code === "KeyE" || code === "ShiftLeft" || code === "ShiftRight") {
       this.keys.add(code);
+      if (!code.startsWith("Shift")) this.anim = null;
       return true;
     }
     return false;
@@ -144,10 +145,11 @@ export class CameraController {
       if (a.t >= a.dur) this.anim = null;
       moved = true;
     }
-    if (this.flying && this.keys.size) {
+    if (this.keys.size) {
       const fast = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 4 : 1;
       const s = this.flySpeed * fast * dt;
       const f = this.forward(this._f);
+      if (!this.flying) f.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const e = this.camera.matrixWorld.elements;
       this._r.set(e[0], e[1], e[2]);
       const mv = this._v.set(0, 0, 0);

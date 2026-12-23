@@ -52,8 +52,8 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { keys: "G", label: "build.tool.move", group: "build" },
   { keys: "R", label: "build.tool.rotate", group: "build" },
   { keys: "N", label: "build.snap", group: "build" },
-  { keys: "RMB + W A S D", label: "shortcut.fly", group: "camera" },
-  { keys: "RMB + Q / E", label: "shortcut.flyUpDown", group: "camera" },
+  { keys: "W A S D", label: "shortcut.fly", group: "camera" },
+  { keys: "Q / E", label: "shortcut.flyUpDown", group: "camera" },
   { keys: "Shift", label: "shortcut.fast", group: "camera" },
   { keys: "1 / 3 / 7 / 0", label: "shortcut.camPresets", group: "camera" },
 ];

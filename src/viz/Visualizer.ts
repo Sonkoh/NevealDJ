@@ -839,7 +839,15 @@ class VisualizerImpl implements Visualizer {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (this.cam.keyDown(e.code)) e.preventDefault();
+    // the keys belong to the camera unless they are being typed somewhere, or are part of another shortcut
+    if (!this.cam.flying) {
+      const el = e.target as HTMLElement | null, tag = el?.tagName;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !this.canvas.clientWidth) return;
+      if (tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+      if (tag === "INPUT" && !["checkbox", "radio", "range", "button", "color"].includes((el as HTMLInputElement).type)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+    }
+    if (this.cam.keyDown(e.code) && !e.code.startsWith("Shift")) e.preventDefault();
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {

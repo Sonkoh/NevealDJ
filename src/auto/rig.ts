@@ -29,6 +29,7 @@ export interface RigFixture {
   invertPan: boolean; invertTilt: boolean; swap: boolean;
   zoomMin: number; zoomMax: number;
   gobos: number;
+  prism: boolean;
   strobes: boolean;
   /** lasers: figures it can draw (values of A.Macro), without its own automatic / sound programs */
   figures: number[];
@@ -84,11 +85,12 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
     const py0 = p.physical.dims[1] * (p.kind === "moving-head" ? 0.63 : p.kind === "scanner" ? 0.9 : 0);
     const inv = new Float32Array(12);
     m34Invert(m, 0, inv, 0);
-    let hasColor = false, strobes = false, gobos = 0;
+    let hasColor = false, strobes = false, gobos = 0, prism = false;
     const mode = p.modes.find((k) => k.name === f.mode) ?? p.modes[0];
     for (const c of mode?.channels ?? []) for (const cap of c.capabilities) {
       if (cap.type === "ColorIntensity" || cap.type === "ColorPreset" || cap.colors?.length) hasColor = true;
       if (cap.type === "ShutterStrobe" && cap.shutterEffect === "Strobe") strobes = true;
+      if (cap.type === "Prism") prism = true;
       if (cap.type === "WheelSlot" && cap.wheel) gobos = Math.max(gobos, (p.wheels[cap.wheel]?.slots ?? []).filter((s) => s.type === "Gobo").length);
     }
     const figures: number[] = [];
@@ -110,7 +112,7 @@ export function buildRig(layout: PatchLayout, fixtures: Fixture[]): Rig {
     list.push({
       role, base: lf.elementBase, count: lf.elementCount, hasColor, movable: p.movable, scanner: p.kind === "scanner", hazer: p.kind === "hazer",
       u: 0, index: 0, n: 1, row: 0, x: x + m[1] * py0, y: y + m[5] * py0, z: z + m[9] * py0, inv, panHalf: p.physical.panRange / 2, tiltHalf: p.physical.tiltRange / 2,
-      invertPan: !!f.invertPan, invertTilt: !!f.invertTilt, swap: !!f.swapPanTilt, zoomMin: p.physical.beamAngle[0], zoomMax: p.physical.beamAngle[1], gobos, strobes, figures, filler: false, twin: list.length, e0, e1: elem.length,
+      invertPan: !!f.invertPan, invertTilt: !!f.invertTilt, swap: !!f.swapPanTilt, zoomMin: p.physical.beamAngle[0], zoomMax: p.physical.beamAngle[1], gobos, prism, strobes, figures, filler: false, twin: list.length, e0, e1: elem.length,
     });
   }
   // order inside each role
