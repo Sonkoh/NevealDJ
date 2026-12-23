@@ -11,6 +11,8 @@ import { fmtCueNum } from "../program/model/format.ts";
 import { ExecutorsBar } from "./ExecutorsBar.tsx";
 import { CueListEditor } from "./CueListEditor.tsx";
 import { LauncherGrid } from "./LauncherGrid.tsx";
+import { SceneFader } from "../auto/SceneFader.tsx";
+import { useAuto } from "../../app/autoshow.ts";
 import { pb, usePlayback } from "./showUi.ts";
 import "../program/program.css";
 import "./show.css";
@@ -96,8 +98,10 @@ function MasterSection() {
 
 function ShowBottom() {
   useShowKeys();
+  const auto = useAuto((s) => s.running);
   return (
     <div className="nv-show-bottom">
+      {auto && <SceneFader />}
       <ExecutorsBar />
       <MasterSection />
     </div>

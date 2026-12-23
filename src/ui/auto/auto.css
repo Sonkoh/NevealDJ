@@ -44,7 +44,7 @@
 .nv-auto-chip { width: 26px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }
 .nv-auto-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
-.nv-auto-live { flex: 1; min-height: 0; display: grid; grid-template-columns: 244px minmax(230px, 1.15fr) minmax(230px, 1.3fr) minmax(190px, 1fr); background: var(--bg-1); overflow-x: auto; }
+.nv-auto-live { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(230px, 1.15fr) minmax(230px, 1.3fr) minmax(190px, 1fr); background: var(--bg-1); overflow-x: auto; }
 .nv-auto-transport, .nv-auto-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; min-height: 0; min-width: 0; }
 .nv-auto-box { border-left: 1px solid var(--line); }
 .nv-auto-box h4 { display: flex; align-items: center; gap: 6px; height: 18px; flex: none; }
@@ -82,19 +82,25 @@
 .nv-auto-hold.is-white { background: #e8e8ea; color: #1d1d1f; }
 .nv-auto-hold.is-on { background: var(--danger); border-color: var(--danger); color: #fff; }
 .nv-auto-hold.is-white.is-on { background: #fff; border-color: var(--accent); color: #000; box-shadow: 0 0 0 3px var(--accent-soft); }
-.nv-auto-transport { overflow-y: auto; }
+.nv-auto-transport { overflow-y: auto; flex: 1; }
+.nv-auto-first { display: flex; min-width: 0; min-height: 0; }
+/* scene fader: also in the Show workspace while Autoshow runs */
+.nv-auto-heat { flex: none; width: 56px; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 10px 0; border-right: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-1); }
+.nv-auto-heat > div { flex: 1; min-height: 70px; padding: 5px 0; box-sizing: border-box; }
+.nv-auto-heat b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-0); }
+.nv-auto-heat .nv-auto-a { width: 28px; height: 20px; line-height: 20px; }
 @media (max-width: 1060px) {
-  .nv-auto-live { grid-template-columns: 236px minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); overflow: hidden; }
-  .nv-auto-transport, .nv-auto-transport + .nv-auto-box { grid-row: 1 / 3; }
-  .nv-auto-transport + .nv-auto-box { overflow-y: auto; }
+  .nv-auto-live { grid-template-columns: 292px minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); overflow: hidden; }
+  .nv-auto-first, .nv-auto-first + .nv-auto-box { grid-row: 1 / 3; }
+  .nv-auto-first + .nv-auto-box { overflow-y: auto; }
   .nv-auto-box:last-child { grid-column: 3; border-top: 1px solid var(--line); }
   .nv-auto-meters.is-two { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
-  .nv-auto-live { grid-template-columns: 236px minmax(0, 1fr); grid-template-rows: repeat(3, max-content); overflow-y: auto; }
+  .nv-auto-live { grid-template-columns: 292px minmax(0, 1fr); grid-template-rows: repeat(3, max-content); overflow-y: auto; }
   .nv-auto-box, .nv-auto-scroll { min-height: auto; overflow: visible; flex: none; }
-  .nv-auto-transport { grid-row: 1 / 4; position: sticky; top: 0; align-self: start; }
-  .nv-auto-transport + .nv-auto-box { grid-row: auto; overflow: visible; }
+  .nv-auto-first { grid-row: 1 / 4; position: sticky; top: 0; align-self: start; }
+  .nv-auto-first + .nv-auto-box { grid-row: auto; overflow: visible; }
   .nv-auto-box, .nv-auto-box:last-child { grid-column: 2; }
   .nv-auto-box + .nv-auto-box { border-top: 1px solid var(--line); }
 }

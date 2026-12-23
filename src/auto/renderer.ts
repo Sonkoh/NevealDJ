@@ -159,7 +159,7 @@ export class Renderer {
     const s = d.scene!;
     this.snapL.set(this.shown);
     this.snapC.set(this.rgb);
-    this.fade = d.section === "drop" ? (p.sync > 0.4 ? 0 : 0.5) : 0;
+    this.fade = d.play === "drop" ? (p.sync > 0.4 ? 0 : 0.5) : 0;
     if (p.repeat > 0.5 || this.morphIn === 0) this.pn.seed(s.seed);
     else this.pn.target(s.seed);
     this.morphIn = 8;
@@ -236,7 +236,7 @@ export class Renderer {
     const mir = this.mirror, half = mir ? Math.ceil(n / 2) : n;
     const k = Math.max(1, Math.min(half - 1, mir ? Math.round(d.few / 2 - 0.1) : d.few));
     const way = Math.floor(hash(seed) * 4), t = Math.max(0, beat - d.fewBeat);
-    const hold = quiet > 0.4 ? 8 : p.speed > 0.6 && d.section !== "break" ? 2 : 4, turn = Math.floor(t / hold);
+    const hold = quiet > 0.4 ? 8 : p.speed > 0.6 && d.play !== "break" ? 2 : 4, turn = Math.floor(t / hold);
     const put = (i: number, v: number): void => {
       const a = pool[i];
       solo[a] = Math.max(solo[a], v);
@@ -352,7 +352,7 @@ export class Renderer {
   }
 
   private roleGain(role: RoleId, d: Director, p: AutoParams, lead: number): number {
-    const sec = d.section, e = d.energy;
+    const sec = d.play, e = d.energy;
     const calm = sec === "calm" || sec === "break" || sec === "silence";
     const main = lead < 0.34 ? "heads" : lead < 0.67 ? "wash" : "pixels";
     switch (role) {
@@ -389,7 +389,7 @@ export class Renderer {
     else if (turned) this.ranks(s.seed, p);
     if (this.palRef !== d.colors) this.setPalette(d.colors);
     const n = rig.count, fx = rig.fixtures;
-    const h = p.inhuman, E = d.energy, sec = d.section;
+    const h = p.inhuman, E = d.energy, sec = d.play;
     // in calm music everything is slow and soft, even in the most precise and inhuman show
     const quiet = d.blackout ? 0 : d.quiet * (1 - clamp01(d.hit * 2)), sync = lerp(p.sync, Math.min(p.sync, 0.22), quiet);
     this.quiet = quiet;
@@ -446,7 +446,7 @@ export class Renderer {
     const melt = !alone && d.melt && d.hit < 0.35 && !d.blackout && d.hold < 0.3 ? d.melt : null;
     if (melt) this.meltPlan(d);
     // enters and leaves without a jump
-    this.meltMix = melt ? Math.min(1, this.meltMix + dt / 1.5) : d.section === "drop" || d.blackout ? 0 : Math.max(0, this.meltMix - dt / 1.5);
+    this.meltMix = melt ? Math.min(1, this.meltMix + dt / 1.5) : d.play === "drop" || d.blackout ? 0 : Math.max(0, this.meltMix - dt / 1.5);
     const wheel = melt ? (beat - melt.beat) / (melt.turn * melt.groups) : 0;
     this.riffOn = d.riff !== null && !alone && d.hit < 0.35 && !d.blackout && d.hold < 0.3;
     if (this.riffOn) {
@@ -671,7 +671,7 @@ export class Renderer {
 
   /** level of a laser: the special effect of the show, so it is saved for the moments that deserve it */
   private laser(f: Rig["fixtures"][number], d: Director, p: AutoParams, seed: number, rel: number): number {
-    const sec = d.section, E = d.energy, phrase = this.phraseNo, q = fract(rel / 32);
+    const sec = d.play, E = d.energy, phrase = this.phraseNo, q = fract(rel / 32);
     const tail = (x: number): number => (1 - fract(x)) ** 1.5;
     if (sec === "drop") {
       // a new way of playing every 8 bars
@@ -690,7 +690,7 @@ export class Renderer {
 
   /** figure, size and rotation of the lasers, and the check that keeps them over the audience */
   private lasers(out: Float32Array, d: Director, p: AutoParams, rel: number): void {
-    const { rig, dir } = this, fx = rig.fixtures, seed = d.scene!.seed, sec = d.section;
+    const { rig, dir } = this, fx = rig.fixtures, seed = d.scene!.seed, sec = d.play;
     const phrase = this.phraseNo, T = d.ear[0];
     for (let k = 0; k < fx.length; k++) {
       const me = fx[k];
@@ -724,7 +724,7 @@ export class Renderer {
     const ph = (this.riffOn ? this.riffPose : this.pose) * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
     const free = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy);
     // nobody runs in calm music, not even to start a new figure
-    const maxV = (1 + 0.6 * d.rage + (this.riffOn ? 0.5 : 0)) * lerp(free, Math.min(free, 45), smooth(0.2, 0.7, this.quiet));
+    const maxV = (1 + 0.6 * d.rage + (this.riffOn ? 0.5 : 0)) * lerp(free, Math.min(free, 18 + 27 * clamp01(d.heat / 0.3)), smooth(0.2, 0.7, this.quiet));
     const mir = this.mirror, axis = rig.center[0];
     // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
     const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
@@ -743,7 +743,7 @@ export class Renderer {
       // who looks at the stage and who at the audience (symmetric pairs)
       const pair = mir ? Math.min(f.index, f.n - 1 - f.index) : f.index;
       const hh = hash(s.seed * 3 + pair * 977);
-      const wantCrowd = smooth(-0.12, 0.12, p.focus * 1.24 - 0.12 - hh + (d.section === "drop" ? 0.12 * p.focus : 0));
+      const wantCrowd = smooth(-0.12, 0.12, p.focus * 1.24 - 0.12 - hh + (d.play === "drop" ? 0.12 * p.focus : 0));
       this.crowdMix[k] += (wantCrowd - this.crowdMix[k]) * Math.min(1, dt * (0.4 + 3 * p.speed * (1 - this.quiet)));
       const m = this.crowdMix[k];
       // aim centre: performer / a bit over the heads of the audience

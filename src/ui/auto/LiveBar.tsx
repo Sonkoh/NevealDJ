@@ -7,6 +7,7 @@ import { SHOW_KEYS, type AutoParams, type Knob, type Scene, type ShowKey, type S
 import { useT } from "../../i18n/index.ts";
 import { Button, confirmDialog, Icon, IconButton } from "../common/index.ts";
 import { Meter, useReport } from "./Meter.tsx";
+import { SceneFader } from "./SceneFader.tsx";
 
 const HINT: ShowKey[] = ["arc", "reserve", "fatigue", "darkness", "room", "variety"];
 const SEC_COLOR = ["#3a3a3c", "#5b7a99", "#3f7f55", "#b8791f", "#c2375a", "#6b56b0"];
@@ -207,7 +208,7 @@ function Scenes() {
 export function LiveBar() {
   return (
     <div className="nv-auto-live">
-      <Transport />
+      <div className="nv-auto-first"><SceneFader /><Transport /></div>
       <State />
       <Suggestions />
       <Scenes />

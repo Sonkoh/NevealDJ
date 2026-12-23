@@ -19,6 +19,8 @@ export type Knob = (typeof KNOBS)[number];
 export interface AutoParams extends Record<Knob, number> {
   type: ShowType;
   moment: Moment;
+  /** the scene fader, 0 = still .. 1 = wild; null = it follows the music */
+  heat: number | null;
   /** planned length of the show in minutes (drives the automatic moment and the energy arc) */
   duration: number;
   palette: string;
@@ -131,6 +133,8 @@ export interface AutoReport {
   clapping: boolean;
   /** lights of the running "few lights" moment, 0 = the whole rig plays */
   few: number;
+  /** the scene fader now */
+  heat: number;
   /** the scene is locked by hand */
   locked: boolean;
   /** where AUTO has the controls now, null when it is off */
@@ -180,7 +184,7 @@ export const SHOW_TYPES: Record<ShowType, Tuning> = {
 };
 
 const BASE: AutoParams = {
-  type: "house", moment: "auto", duration: 120, palette: "sunset", colors: ["#ff0040", "#0060ff", "#ffffff"],
+  type: "house", heat: null, moment: "auto", duration: 120, palette: "sunset", colors: ["#ff0040", "#0060ff", "#ffffff"],
   focus: 0.5, symmetry: 0.6, ambient: 0.2, few: 0.45, melt: 0.5, riff: 0.75, colorVar: 0.5, intensity: 0.6, brightness: 0.8, darkness: 0.4, speed: 0.45, sync: 0.8, inhuman: 0.5, repeat: 0.4, colorRate: 0.4, contrast: 0.6, strobe: 0.25, blinder: 0.3, haze: 0.5,
   flashLimit: 4, sensitivity: 0.5, latency: 0,
   // lasers need a safe installation, so they only join when the operator says so
@@ -209,6 +213,7 @@ export function normalizeDoc(raw: unknown): AutoshowDoc {
   for (const k of KNOBS) out[k] = num(p[k], d[k]);
   if (p.type && Object.hasOwn(SHOW_TYPES, p.type)) out.type = p.type;
   if (p.moment && ["auto", "warmup", "build", "peak", "release", "closing"].includes(p.moment)) out.moment = p.moment;
+  if (typeof p.heat === "number") out.heat = num(p.heat, 0.5);
   if (typeof p.palette === "string" && (Object.hasOwn(PALETTES, p.palette) || p.palette === "custom" || p.palette === "auto")) out.palette = p.palette;
   if (Array.isArray(p.colors)) {
     const c = p.colors.filter((x) => typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x)).slice(0, 5);

@@ -160,6 +160,8 @@ MediaFx) so cues/effects control them like lights.
 - `pilot.ts` (AUTO): controls = values of the user + pull of slow averages of the music. What is at 0 or in `mine` is not touched.
 - White while held: in the `Engine`, after everything and before grand master / blackout; lasers and strobes go dark.
 - Scene lock: `Director.view` is a frozen copy (prototype = the director) that the renderer reads instead; the director keeps listening underneath.
+- Scene fader (`params.heat`, null = automatic): `Director.warm` turns energy and strong beats per second into 0..1. `section` is what is heard, `play` is what the
+  lights do: a "groove" or "build" with few strong beats plays calm scenes, a full rhythm called "break" plays a groove. By hand it rules in both directions.
 - `suggest.ts`: advice. Saved in `show.autoshow` (controls, scenes, taste), outside undo.
 
 ### Aim calibration (src/viz/calibrate.ts, src/app/calibration.ts, CalibPanel)
