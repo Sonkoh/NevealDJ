@@ -142,6 +142,10 @@ MediaFx) so cues/effects control them like lights.
 - Frame: stage object `area` (lines only, not pickable) -> `venue.area`; every target is clamped to it. `params.outdoor` = false forbids hung lights to aim up.
 - Breaths (`director.listen`): learns on which beats the kick falls; when one is missing the show goes dark until it returns. Holes that repeat in the 8-bar phrase
   are anticipated on the beat. Two drops within 30 s need a build-up between them.
+- Drops (`drops.ts`): two stages. A candidate is the bass coming back within 4 dB of the usual level of the song after 4 s away; a logistic classifier looks at it
+  at 0, 0.16, 0.36, 0.7 and 1.2 s, asking for less certainty each time. Trained on real music (`scripts/autoshow/drops-*`). The network never calls a drop: that gave
+  21 false ones per hour on real songs. It only names the other sections, and `drops.full` corrects it (no break with the bass in, no groove without it). Build-ups that keep the
+  kick have their own strict rule in `Director.frame`. When every band falls by the same amount the volume was turned down, and the levels are shifted.
 - Lasers (opt-in, `roles.lasers`): level in `renderer.laser`, figure / size / rotation in `renderer.lasers`. `rig.laserRoom` limits the opening so that
   every ray stays 3 m over the audience in the model, and keeps a laser off when it cannot.
 - `downbeat.ts`: which of the 8 half beats of the bar is the "1" (small network over clues, `barWeights.ts`, trained by `scripts/autoshow/train_bar.py`). `memory.ts`: 32 bit print per

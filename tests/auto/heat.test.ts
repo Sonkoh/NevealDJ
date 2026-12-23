@@ -50,8 +50,8 @@ test("scene fader by itself: a real song keeps its build-up and its drop", () =>
 });
 
 test("scene fader by hand: it rules over the music in both directions, and gives it back", () => {
-  const tr = makeTrack(11, { genre: "festival" }), drop = tr.drops[0], run = (heat: number | null) => {
-    const sim = start({ type: "festival", few: 0, melt: 0, heat }, 4, tr);
+  const tr = makeTrack(11, { genre: "festival" }), drop = tr.drops[0], run = (heat: number | null, seed = 4) => {
+    const sim = start({ type: "festival", few: 0, melt: 0, heat }, seed, tr);
     play(sim, drop, () => {});
     return { sim, ...watch(sim, 9, drop, 2) };
   };
@@ -60,7 +60,9 @@ test("scene fader by hand: it rules over the music in both directions, and gives
   assert.ok(still.calm === 1 && still.quiet > 0.95 && still.strobe === 0, `${still.plays} ${still.quiet} ${still.strobe}`);
   assert.equal(mid.plays, "groove");
   assert.equal(wild.plays, "drop");
-  assert.ok(still.speed < 19 && still.speed < wild.speed * 0.6, `${still.speed} ${wild.speed}`);
+  // some figures of one show barely move the heads: the speed is compared over three shows
+  const calmest = still.speed + run(0, 5).speed + run(0, 6).speed, fast = wild.speed + run(1, 5).speed + run(1, 6).speed;
+  assert.ok(still.speed < 19 && calmest < fast * 0.6, `${calmest} ${fast}`);
   // back to the music
   still.sim.auto.handle({ t: "auto.params", params: { ...still.sim.auto.director.params, heat: null } as AutoParams });
   play(still.sim, 3, () => {}, drop + 9);

@@ -46,6 +46,7 @@ npm run library -- --ofl <ruta-a-open-fixture-library>  # regenerar la librería
 ```
 
 - **Red neuronal de Autoshow:** `node scripts/autoshow/dataset.ts 1000 80 <carpeta>/tr0.bin` crea canciones sintéticas etiquetadas (otra tanda como `va.bin` para validar) y `python scripts/autoshow/train.py <carpeta> 60 src/auto/earWeights.ts` la entrena (solo necesita numpy). El modelo que encuentra el 1 del compás: `node scripts/autoshow/bar-data.mjs 3000 3160 <archivo>.bin` y `python scripts/autoshow/train_bar.py <archivo>.bin`.
+- **Detector de drops:** se entrena con música real, que se queda en tu equipo. `python scripts/autoshow/drops-ref.py <música> <trabajo>` busca los drops con la canción entera a la vista, `node scripts/autoshow/drops-dump.mjs <trabajo>` saca lo que oye el programa en directo y `python scripts/autoshow/drops-fit.py <trabajo> <ruta completa de src/auto/dropWeights.ts>` lo entrena. Para medir el motor completo: `node scripts/autoshow/drops-run.mjs <trabajo> prueba` y `python scripts/autoshow/drops-score.py <trabajo> prueba`. Necesita ffmpeg y numpy.
 - **Demo del visualizador:** corre `npx vite` y abre `/viz-demo.html?n=1000&quality=high`.
 - **Arquitectura y contratos entre módulos:** ver [DESIGN.md](DESIGN.md).
 

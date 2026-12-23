@@ -217,8 +217,13 @@ export class Director {
     for (let i = 0; i < 8; i++) this.ear[i] += (ear.values[i] - this.ear[i]) * (i < 3 ? 0.35 : 0.12);
     let s = SECTIONS[best];
     if (a.silent) s = "silence";
-    // the network alone may call a drop only if the bass is really there
-    if (s === "drop" && a.groups[0] < 0.4) s = this.section;
+    // drops are found by `a.drops`, never by the network; and one lasts at least a phrase of eight bars
+    const there = a.drops.full, since = a.drops.held;
+    if (s === "drop") s = this.section === "drop" ? s : "groove";
+    else if (this.section === "drop" && there && this.sectionTime < (32 * 60) / a.bpm && s !== "silence") s = "drop";
+    // the bass tells what the network confuses in real music: with it there is no break, and without it no groove
+    if (there && since > 2.5 && a.drops.beating && (s === "break" || s === "calm" || (s === "build" && this.probs[best] < 0.75 && this.peak < 0.6))) s = this.section === "drop" ? "drop" : "groove";
+    else if (!there && since > 3 && (s === "groove" || s === "drop")) s = this.section === "build" ? "build" : "break";
     // the short hole before a drop is part of the build-up
     if (s === "silence" && this.armed > 0 && this.signalLost < 3) s = this.section;
     // the memory knows better: the network needs a second or two to notice a change
@@ -518,19 +523,18 @@ export class Director {
     if (this.dropCheck >= 0 && beat > this.dropCheck - 0.1) this.checkBass = Math.max(this.checkBass, a.groups[0]);
     if (this.hope >= 0 && this.hope - beat < 0.6) this.lastHope = this.hope;
     this.ripe = Math.max(this.ear[1], this.ripe - 0.004);
-    const could = this.section !== "drop" && this.armed > 0 && this.kickAge < 30 && this.bassGone > 0.35 && this.elapsed - this.lastDrop > 6 && !this.waiting(beat) && this.due();
-    const open = could && this.kickAge < 9;
-    const near = beat - this.lastHope > -0.2 && beat - this.lastHope < 0.62, hole = this.fallAge < 2.5;
-    // after a silence the level still reads low: a kick right on the expected "1" is proof enough
-    if (could && near && hole && this.ripe > (this.prevLevel < 0.25 ? 0.6 : 0.85) && (a.level > 0.35 || a.groups[0] > 0.3 || a.level > this.prevLevel + 0.2)) { this.enter("drop", beat); return; }
+    // the first bass of a song is its beginning, unless something was really growing before it
+    if (a.drops.fired && (!a.drops.first || this.built > 4 || this.peak > 0.6) && !this.waiting(beat) && this.elapsed - this.lastDrop > 6) { this.armed = 1; this.enter("drop", beat, true); }
+    // some build-ups keep the kick until the end, so the bass is never away for long: there a roll that sped up, or a
+    // hole after a real build-up, and the bass in full on the expected "1"
+    const near = beat - this.lastHope > -0.2 && beat - this.lastHope < 0.62;
+    const after = this.fallAge < 0.4 && a.drops.full && a.level > 0.55;
+    const strong = this.kickAge < 9 && a.level > 0.7 && a.groups[0] > 0.7 && (this.peak > 0.6 || this.fallAge < 2.5);
+    if (this.section === "build" && this.built > 3 && this.bassGone > 0.35 && (after || strong) && this.ripe > 0.6 && near && this.due() && this.elapsed - this.lastDrop > 6 && !this.waiting(beat)) {
+      this.armed = 1;
+      this.enter("drop", beat, true);
+    }
     if (a.groups[0] < 0.5) { this.bassGone += 0.01; return; }
-    // the network has to expect it: kicks also come back in the middle of a build-up. Close to the expected "1", or
-    // after a hole in the music, less proof is enough
-    const planned = this.planDrop >= 0 && Math.abs(beat - this.planDrop) < 0.75;
-    // from silence to full bass in an instant, in a build-up: that is what a drop is
-    const boom = this.section === "build" && this.prevLevel < 0.2 && a.level > 0.7 && a.groups[0] > 0.75;
-    const need = boom ? 0.45 : near ? 0.4 : (hole ? 0.6 : 0.8) + (this.hope >= 0 && this.hope - beat > 1.2 ? 0.25 : 0);
-    if (open && (planned || (this.ripe > need && (hole || near || boom || a.level > 0.7))) && a.level > 0.5 && a.groups[0] > 0.6) this.enter("drop", beat);
     // single kicks of the build-up do not reset the count at once
     this.bassGone = Math.max(0, this.bassGone - 0.03);
   }

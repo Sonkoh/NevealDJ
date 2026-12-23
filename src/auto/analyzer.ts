@@ -8,6 +8,7 @@
  * autocorrelation, event density per band, syncopation = onset energy on weak sixteenths, repetition =
  * similarity between bar-long sixteenth patterns, tightness = how close onsets fall to the grid.
  */
+import { DropFinder } from "./drops.ts";
 import { Roll } from "./roll.ts";
 import { Downbeat, TONES } from "./downbeat.ts";
 
@@ -104,10 +105,14 @@ export class Analyzer {
   readonly bands = new Float32Array(BANDS);
   /** bass, low-mid, mid, high, air: 0..1 relative to each one's recent maximum */
   readonly groups = new Float32Array(5);
+  /** the same groups in dB, just as they come in */
+  readonly raw = new Float32Array(5).fill(-100);
   /** decaying onset envelopes (kick, snare, hat) for direct visual reaction */
   readonly hits = new Float32Array(3);
   /** rolls that double their speed: a drop is coming */
   readonly roll = new Roll();
+  /** the drops of the music, recognised as they come */
+  readonly drops = new DropFinder();
   /** set for one frame when an onset fires (kick, snare, hat) */
   readonly fired = new Uint8Array(3);
   readonly chroma = new Float32Array(12);
@@ -280,6 +285,7 @@ export class Analyzer {
     for (let g = 0; g < 5; g++) {
       let e = 1e-12;
       for (let i = this.groupLo[g]; i < this.groupHi[g]; i++) e += fft.re[i];
+      this.raw[g] = 10 * Math.log10(e + 1e-10);
       const d = 10 * Math.log10(e * gain * gain + 1e-9);
       this.groupMax[g] = Math.max(d, this.groupMax[g] - 0.0015, this.levelMax - 34);
       const v = this.silent ? 0 : clamp01(1 + (d - this.groupMax[g]) / 28);
@@ -339,6 +345,7 @@ export class Analyzer {
     if (this.frame % 10 === 0 && this.frame > 250) this.phase();
     this.grid(low, mid, high);
     this.roll.frame(mid + high, this.groups[0], this.beatPos, this.bpm);
+    this.drops.frame(this.raw, this.db, this.fired[0] > 0, this.beatPos - this.barOffset, this.roll.climb);
     const beat = Math.floor(this.beatPos);
     if (beat !== this.lastBeat) {
       this.lastBeat = beat;
