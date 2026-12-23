@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { A } from "../../../core/attributes.ts";
-import { currentValue, getTargets, useProgrammer } from "../../../app/programmer.ts";
+import { A, FAMILY_ATTRS } from "../../../core/attributes.ts";
+import { currentValue, getTargets, isActive, useProgrammer } from "../../../app/programmer.ts";
 import { useT } from "../../../i18n/index.ts";
 import { useProgTick } from "../hooks.ts";
 import type { SelInfo } from "../hooks.ts";
@@ -51,6 +51,8 @@ export function ColorTab({ info }: { info: SelInfo }) {
   const hasRgb = hasBit(info.mask, A.ColorR);
   const ctcRange = info.models.reduce<[number, number] | null>((r, m) => (m.caps.ctc ? (r ? [Math.min(r[0], m.caps.ctc[0]), Math.max(r[1], m.caps.ctc[1])] : m.caps.ctc) : r), null);
 
+  const held = FAMILY_ATTRS.color.some((a) => isActive(values, info.ids, a));
+
   const rainbow = () => {
     const n = (c: { t: number; count: number }) => (c.count > 1 ? (c.t * 360 * (c.count - 1)) / c.count : h);
     prog.setAttrs([
@@ -63,6 +65,10 @@ export function ColorTab({ info }: { info: SelInfo }) {
 
   return (
     <div className="nv-prog-color">
+      <div className="nv-prog-color-head">
+        <span className={"nv-prog-color-state" + (held ? " on" : "")}>{t(held ? "prog.color.held" : "prog.color.free")}</span>
+        <button className="nv-prog-btn sm" disabled={!held} onClick={() => prog.release(["color"])} title={t("prog.color.releaseHint")}>{t("prog.attr.release")}</button>
+      </div>
       {hasRgb && (
         <div className="nv-prog-color-top">
           <ColorWheel h={h} s={s} v={v} dots={dots} size={176} onChange={(hh, ss) => apply(hh, ss, v > 0.02 ? v : 1)} />
