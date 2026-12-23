@@ -101,7 +101,7 @@ function ShowBottom() {
   const auto = useAuto((s) => s.running);
   return (
     <div className="nv-show-bottom">
-      {auto && <SceneFader />}
+      {auto && <SceneFader pause />}
       <ExecutorsBar />
       <MasterSection />
     </div>

@@ -12,6 +12,7 @@ import { KICK, SongMemory } from "./memory.ts";
 import { TasteNet } from "./nets.ts";
 import { Renderer, type Venue } from "./renderer.ts";
 import { buildRig } from "./rig.ts";
+import { Still } from "./still.ts";
 import { Advisor } from "./suggest.ts";
 import { KNOBS, SHOW_TYPES, type AutoParams, type AutoReport, type Knob, type Scene, type SuggestionId } from "./types.ts";
 
@@ -25,7 +26,7 @@ export type AutoMsg =
   | { t: "auto.audio"; rate: number; analog?: boolean; port?: MessagePort }
   | { t: "auto.pcm"; pcm: Float32Array }
   | { t: "auto.noaudio" }
-  | { t: "auto.cmd"; cmd: "next" | "hit" | "like" | "dislike" | "restart" | "one" | "lock" | "unlock" }
+  | { t: "auto.cmd"; cmd: "next" | "hit" | "like" | "dislike" | "restart" | "one" | "lock" | "unlock" | "pause" | "resume" }
   | { t: "auto.scene"; id: string }
   /** everything learned about the music is erased */
   | { t: "auto.forget" }
@@ -63,6 +64,8 @@ export class AutoShow {
   private asked: AutoParams;
   private readonly pilot = new Pilot();
   private pilotT = 0;
+  /** the lights are still while the music or the concert is paused */
+  private readonly still = new Still();
 
   constructor(params: AutoParams, seed = (Math.random() * 2 ** 31) | 0) {
     this.asked = params;
@@ -121,6 +124,8 @@ export class AutoShow {
           this.pilot.reset();
         }
         this.running = m.on;
+        if (m.on) this.still.drop();
+        else this.still.hold(false);
         if (!m.on) d.params = this.asked;
         break;
       case "auto.audio":
@@ -160,7 +165,8 @@ export class AutoShow {
       case "auto.cmd":
         if (m.cmd === "one") this.setOne();
         else if (m.cmd === "lock" || m.cmd === "unlock") d.lock(m.cmd === "lock" && this.running);
-        else if (m.cmd === "hit") d.forceDrop(this.beat);
+        else if (m.cmd === "pause" || m.cmd === "resume") this.still.hold(m.cmd === "pause" && this.running);
+        else if (m.cmd === "hit") { this.still.drop(); d.forceDrop(this.beat); } // also a way to come back from a pause
         else if (m.cmd === "restart") { d.reset(); this.advisor.reset(); this.hist.fill(0); }
         else {
           if (m.cmd !== "next" && d.scene) {
@@ -272,7 +278,7 @@ export class AutoShow {
     this.pilotT += dt;
     if (this.running && this.asked.auto && this.pilotT >= 0.1) {
       // in silence, and with the scene locked, the hands stay still
-      if (!a.silent && !d.view) {
+      if (!a.silent && !d.view && !this.still.held) {
         const e = d.ear;
         this.pilot.hear(this.pilotT, { tension: e[0], energy: e[2], robotic: e[3], rhythmic: e[4], melodic: e[5], vocal: e[6], aggressive: e[7], calm: d.quiet });
         d.params = this.pilot.apply(this.asked);
@@ -282,7 +288,12 @@ export class AutoShow {
     if (this.running && r) {
       d.tick(dt, a, this.beat, a.barOffset, r.lit, r.light);
     }
-    if (this.active && r) r.render(out, now, dt, this.beat, a.barOffset, d.view ?? d, a, this.mix * this.mix);
+    if (this.active && r) {
+      const mix = this.mix * this.mix;
+      // in a pause time stops for the heads, so they brake and later go on from where they were
+      r.render(out, now, dt * (1 - this.still.amount), this.beat, a.barOffset, d.view ?? d, a, mix);
+      this.still.apply(out, r.rig, dt, d.params.brightness, mix);
+    }
     this.slow += dt;
     if (this.slow >= 1) {
       if (this.running) {
@@ -321,7 +332,7 @@ export class AutoShow {
         bass: a.groups[0], brightness: f[11], density: Math.min(1, f[13] * 0.4 + f[14] * 0.4 + f[15] * 0.4), repetition: a.repetition, syncopation: a.syncopation,
       },
       show: { energy: d.energy, arc: d.arc, tension: d.section === "build" ? Math.max(0.3, e[0]) : e[0], reserve: d.reserve, fatigue: d.fatigue, novelty: d.novelty, contrast: d.contrast, darkness: d.dark, room: r?.room ?? 0, variety: d.rep.variety() },
-      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, few: (d.view ?? d).few, riff: (d.view ?? d).riff !== null, melt: (d.view ?? d).melt !== null, clapping: (d.view ?? d).clapping, locked: d.view !== null, heat: d.heat, knobs: this.running && this.asked.auto ? (Object.fromEntries(KNOBS.map((k) => [k, d.params[k]])) as Record<Knob, number>) : null, blackout: d.blackout, palette: d.colors,
+      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, few: (d.view ?? d).few, riff: (d.view ?? d).riff !== null, melt: (d.view ?? d).melt !== null, clapping: (d.view ?? d).clapping, locked: d.view !== null, paused: this.still.held, heat: d.heat, knobs: this.running && this.asked.auto ? (Object.fromEntries(KNOBS.map((k) => [k, d.params[k]])) as Record<Knob, number>) : null, blackout: d.blackout, palette: d.colors,
       suggestions: this.advisor.active, history: this.hist.slice(), lit: r?.lit ?? 0, drops: d.drops,
     };
   }

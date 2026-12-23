@@ -7,7 +7,7 @@ import { SHOW_KEYS, type AutoParams, type Knob, type Scene, type ShowKey, type S
 import { useT } from "../../i18n/index.ts";
 import { Button, confirmDialog, Icon, IconButton } from "../common/index.ts";
 import { Meter, useReport } from "./Meter.tsx";
-import { SceneFader } from "./SceneFader.tsx";
+import { PauseButton, SceneFader } from "./SceneFader.tsx";
 
 const HINT: ShowKey[] = ["arc", "reserve", "fatigue", "darkness", "room", "variety"];
 const SEC_COLOR = ["#3a3a3c", "#5b7a99", "#3f7f55", "#b8791f", "#c2375a", "#6b56b0"];
@@ -42,6 +42,7 @@ function Transport() {
   const recalled = useAuto((s) => !!s.report?.recalled);
   const riff = useAuto((s) => !!s.report?.riff);
   const locked = useAuto((s) => !!s.report?.locked);
+  const paused = useAuto((s) => !!s.report?.paused);
   const melt = useAuto((s) => !!s.report?.melt);
   const few = useAuto((s) => s.report?.few ?? 0);
   const clap = useAuto((s) => !!s.report?.clapping);
@@ -60,19 +61,20 @@ function Transport() {
         <>
           <div className="nv-auto-clock"><b>{clock}</b><span>{t("auto.m." + moment)} · {t("auto.drops")}: {drops}</span></div>
           <div className="nv-auto-holds"><Hold kind="black" act={holdBlackout} /><Hold kind="white" act={holdWhite} /></div>
+          <PauseButton />
           <Button size="sm" className="nv-auto-lock" icon={locked ? "lock" : "unlock"} active={locked} aria-pressed={locked} tip={t("auto.lockTip")} onClick={() => cmd(locked ? "unlock" : "lock")}>
             {t(locked ? "auto.locked" : "auto.lock")}
           </Button>
           <div className="nv-auto-btns">
             <Button size="sm" icon="zap" tip={t("auto.hitTip")} onClick={() => cmd("hit")}>{t("auto.hit")}</Button>
-            <Button size="sm" icon="refresh" tip={t("auto.nextTip")} onClick={() => cmd("next")}>{t("auto.next")}</Button>
+            <Button size="sm" icon="refresh" disabled={paused} tip={t("auto.nextTip")} onClick={() => cmd("next")}>{t("auto.next")}</Button>
             <Button size="sm" icon="heart" tip={t("auto.likeTip")} onClick={() => cmd("like")}>{t("auto.like")}</Button>
             <Button size="sm" icon="x" tip={t("auto.dislikeTip")} onClick={() => cmd("dislike")}>{t("auto.dislike")}</Button>
           </div>
           {scene && (
             <div className="nv-auto-now">
               <span className="nv-auto-pal">{palette?.map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-              <span className="nv-auto-nowname">{clap ? t("auto.clapNow") : few > 0 ? t("auto.fewNow") : melt ? t("auto.meltNow") : riff ? t("auto.riffNow") : <>{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</>}</span>
+              <span className="nv-auto-nowname">{paused ? t("auto.paused") : clap ? t("auto.clapNow") : few > 0 ? t("auto.fewNow") : melt ? t("auto.meltNow") : riff ? t("auto.riffNow") : <>{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</>}</span>
               <small>{t(recalled ? "auto.recalled" : "auto.invented")}</small>
             </div>
           )}

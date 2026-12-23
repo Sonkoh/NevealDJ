@@ -137,6 +137,8 @@ export interface AutoReport {
   heat: number;
   /** the scene is locked by hand */
   locked: boolean;
+  /** the lights are still until the operator lets them go */
+  paused: boolean;
   /** where AUTO has the controls now, null when it is off */
   knobs: Record<Knob, number> | null;
   /** the light is passing slowly from some lights to others */

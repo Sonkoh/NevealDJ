@@ -161,6 +161,7 @@ MediaFx) so cues/effects control them like lights.
 - Slow crossfade (`Director.melt`, `Renderer.meltPlan`): every light has a turn on a wheel; more groups the darker the show.
 - `pilot.ts` (AUTO): controls = values of the user + pull of slow averages of the music. What is at 0 or in `mine` is not touched.
 - White while held: in the `Engine`, after everything and before grand master / blackout; lasers and strobes go dark.
+- Pause: `still.ts` runs after the renderer; it holds a picture made of the recent mean levels, and slows the renderer's `dt` to 0 so that heads brake and go on.
 - Scene lock: `Director.view` is a frozen copy (prototype = the director) that the renderer reads instead; the director keeps listening underneath.
 - Scene fader (`params.heat`, null = automatic): `Director.warm` turns energy and strong beats per second into 0..1. `section` is what is heard, `play` is what the
   lights do: a "groove" or "build" with few strong beats plays calm scenes, a full rhythm called "break" plays a groove. By hand it rules in both directions.

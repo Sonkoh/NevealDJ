@@ -56,6 +56,7 @@
 .nv-auto-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .nv-auto-btns .nv-btn { justify-content: flex-start; min-width: 0; }
 .nv-auto-lock { width: 100%; justify-content: center; }
+.nv-auto-pause.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .nv-auto-now { display: flex; align-items: center; gap: 7px; font-size: var(--fs-xs); min-width: 0; }
 .nv-auto-now small { color: var(--text-2); }
 .nv-auto-nowname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
