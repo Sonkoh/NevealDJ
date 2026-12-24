@@ -149,6 +149,15 @@ MediaFx) so cues/effects control them like lights.
   at 0, 0.16, 0.36, 0.7 and 1.2 s, asking for less certainty each time. Trained on real music (`scripts/autoshow/drops-*`). The network never calls a drop: that gave
   21 false ones per hour on real songs. It only names the other sections, and `drops.full` corrects it (no break with the bass in, no groove without it). Build-ups that keep the
   kick have their own strict rule in `Director.frame`. When every band falls by the same amount the volume was turned down, and the levels are shifted.
+- What comes next (`foresight.ts`, 5 Hz, after the ear): a small network looks at the next 16 bar lines and shares its certainty among them and "later" (`drop`, sums 1);
+  `soon` is the part within 4 bars. A second one tells club music from songs (`club`). Trained with real songs, the future of each song being the teacher; it does not
+  read what `ear.ts` says, because that made it worse. `Director.expect` announces only what `foresight` believes; `clues` (network, roll, phrase) still serves to recognise a hit.
+  A drop needs `club`; when kick and bass fall where one was expected it is played at once. `rise` = certainty x nearness, and makes the build-up grow. In a drop
+  `rage` keeps a floor for 31 beats while the bass is full.
+- Kind of music (`AutoShow.follow`, only with AUTO): the controls move 85 % of the way to the type that sounds. Songs go to a point between lounge and concert given by
+  `lively`, an absolute measure (rhythm, energy, aggression) unlike the scene fader, which is relative to the song. At 80 to 91 BPM (half of drum & bass, or hip hop) the chosen type stays.
+- Exam with 73 songs the networks never heard (34 club, 39 not; thresholds were adjusted looking at them, so slightly optimistic), old engine -> new: right bar line 8 beats before 7 % -> 25 %,
+  2 beats before 17 % -> 31 %; hits within 0.1 s 4 % -> 26 %, hits found 86 % both; false announcements per hour in songs 37 -> 6, false hits 7.6 -> 3.6; in club music 7.3 -> 7.7 (no better).
 - Lasers (opt-in, `roles.lasers`): level in `renderer.laser`, figure / size / rotation in `renderer.lasers`. `rig.laserRoom` limits the opening so that
   every ray stays 3 m over the audience in the model, and keeps a laser off when it cannot.
 - `downbeat.ts`: which of the 8 half beats of the bar is the "1" (small network over clues, `barWeights.ts`, trained by `scripts/autoshow/train_bar.py`). `memory.ts`: 32 bit print per

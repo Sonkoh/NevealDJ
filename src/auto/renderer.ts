@@ -416,7 +416,7 @@ export class Renderer {
     this.fade = Math.min(1, this.fade + dt / fadeS);
     if (sec === "drop" && d.hit > 0.7 && sync > 0.4) this.fade = 1;
     let rate = s.rate;
-    if (sec === "build") rate = d.climb > 0.25 ? Math.max(rate, d.rollRate) : rate * (d.ear[0] > 0.82 ? 4 : d.ear[0] > 0.62 ? 2 : 1); // as fast as the roll
+    if (sec === "build") rate = d.climb > 0.25 ? Math.max(rate, d.rollRate) : rate * (Math.max(d.ear[0], d.rise * 1.1) > 0.82 ? 4 : Math.max(d.ear[0], d.rise * 1.1) > 0.62 ? 2 : 1); // as fast as the roll
     // relaxed shows move with the bars, not with the hits
     if (p.sync < 0.5) rate *= p.sync < 0.25 ? 0.25 : 0.5;
     rate = Math.min(rate, quiet > 0.4 ? 0.25 : lerp(2, 8, h)); // in one step: patterns count from the start of the song
@@ -489,11 +489,11 @@ export class Renderer {
     if (alone) this.motion += (dt * bps * (0.5 + 0.7 * p.speed)) / lerp(12, 28, quiet);
 
     // ---- darkness: a control loop moves the cut until the measured darkness matches the request
-    const calmDark = sec === "drop" ? -0.12 : sec === "break" || sec === "calm" ? 0.12 : 0;
+    const calmDark = sec === "drop" ? -0.22 : sec === "break" || sec === "calm" ? 0.12 : 0;
     // what the moments with few lights left dark is given back in the others
     const debt = p.few > 0 ? Math.max(0, d.dark - p.darkness - 0.03) * 0.8 : 0;
     // a build-up starts small and grows; the drop opens everything
-    const grow = sec === "build" ? (0.22 * (1 - smooth(0.4, 0.95, Math.max(d.ear[0], d.climb))) - 0.06) * p.contrast : -0.35 * rage;
+    const grow = sec === "build" ? (0.22 * (1 - smooth(0.4, 0.95, Math.max(d.ear[0], d.climb, d.rise))) - 0.06) * p.contrast : -0.35 * rage;
     // one light of four that is off is already a lot of darkness
     const want = (1 - 0.6 * small) * clamp01(p.darkness + (calmDark + grow) * (p.darkness > 0.03 ? 1 : 0) * (sec === "build" || rage > 0 ? 1 : p.contrast) - debt);
     const err = want - (1 - this.lit);

@@ -120,6 +120,11 @@ export interface AutoReport {
   dropIn: number;
   /** the drop is known from an earlier time, not guessed */
   dropSure: boolean;
+  /** how sure it is when it is a guess, 0..1 */
+  dropP: number;
+  /** 0..1 club music, with build-ups and drops; and the kind of music it hears, null while it is not clear */
+  club: number;
+  kind: ShowType | null;
   /** what the program remembers of the music, and whether it knows what is playing */
   memory: { minutes: number; state: "off" | "learning" | "maybe" | "known" };
   audio: Record<AudioKey, number>;

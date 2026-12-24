@@ -3,6 +3,7 @@
  * analyzer (fast) and the ear network (5 Hz), follows the musical section, keeps the long-term state (arc,
  * reserve, fatigue, novelty, contrast, darkness) and chooses scenes, palettes, blackouts and hits.
  */
+import type { Foresight } from "./foresight.ts";
 import { Accents, compose, type Riff } from "./riff.ts";
 import type { Analyzer } from "./analyzer.ts";
 import { SECTIONS, type Ear, type Section } from "./ear.ts";
@@ -13,6 +14,11 @@ import { PALETTES, type AutoParams, type Moment, type Scene, type SceneSection }
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 const ARC: [number, number][] = [[0, 0.55], [0.15, 0.65], [0.45, 0.85], [0.6, 0.95], [0.85, 1], [0.93, 0.65], [1, 0.4]];
 const MOMENT_ARC: Record<Exclude<Moment, "auto">, number> = { warmup: 0.5, build: 0.75, peak: 1, release: 0.55, closing: 0.35 };
+
+/** certainty of a drop within four bars that turns a break into a build-up */
+const SOON = 0.5;
+/** and the one that a hit needs to fall with the first bass when no build-up was heard before */
+const SURE = 0.45;
 
 export class Director {
   params: AutoParams;
@@ -56,6 +62,15 @@ export class Director {
   /** 0..1: the music is resting, so the light rests too whatever the controls say (slow, soft, no flicker) */
   quiet = 0;
   dropIn = 0;
+  /** how sure the show is of that drop, 0..1 */
+  dropP = 0;
+  /** what the music is going to do, heard without knowing the song */
+  fore: Foresight | null = null;
+  /** 0..1 how far the climb to that drop has got */
+  rise = 0;
+  /** the line where it was waiting for the drop a moment ago, and how sure it was */
+  private aim = -99;
+  private aimP = 0;
   /** only this many lights are on and travel; 0 = the whole rig plays */
   few = 0;
   /** changes with every such moment: which lights, and how they take turns */
@@ -117,6 +132,7 @@ export class Director {
   /** where in the phrase of 4 bars the changes of the song fall */
   private phrase = new Float32Array(4);
   private hope = -1;
+  private clueAt = -1;
   /** the sentence the lights are playing, and where it began */
   riff: Riff | null = null;
   riffBeat = 0;
@@ -193,7 +209,7 @@ export class Director {
     this.view = Object.assign(Object.create(this) as Director, {
       locked: true, section: v.section, play: v.play, heat: v.heat, sectionBeat: v.sectionBeat, sectionTime: v.sectionTime, quiet: v.quiet, energy: v.energy, ear: v.ear.slice(),
       few: v.few, fewSeed: v.fewSeed, fewBeat: v.fewBeat, riff: v.riff, riffBeat: v.riffBeat, melt: v.melt, rage: Math.min(v.rage, 0.45),
-      hit: 0, hold: 0, blackout: false, climb: 0, rollRate: 0, clap: 0, clapping: false, dropIn: 0, dropSure: false,
+      hit: 0, hold: 0, rise: 0, dropP: 0, blackout: false, climb: 0, rollRate: 0, clap: 0, clapping: false, dropIn: 0, dropSure: false,
     });
   }
 
@@ -204,7 +220,7 @@ export class Director {
     this.dark = this.params.darkness; this.armed = 0; this.probs.fill(0); this.ear.fill(0); this.paletteTime = 0; this.bo = 0;
     this.planDrop = this.planBreak = this.dropCheck = -1; this.planHole = [-1, -1]; this.planSure = this.planWrong = this.dropSure = false; this.planned = 0;
     this.climb = this.rollRate = this.rage = this.rollStep = this.peak = 0; this.phrase.fill(0); this.riff = this.melt = null; this.meltRest = 0; this.riffs.clear(); this.accents.reset(); this.lastHope = -99; this.ripe = this.hold = 0; this.motif = null; this.hope = this.hopeEar = this.hopeRoll = this.hopeGap = -1;
-    this.clap = 0; this.clapping = false; this.lastClap = -99; this.few = 0; this.fewRest = 0; this.quiet = 0; this.kickP.fill(0); this.gaps.fill(0); this.breath = 0; this.breathRest = 0; this.built = 0;
+    this.rise = this.dropP = this.aimP = 0; this.aim = -99; this.clap = 0; this.clapping = false; this.lastClap = -99; this.few = 0; this.fewRest = 0; this.quiet = 0; this.kickP.fill(0); this.gaps.fill(0); this.breath = 0; this.breathRest = 0; this.built = 0;
   }
 
   /** once per ear run (5 Hz) */
@@ -250,6 +266,21 @@ export class Director {
 
   /** the bar line where the drop is expected (-1: none in sight) */
   private expect(a: Analyzer, beat: number, off: number): number {
+    // the old clues (network, roll, phrase) still say where a hit may be recognised; what is announced and played comes from `fore`
+    const clue = this.clues(a, beat, off), f = this.fore;
+    if (clue >= 0 && clue - beat < 0.6) this.lastHope = clue;
+    this.dropP = clue >= 0 ? 1 : 0;
+    if (!f) return clue;
+    this.dropP = 0;
+    if (this.section === "drop" || this.section === "silence" || f.club < 0.15) return -1;
+    // the hole before the drop ends on the next line
+    if (this.hopeGap >= 0) { this.dropP = this.built > 4 ? Math.max(0.6, f.dropP) : f.dropP; return Math.ceil((this.hopeGap - off + 0.4) / 4) * 4 + off; }
+    if (f.dropAt < 0 || f.dropP < 0.2) return -1;
+    this.dropP = f.dropP;
+    return Math.round((f.dropAt - off) / 4) * 4 + off;
+  }
+
+  private clues(a: Analyzer, beat: number, off: number): number {
     const roll = a.roll, build = this.section === "build", sec = 60 / a.bpm;
     this.climb = roll.climb;
     this.rollRate = roll.rate;
@@ -277,9 +308,10 @@ export class Director {
       if (this.hopeRoll >= 0) v += 0.9 * Math.exp(-(((at - this.hopeRoll) / 2.5) ** 2));
       // the hole before the drop ends on the next line
       if (this.hopeGap >= 0 && b === Math.ceil((this.hopeGap - off + 0.4) / 4)) v += 3;
-      if (Math.abs(at - this.hope) < 0.5) v += 0.15;
+      if (Math.abs(at - this.clueAt) < 0.5) v += 0.15;
       if (v > top) { top = v; best = at; }
     }
+    this.clueAt = best;
     return best;
   }
 
@@ -447,7 +479,7 @@ export class Director {
     const e = this.ear[2];
     if (this.section === "silence") return 0;
     let h = 0.5 * clamp01((e - 0.25) / 0.6) + 0.5 * clamp01((this.beats - 0.9) / 3);
-    if (this.section === "build") h += 0.4 * Math.max(clamp01((this.ear[0] - 0.45) / 0.35) * clamp01((e - 0.42) / 0.08), this.climb);
+    if (this.section === "build") h += 0.4 * Math.max(clamp01((this.ear[0] - 0.45) / 0.35) * clamp01((e - 0.42) / 0.08), this.climb, clamp01(((this.fore?.soon ?? 0) - 0.35) / 0.4));
     if (this.sectionTime < this.proof) h = Math.max(h, 0.35);
     if (this.section === "drop") h = Math.max(h, this.rage);
     return clamp01(h);
@@ -523,16 +555,20 @@ export class Director {
     this.kickAge = a.fired[0] ? 0 : this.kickAge + 1;
     this.listen(a, beat);
     if (this.dropCheck >= 0 && beat > this.dropCheck - 0.1) this.checkBass = Math.max(this.checkBass, a.groups[0]);
-    if (this.hope >= 0 && this.hope - beat < 0.6) this.lastHope = this.hope;
     this.ripe = Math.max(this.ear[1], this.ripe - 0.004);
     // the first bass of a song is its beginning, unless something was really growing before it
-    if (a.drops.fired && (!a.drops.first || this.built > 4 || this.peak > 0.6) && !this.waiting(beat) && this.elapsed - this.lastDrop > 6) { this.armed = 1; this.enter("drop", beat, true); }
+    const club = !this.fore || this.fore.club > 0.35 || (this.fore.club > 0.13 && (this.built > 4 || this.peak > 0.6));
+    // where it was waiting for it, the first bass is enough: the light falls with the music and not after it
+    if (this.hope >= 0 && this.hope - beat < 0.8) { this.aim = this.hope; this.aimP = Math.max(this.dropP, this.aim === this.hope ? this.aimP : 0); }
+    else if (beat - this.aim > 1) this.aimP = 0;
+    if (this.aimP > (this.section === "build" && this.built > 4 ? 0.3 : SURE) && a.drops.full && Math.abs(beat - this.aim) < 0.3 && this.kickAge < 6 && a.groups[0] > 0.7 && a.level > 0.6 && this.bassGone > 0.6 && this.section !== "drop" && this.elapsed - this.lastDrop > 6 && !this.waiting(beat)) { this.aimP = 0; this.armed = 1; this.enter("drop", beat, true); }
+    if (club && a.drops.fired && (!a.drops.first || this.built > 4 || this.peak > 0.6) && !this.waiting(beat) && this.elapsed - this.lastDrop > 6) { this.armed = 1; this.enter("drop", beat, true); }
     // some build-ups keep the kick until the end, so the bass is never away for long: there a roll that sped up, or a
     // hole after a real build-up, and the bass in full on the expected "1"
     const near = beat - this.lastHope > -0.2 && beat - this.lastHope < 0.62;
     const after = this.fallAge < 0.4 && a.drops.full && a.level > 0.55;
     const strong = this.kickAge < 9 && a.level > 0.7 && a.groups[0] > 0.7 && (this.peak > 0.6 || this.fallAge < 2.5);
-    if (this.section === "build" && this.built > 3 && this.bassGone > 0.35 && (after || strong) && this.ripe > 0.6 && near && this.due() && this.elapsed - this.lastDrop > 6 && !this.waiting(beat)) {
+    if (club && this.section === "build" && this.built > 3 && this.bassGone > 0.35 && (after || strong) && this.ripe > 0.6 && near && this.due() && this.elapsed - this.lastDrop > 6 && !this.waiting(beat)) {
       this.armed = 1;
       this.enter("drop", beat, true);
     }
@@ -578,9 +614,18 @@ export class Director {
 
     this.hope = this.expect(a, beat, barOffset);
     this.peak = Math.max(this.peak - dt * 0.12, this.climb);
-    this.rage = Math.max(0, this.rage - (dt * a.bpm) / 60 / 20);
+    const beats = (dt * a.bpm) / 60;
+    // the hit goes in some bars, but the whole first phrase of the drop keeps its strength
+    if (this.section === "drop" && this.rage > 0 && beat - this.sectionBeat < 31 && a.drops.full) this.rage = Math.max(Math.min(this.rage, 0.5), this.rage - beats / 20);
+    else this.rage = Math.max(0, this.rage - beats / 20);
+    // the build-up grows as far as the drop is near and sure
+    const near = Math.max(this.dropIn > 0 ? (this.dropSure ? 1 : this.dropP) * clamp01(1.1 - this.dropIn / 32) : 0, 0.8 * (this.fore?.soon ?? 0));
+    this.rise += (near - this.rise) * Math.min(1, dt / 0.7);
     // a roll that speeds up without a groove under it is a build-up, whatever the network thinks
     if (this.climb > 0.7 && this.rollRate >= 4 && (this.section === "break" || this.section === "calm" || (this.section === "groove" && beat - this.lastKick > 4)) && this.sectionTime > 3 && !a.silent) this.enter("build", beat);
+
+    // it feels a drop coming: the show starts to climb, whatever the part is called
+    if (this.fore && this.fore.soon > SOON && (this.section === "break" || this.section === "calm") && this.sectionTime > 2 && !a.drops.full && !a.silent) this.enter("build", beat);
 
     // darkness right before the drop: when the music opens a gap, or when the drop is a beat away
     this.foresee(dt, a, beat);
@@ -612,7 +657,7 @@ export class Director {
       const n = bt + barOffset * 2, onset = gap(n) > 0.55 && gap(n - 1) < 0.55 && gap(n - 2) < 0.55;
       if (onset && this.kickP[((n % 8) + 8) % 8] > 0.6 && this.section !== "build" && this.canDark() && a.confidence > 0.3 && this.lastKick < beat - 0.3) this.breath = Math.max(this.breath, (0.4 * 60) / a.bpm);
     }
-    const sure = this.dropIn > 0 && this.play === "build" && (this.dropSure || this.peak > 0.6 || this.ear[1] > 0.8);
+    const sure = this.dropIn > 0 && this.play === "build" && (this.dropSure || (this.fore ? this.dropP > 0.5 : this.peak > 0.6 || this.ear[1] > 0.8));
     this.hold = sure ? clamp01((3 - this.dropIn) / 1.5) : 0;
     this.clap *= Math.exp(-dt * 7);
     if (this.clap < 0.02) this.clap = 0;

@@ -67,6 +67,8 @@ function Listen() {
   const section = useAuto((s) => (s.report?.signal ? s.report.section : ""));
   const drop = useAuto((s) => Math.ceil(s.report?.dropIn ?? 0));
   const sure = useAuto((s) => s.report?.dropSure ?? false);
+  const p = useAuto((s) => Math.round((s.report?.dropP ?? 0) * 10) * 10);
+  const kind = useAuto((s) => (s.report?.signal ? s.report.kind : null));
   const conf = useAuto((s) => Math.round((s.report?.confidence ?? 0) * 10) * 10);
   useReport((r) => {
     const c = cv.current;
@@ -96,7 +98,7 @@ function Listen() {
         <button className="nv-auto-one" data-tip={t("auto.oneTip")} disabled={!section} onPointerDown={() => sendToEngine({ t: "auto.cmd", cmd: "one" })} onKeyDown={(e) => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) sendToEngine({ t: "auto.cmd", cmd: "one" }); }}>1</button>
         <span className={"nv-auto-sec is-" + (section || "none")}>{section ? t("auto.s." + section) : t("auto.noSignal")}</span>
       </div>
-      <div className={"nv-auto-drop" + (drop > 0 ? " is-on" : "")}>{drop > 0 ? t(sure ? "auto.dropSure" : "auto.dropIn", { n: drop }) : ""}</div>
+      <div className={"nv-auto-drop" + (drop > 0 ? " is-on" : "")}>{drop > 0 ? t(sure ? "auto.dropSure" : "auto.dropIn", { n: drop, p }) : kind ? <span>{t("auto.kind." + kind)}</span> : ""}</div>
     </div>
   );
 }

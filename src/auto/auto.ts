@@ -8,13 +8,14 @@ import { Analyzer } from "./analyzer.ts";
 import { Director } from "./director.ts";
 import { Pilot } from "./pilot.ts";
 import { Ear } from "./ear.ts";
+import { Foresight, pack, RAW } from "./foresight.ts";
 import { KICK, SongMemory } from "./memory.ts";
 import { TasteNet } from "./nets.ts";
 import { Renderer, type Venue } from "./renderer.ts";
 import { buildRig } from "./rig.ts";
 import { Still } from "./still.ts";
 import { Advisor } from "./suggest.ts";
-import { KNOBS, SHOW_TYPES, type AutoParams, type AutoReport, type Knob, type Scene, type SuggestionId } from "./types.ts";
+import { KNOBS, SHOW_TYPES, type AutoParams, type AutoReport, type Knob, type Scene, type ShowType, type SuggestionId } from "./types.ts";
 
 export type AutoMsg =
   | { t: "auto.params"; params: AutoParams }
@@ -39,6 +40,10 @@ export class AutoShow {
   readonly advisor = new Advisor();
   analyzer: Analyzer;
   readonly ear = new Ear();
+  /** hears what is coming in a song that was never heard */
+  foresight = new Foresight();
+  private readonly raw = new Float32Array(RAW);
+  private dropped = false;
   readonly memory = new SongMemory();
   renderer: Renderer | null = null;
   running = false;
@@ -64,6 +69,12 @@ export class AutoShow {
   private asked: AutoParams;
   private readonly pilot = new Pilot();
   private pilotT = 0;
+  /** the kind of music that sounds, once it is clear, and how far it takes each control from where the user left it */
+  private kind: ShowType | null = null;
+  private lively = 0.5;
+  private kindNew: ShowType | null = null;
+  private kindFor = 0;
+  private readonly shift: Partial<Record<Knob, number>> = {};
   /** the lights are still while the music or the concert is paused */
   private readonly still = new Still();
 
@@ -71,6 +82,7 @@ export class AutoShow {
     this.asked = params;
     this.director = new Director(params, new TasteNet(), seed);
     this.analyzer = new Analyzer(48000);
+    this.director.fore = this.foresight;
     this.prior();
   }
 
@@ -97,7 +109,7 @@ export class AutoShow {
       case "auto.params": {
         const type = d.params.type;
         this.asked = m.params;
-        d.params = this.running ? this.pilot.apply(m.params) : m.params;
+        d.params = this.running ? this.pilot.apply(this.centre()) : m.params;
         if (type !== m.params.type) this.prior();
         break;
       }
@@ -122,6 +134,8 @@ export class AutoShow {
           this.hist.fill(0);
           this.renderer?.clear();
           this.pilot.reset();
+          this.kind = this.kindNew = null;
+          for (const k of KNOBS) this.shift[k] = 0;
         }
         this.running = m.on;
         if (m.on) this.still.drop();
@@ -133,6 +147,7 @@ export class AutoShow {
         this.analyzer = new Analyzer(m.rate);
         this.analyzer.analog = !!m.analog;
         this.ear.reset();
+        this.foresight = d.fore = new Foresight();
         this.prior();
         this.seen = false;
         this.lastFeed = -1;
@@ -146,6 +161,7 @@ export class AutoShow {
         this.unplan();
         this.analyzer = new Analyzer(48000);
         this.ear.reset();
+        this.foresight = d.fore = new Foresight();
         this.prior();
         this.seen = false;
         this.lastFeed = -1;
@@ -197,7 +213,13 @@ export class AutoShow {
       if (a.fired[0]) this.kicks[Math.round(a.beatPos * 2) & 3] = 1;
       if (a.halfReady) this.half();
       if (this.running) this.director.frame(a, a.beatPos);
-      if (a.featuresReady) this.ear.run(a.features);
+      if (a.drops.fired) this.dropped = true;
+      if (a.featuresReady) {
+        this.ear.run(a.features);
+        pack(a, this.ear, this.dropped, this.raw);
+        this.dropped = false;
+        this.foresight.hear(this.raw);
+      }
       if (a.featuresReady) this.director.hear(this.ear, a, a.beatPos);
       this.boundary(before);
     });
@@ -257,6 +279,47 @@ export class AutoShow {
     }
   }
 
+  /** what is this? club music by its tempo; the rest, by how calm it is. Null while it is not clear */
+  private hearKind(): ShowType | null {
+    const f = this.foresight, a = this.analyzer, own = this.asked.type;
+    if (a.time < 20 || a.silent) return this.kind;
+    if (f.club < 0.4) return this.lively < (this.kind === "lounge" ? 0.55 : 0.45) ? "lounge" : "concert";
+    if (f.club < 0.6 || a.confidence < 0.3) return this.kind;
+    if (a.bpm > 155) return "dnb";
+    // half of a drum & bass tempo or real hip hop: the tempo alone cannot tell, so the show stays as it was chosen
+    if (a.bpm > 80 && a.bpm < 91) return own;
+    if (a.bpm < 112) return "urban";
+    if (own === "house" || own === "festival" || own === "techno") return own;
+    return a.bpm > 137 ? "techno" : "house";
+  }
+
+  /** the show moves slowly to what that music asks for */
+  private follow(dt: number): void {
+    // how lively it is by itself, not against the rest of the song: a ballad about 0.2, a cumbia 1
+    const e = this.director.ear, up = Math.max(0, Math.min(1, (0.5 * e[4] + 0.5 * e[2] + 0.3 * e[7] - 0.5) / 0.3));
+    this.lively += (up - this.lively) * Math.min(1, dt / (this.analyzer.time < 20 ? 5 : 12));
+    const now = this.hearKind();
+    if (now !== this.kindNew) { this.kindNew = now; this.kindFor = 0; } else this.kindFor += dt;
+    if (this.kindFor > 5) this.kind = now;
+    // the more it is a song and not club music, the more it goes to something between a lounge and a concert
+    const song = this.analyzer.time < 20 ? 0 : Math.max(0, Math.min(1, (0.55 - this.foresight.club) / 0.25));
+    const club = this.kind && this.kind !== "lounge" && this.kind !== "concert" && this.kind !== this.asked.type ? SHOW_TYPES[this.kind] : null;
+    for (const k of KNOBS) {
+      const own = this.asked[k], a = SHOW_TYPES.lounge[k] ?? own, b = SHOW_TYPES.concert[k] ?? own;
+      const want = 0.85 * (song * (a + (b - a) * this.lively - own) + (1 - song) * ((club?.[k] ?? own) - own));
+      this.shift[k] = (this.shift[k] ?? 0) + (want - (this.shift[k] ?? 0)) * Math.min(1, dt / 5);
+    }
+  }
+
+  /** the controls of the user, moved to the kind of music (only with AUTO; what the user has taken, or switched off, stays) */
+  private centre(): AutoParams {
+    const p = this.asked;
+    if (!p.auto) return p;
+    const out = { ...p };
+    for (const k of KNOBS) if (!p.mine.includes(k) && p[k] >= 0.005) out[k] = Math.max(0.005, Math.min(1, p[k] + (this.shift[k] ?? 0)));
+    return out;
+  }
+
   get active(): boolean {
     return this.running || this.mix > 0.001;
   }
@@ -281,7 +344,8 @@ export class AutoShow {
       if (!a.silent && !d.view && !this.still.held) {
         const e = d.ear;
         this.pilot.hear(this.pilotT, { tension: e[0], energy: e[2], robotic: e[3], rhythmic: e[4], melodic: e[5], vocal: e[6], aggressive: e[7], calm: d.quiet });
-        d.params = this.pilot.apply(this.asked);
+        this.follow(this.pilotT);
+        d.params = this.pilot.apply(this.centre());
       }
       this.pilotT = 0;
     }
@@ -325,7 +389,7 @@ export class AutoShow {
     return {
       running: this.running, signal: this.seen && !a.silent, db: a.db, clip: a.clip > 0.5, bands: a.bands.slice(), hits,
       bpm: a.bpm, confidence: a.confidence, beat: ((Math.floor(rel) % 4) + 4) % 4, beatPhase: rel - Math.floor(rel), bar: ((Math.floor(sb / 4) % 8) + 8) % 8,
-      section: this.running ? d.section : a.silent ? "silence" : "calm", sections: Array.from(this.ear.sections), dropIn: d.dropIn, dropSure: d.dropSure,
+      section: this.running ? d.section : a.silent ? "silence" : "calm", sections: Array.from(this.ear.sections), dropIn: d.dropIn, dropSure: d.dropSure, dropP: d.dropP, club: a.time > 20 ? this.foresight.club : 0.5, kind: this.running ? this.hearKind() : null,
       memory: { minutes: (this.memory.size * 0.24) / 60, state: !d.params.learn ? "off" : this.memory.at >= 0 && !this.memory.own ? (this.memory.sure ? "known" : "maybe") : "learning" },
       audio: {
         energy: src[2], tension: src[0], drop: src[1], robotic: src[3], rhythmic: src[4], melodic: src[5], vocal: src[6], aggressive: src[7],

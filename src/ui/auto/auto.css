@@ -20,6 +20,7 @@
 .nv-auto-sec { margin-left: auto; font-style: normal; font-size: var(--fs-xs); font-weight: 600; padding: 2px 8px; border-radius: 5px; background: #3a3a3c; color: var(--text-0); white-space: nowrap; }
 .nv-auto-sec.is-calm { background: #3c566f; } .nv-auto-sec.is-groove { background: #2c6240; } .nv-auto-sec.is-build { background: #8a5a12; }
 .nv-auto-sec.is-drop { background: #a92a4a; } .nv-auto-sec.is-break { background: #54439a; } .nv-auto-sec.is-none, .nv-auto-sec.is-silence { color: var(--text-1); }
+.nv-auto-drop > span { color: var(--text-2); font-weight: 400; }
 .nv-auto-drop { height: 16px; font-size: var(--fs-sm); font-weight: 600; color: var(--fam-gobo); text-align: right; }
 
 .nv-auto-meters { display: flex; flex-direction: column; gap: 5px; }
