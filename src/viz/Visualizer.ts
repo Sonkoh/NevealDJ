@@ -911,6 +911,7 @@ class VisualizerImpl implements Visualizer {
     this.updateAreas();
     pipe.render(this.cam.camera, this.world.scene, beams.count, this.lasers.count, { mode: this.mode, time: this.time, frame: this.frameNo, hazeGlobal: c.uHazeGlobal.value, near: this.cam.camera.near, exposure: 1, dt }, this.overlay);
     pipe.endGpuTimer();
+    this.ev.onFrame?.(this.canvas);
 
     // stats
     const cpu = performance.now() - t0;

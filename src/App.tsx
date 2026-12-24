@@ -33,6 +33,7 @@ function startServices(): void {
   startShortcuts();
   startBuildVizSync();
   startPlacement();
+  if (import.meta.env.VITE_NEVEAL_DEBUG) void import("./debug/link.ts").then((m) => m.startDebugLink());
 }
 
 export default function App() {

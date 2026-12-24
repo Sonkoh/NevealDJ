@@ -43,5 +43,6 @@ export const vizEventForwarder: VisualizerEvents = {
   onPlace: (...a) => emitVizEvent("onPlace", ...a),
   onAim: (...a) => emitVizEvent("onAim", ...a),
   onStats: (...a) => emitVizEvent("onStats", ...a),
+  onFrame: (...a) => emitVizEvent("onFrame", ...a),
   onCameraChange: (...a) => emitVizEvent("onCameraChange", ...a),
 };

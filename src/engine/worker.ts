@@ -35,6 +35,7 @@ engine.base = auto;
 auto.onTempo = (bpm, beat) => engine.followClock(bpm, beat);
 auto.onScenes = (scenes, taste) => scope.postMessage({ t: "auto.saved", scenes, taste });
 openSongs(auto.memory);
+if (import.meta.env.VITE_NEVEAL_DEBUG) void import("../debug/tap.ts").then((m) => m.tapAudio(auto));
 const REPORT_MS = 66;
 let lastReport = 0;
 /** analysis is wanted (audio connected) even while the show is stopped */

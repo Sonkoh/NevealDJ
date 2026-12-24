@@ -50,6 +50,18 @@ npm run library -- --ofl <ruta-a-open-fixture-library>  # regenerar la librería
 - **Demo del visualizador:** corre `npx vite` y abre `/viz-demo.html?n=1000&quality=high`.
 - **Arquitectura y contratos entre módulos:** ver [DESIGN.md](DESIGN.md).
 
+## Neveal Debug
+
+`debug.bat` abre un programa aparte con Claude dentro. Pulsa **Abrir Neveal** (en modo desarrollo; la primera vez tarda unos minutos en compilar) y cuéntale lo que ves en el show.
+
+- **Ve y oye el show:** con cada mensaje recibe los 10 segundos anteriores al momento en que empezaste a escribir: fotogramas del visor 3D y el sonido como espectrograma y medidas. Claude no admite audio, así que no reconoce melodías ni letras. También puede mirar por su cuenta, esperar a un drop y consultar cada luz. El visor 3D tiene que estar a la vista.
+- **Cambia el código:** mientras edita, el show sigue con el código anterior. Al terminar se comprueba y Neveal se recarga con el mismo show, la música del equipo y el autoshow en marcha (un archivo de música hay que volver a elegirlo). Con **Aplicar solo** desactivado decides tú cuándo.
+- **Deshacer** quita cada cambio; **Guardar y subir** lo guarda en Git y lo sube.
+- **Límites:** solo escribe en este proyecto, sin terminal ni Git, y no puede modificar el propio programa de debug.
+- **Cuenta:** usa la sesión de Claude Code de este equipo y consume de tu plan. Los mensajes, las imágenes del visor, las medidas del sonido y el código que lee se envían a Claude.
+
+El ejecutable que crea `abrir.bat` no contiene nada de esto.
+
 ## Licencias
 
 La librería de equipos viene de la [Open Fixture Library](https://github.com/OpenLightingProject/open-fixture-library) (MIT); ver `public/library/LICENSE-OFL.txt`.

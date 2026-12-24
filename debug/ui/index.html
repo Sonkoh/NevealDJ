@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neveal Debug</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>Neveal Debug</strong>
+  <span id="link" class="pill"><i></i><b>Sin conexión</b></span>
+  <span class="grow"></span>
+  <button id="open" class="primary">Abrir Neveal</button>
+</header>
+<main>
+  <section id="show" aria-label="Show en vivo">
+    <div class="screen"><img id="view" alt="Visor 3D de Neveal"><p id="noview">Pulsa «Abrir Neveal» para ver el show aquí.<br><small>La primera vez tarda unos minutos en prepararse.</small></p></div>
+    <canvas id="sound" aria-label="Sonido en vivo"></canvas>
+    <div class="facts" id="facts"></div>
+    <div class="row">
+      <button id="run">Iniciar show</button>
+      <button id="system">Sonido del equipo</button>
+      <button id="test">Pista de prueba</button>
+    </div>
+    <details id="changesBox" open><summary>Cambios de Claude <span id="count"></span></summary>
+      <div class="row"><label class="check"><input type="checkbox" id="auto" checked> Aplicar solo</label><button id="apply" disabled>Aplicar ahora</button><button id="push" disabled>Guardar y subir</button></div>
+      <div id="changes"></div>
+    </details>
+    <details><summary>Registro</summary><pre id="log"></pre></details>
+  </section>
+  <section id="chat" aria-label="Conversación con Claude">
+    <div class="bar"><select id="model" aria-label="Modelo"><option value="">Modelo predeterminado</option></select><span class="grow"></span><button id="new">Nueva conversación</button></div>
+    <div id="msgs" aria-live="polite"></div>
+    <div id="moment" hidden><img id="thumb" alt=""><span id="when"></span><button id="refresh">Usar ahora</button><button id="drop" aria-label="Quitar el momento">Quitar</button></div>
+    <form id="form"><textarea id="text" rows="2" placeholder="Dile a Claude qué ves en el show…"></textarea><button id="send" class="primary">Enviar</button><button id="stop" type="button" hidden>Detener</button></form>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

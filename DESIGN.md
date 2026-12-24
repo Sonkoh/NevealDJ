@@ -186,6 +186,17 @@ MediaFx) so cues/effects control them like lights.
   `list_serial_ports`, `save_text_file`, `read_text_file`, plus dialog plugin.
 - JS bridge `src/platform/index.ts` with browser fallbacks (download/upload, no DMX) so the app runs in a browser for dev/tests.
 
+### Neveal Debug (debug/, src/debug)
+Separate program, never part of the release: everything in `src/debug` is loaded only with `VITE_NEVEAL_DEBUG`.
+- `src/debug/link.ts` sends to `ws://127.0.0.1:4777/app`: JPEG frames (5/s, `onFrame` of the Visualizer, encoded in `jpeg.worker.ts`), PCM (22 kHz,
+  `tap.ts` wraps `AutoShow.feed` in the engine worker → BroadcastChannel), state 4/s, lights 2/s, section / scene / error events. Binary = kind u8 + time f64 + data.
+- Hot updates are held (`vite.config.ts`): the server orders one reload when the change is finished and the types pass; the show, the workspace, the audio
+  source and the running autoshow are kept in sessionStorage across it.
+- `debug/server.mjs`: only 127.0.0.1, checks Host and Origin; starts `tauri dev` with its own WebView2 folder so that it can live next to the installed app.
+  `brain.mjs`: Claude Agent SDK with Read/Grep/Glob/Edit/Write and the tools mirar, esperar, estado, comprobar, aplicar. Every write passes through
+  `Changes.allowed` (PreToolUse hook), which also keeps the previous bytes for undo. `ui/moment.js` draws the pictures that Claude receives.
+- Tests: `cd debug && npm test`.
+
 ## Cross-module APIs (contracts)
 
 - **Profiles** (engine module): `src/core/profile/ofl.ts` exports `parseOfl(id: string, raw: unknown): FixtureProfile`.

@@ -38,6 +38,8 @@ export interface VisualizerEvents {
   /** aim tool: user clicked/dragged a world point that selected fixtures should aim at */
   onAim?: (point: Vec3, phase: "start" | "move" | "end") => void;
   onStats?: (s: VizStats) => void;
+  /** a frame was just drawn: the only moment in which the canvas can be copied */
+  onFrame?: (canvas: HTMLCanvasElement) => void;
   onCameraChange?: (cam: { position: Vec3; target: Vec3 }) => void;
 }
 
