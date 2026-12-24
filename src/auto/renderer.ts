@@ -117,6 +117,14 @@ export class Renderer {
   private clapC = [1, 1, 1];
   private clapV = 0;
   private clapNo = -1;
+  /** heads that have to go to another place do it with the light off: 0 = in place, 1 = waits, 2 = closes, 3 = travels */
+  private move: Uint8Array;
+  private moveT: Float32Array;
+  private gate: Float32Array;
+  private goal: Float32Array;
+  private kept: Float32Array;
+  private entering = false;
+  private beatS = 0.5;
   private clapOn = false;
   /** spectrum, slowed down in calm music */
   private soft = new Float32Array(24);
@@ -127,6 +135,7 @@ export class Renderer {
     this.rig = rig;
     this.venue = venue;
     const n = rig.count, f = rig.fixtures.length;
+    this.move = new Uint8Array(f); this.moveT = new Float32Array(f); this.gate = new Float32Array(f).fill(1); this.goal = new Float32Array(f * 3); this.kept = new Float32Array(f * 2);
     this.level = new Float32Array(n); this.shown = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
     this.netB = new Float32Array(n); this.netH = new Float32Array(n);
     this.rgb = new Float32Array(n * 3).fill(1); this.snapC = new Float32Array(n * 3).fill(1);
@@ -142,6 +151,7 @@ export class Renderer {
   /** start from black */
   clear(): void {
     this.level.fill(0); this.shown.fill(0); this.amb = 0; this.room = 0; this.snapL.fill(0); this.fade = 1; this.sceneNo = -1;
+    this.move.fill(0); this.gate.fill(1); this.goal.fill(0);
   }
 
   private setPalette(c: string[]): void {
@@ -156,6 +166,7 @@ export class Renderer {
 
   private newScene(d: Director, p: AutoParams): void {
     this.sceneNo = d.sceneNo;
+    this.entering = true;
     const s = d.scene!;
     this.snapL.set(this.shown);
     this.snapC.set(this.rgb);
@@ -582,8 +593,8 @@ export class Renderer {
       // claps alone: everybody else steps aside
       if (this.oneIdea && d.clapping && d.hit < 0.35 && f.role !== "screens") v *= 0.1;
       if (this.clapOn && this.clapK[k] > 0 && !(single && !f.hasColor && !palIsWhite)) v = Math.max(v, this.clapV * p.brightness);
-      target[i] = v > 1 ? 1 : v;
-      mean += Math.max(target[i], floorOf(f)) * this.weight[i];
+      target[i] = (v > 1 ? 1 : v) * this.gate[k];
+      mean += Math.max(target[i], floorOf(f) * this.gate[k]) * this.weight[i];
     }
 
     // ---- whole-room flash limiter (photosensitive safety)
@@ -620,7 +631,7 @@ export class Renderer {
       const t = target[i] * g;
       const sh = this.shown[i] + (t - this.shown[i]) * (this.clapOn && this.clapK[k] > 0 ? (t > this.shown[i] ? Math.max(up, clapUp) : Math.max(down, clapDown)) : t > this.shown[i] ? up : down);
       this.shown[i] = sh < 0.002 ? 0 : sh;
-      const v = level[i] = Math.max(this.shown[i], floorOf(f));
+      const v = level[i] = Math.max(this.shown[i], floorOf(f)) * this.gate[k];
       if (f.filler && p.roles[f.role]) { fill += v / (f.e1 - f.e0); fillN += 1 / (f.e1 - f.e0); }
       light += v * this.weight[i];
       if (f.role !== "strobes" && f.role !== "blinders" && f.role !== "screens" && f.role !== "lasers") { litN += 1 / (f.e1 - f.e0); if (sh > 0.06) lit += 1 / (f.e1 - f.e0); }
@@ -664,7 +675,9 @@ export class Renderer {
         out[o + A.ColorR] = rgb[i * 3]; out[o + A.ColorG] = rgb[i * 3 + 1]; out[o + A.ColorB] = rgb[i * 3 + 2];
       }
     }
+    this.beatS = 1 / bps;
     this.aim(out, dt, d, p, mix);
+    this.entering = false;
     this.lasers(out, d, p, rel);
     this.smoke(out, now, d, p, mix);
   }
@@ -726,6 +739,9 @@ export class Renderer {
     // nobody runs in calm music, not even to start a new figure
     const maxV = (1 + 0.6 * d.rage + (this.riffOn ? 0.5 : 0)) * lerp(free, Math.min(free, 18 + 27 * clamp01(d.heat / 0.3)), smooth(0.2, 0.7, this.quiet));
     const mir = this.mirror, axis = rig.center[0];
+    // a slow glide may be seen; a race to another place may not, except in the explosion of a drop
+    const hide = maxV > 60 && d.hit < 0.35;
+    const shut = dt / lerp(0.45, 0.09, p.sync), open = dt / lerp(0.6, 0.07, p.sync);
     // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
     const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
     const room = venue.crowd[2] - venue.stage[2];
@@ -745,6 +761,7 @@ export class Renderer {
       const hh = hash(s.seed * 3 + pair * 977);
       const wantCrowd = smooth(-0.12, 0.12, p.focus * 1.24 - 0.12 - hh + (d.play === "drop" ? 0.12 * p.focus : 0));
       this.crowdMix[k] += (wantCrowd - this.crowdMix[k]) * Math.min(1, dt * (0.4 + 3 * p.speed * (1 - this.quiet)));
+      if (this.entering && hide) this.crowdMix[k] = wantCrowd;
       const m = this.crowdMix[k];
       // aim centre: performer / a bit over the heads of the audience
       const cx = lerp(st[0], cr[0], m), cy = lerp(st[1], cr[1] + 2.2, m), cz = lerp(st[2], cr[2], m);
@@ -824,13 +841,35 @@ export class Renderer {
       if (!p.outdoor && (me.inv[5] < 0 || me.y > 2.5)) y = Math.min(y, me.y - 0.3 - 0.1 * Math.hypot(x - me.x, z - me.z));
       // moving lasers fly over the audience
       if (me.role === "lasers") y = Math.max(y, me.y + 0.36 * Math.hypot(x - me.x, z - me.z), (ar?.y ?? 0) + 5);
-      if (aimDir(me, x - me.x, y - me.y, z - me.z, pan[k], tilt[k], pt)) {
+      // the place to look at has jumped, instead of moving
+      const gx = x - me.x, gy = y - me.y, gz = z - me.z, gl = Math.hypot(gx, gy, gz) || 1, { goal, gate, move, moveT } = this, q = k * 3;
+      const near = (gx * goal[q] + gy * goal[q + 1] + gz * goal[q + 2]) / gl, known = goal[q] !== 0 || goal[q + 1] !== 0 || goal[q + 2] !== 0;
+      goal[q] = gx / gl; goal[q + 1] = gy / gl; goal[q + 2] = gz / gl;
+      if (!hide) move[k] = 0;
+      else if (known && move[k] === 0 && near < Math.cos((Math.max(8, 500 * dt) * Math.PI) / 180)) {
+        // half of them first and the rest one beat later: there is always light, and the new picture replaces the old one
+        move[k] = 1;
+        moveT[k] = this.riffOn || this.soloOn || (pair & 1) === 0 ? 0 : this.beatS;
+      }
+      if (move[k] === 1) {
+        moveT[k] -= dt;
+        if (this.fixLevel[k] < 0.05) { move[k] = 3; moveT[k] = 0; } else if (moveT[k] <= 0) move[k] = 2;
+      }
+      if (move[k] === 2) {
+        gate[k] = Math.max(0, gate[k] - shut);
+        if (gate[k] === 0) { move[k] = 3; moveT[k] = 0; }
+      } else if (move[k] === 3) gate[k] = 0;
+      else if (move[k] === 0) gate[k] = Math.min(1, hide ? gate[k] + open : 1);
+      if (move[k] !== 1 && move[k] !== 2 && aimDir(me, gx, gy, gz, pan[k], tilt[k], pt)) {
         // in the dark the heads travel fast to be in place when the light comes back
-        const lim = maxV * dt * (this.fixLevel[k] < 0.03 ? lerp(2.5, 8, this.quiet) : 1);
+        const lim = dt * (move[k] === 3 ? Math.max(maxV, 420) : maxV * (this.fixLevel[k] < 0.03 ? lerp(2.5, 8, this.quiet) : 1));
         const dp = pt[0] - pan[k], dtl = pt[1] - tilt[k];
         const far = Math.max(Math.abs(dp), Math.abs(dtl));
         const kk = far > lim ? lim / far : 1;
         pan[k] += dp * kk; tilt[k] += dtl * kk;
+        if (move[k] === 3 && ((moveT[k] += dt) > 0.9 || far - lim < 3)) move[k] = 0;
+        // it was left behind while the show was slow, and now it would have to run
+        else if (move[k] === 0 && hide && far > 25 && d.rage < 0.3 && this.fixLevel[k] > 0.05) { move[k] = 1; moveT[k] = 0; }
       }
       out[o + A.Pan] = pan[k]; out[o + A.Tilt] = tilt[k];
       // alone: narrow beams for heads
@@ -843,6 +882,12 @@ export class Renderer {
         if (this.riffOn && me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, big ? 0.9 : this.voice.kind === "swell" ? 0.2 + 0.7 * this.voice.level : 0.15);
       }
       if (me.gobos > 0 && s.gobo > 0 && !(me.filler && flood > 0.3)) out[o + A.Gobo] = 1 + ((s.gobo - 1) % me.gobos);
+      // the look of the beam does not change either until it is dark
+      const z0 = o + A.Zoom, g0 = o + A.Gobo;
+      if (move[k] === 1 || move[k] === 2) {
+        if (me.zoomMax - me.zoomMin > 1) out[z0] = this.kept[k * 2];
+        if (me.gobos > 0) out[g0] = this.kept[k * 2 + 1];
+      } else { this.kept[k * 2] = out[z0]; this.kept[k * 2 + 1] = out[g0]; }
     }
   }
 
