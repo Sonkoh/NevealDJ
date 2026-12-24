@@ -24,10 +24,10 @@ function look(seed: number, genre: "festival" | "techno" | "house", inhuman?: nu
   return { move: move / Math.max(1, n), colors: colors / frames };
 }
 
-test("one clear idea at a time: lit beams hold their place and few colours share the stage", () => {
+test("one clear idea at a time: lit beams move together without running, and few colours share the stage", () => {
   for (const [seed, genre] of [[207, "festival"], [210, "techno"], [216, "house"]] as const) {
     const a = look(seed, genre), msg = `${genre} ${JSON.stringify(a)}`;
-    assert.ok(a.move < 22, msg);
+    assert.ok(a.move > 12 && a.move < 75, msg);
     assert.ok(a.colors < 2.1, msg);
   }
   const wild = look(210, "techno", 1), calm = look(210, "techno");

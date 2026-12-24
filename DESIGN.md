@@ -154,6 +154,11 @@ MediaFx) so cues/effects control them like lights.
   read what `ear.ts` says, because that made it worse. `Director.expect` announces only what `foresight` believes; `clues` (network, roll, phrase) still serves to recognise a hit.
   A drop needs `club`; when kick and bass fall where one was expected it is played at once. `rise` = certainty x nearness, and makes the build-up grow. In a drop
   `rage` keeps a floor for 31 beats while the bass is full.
+- Energy (24 Dec 2026, after the user found the show dead with 50 lights). Measured on real drops: lit, flat and still for 30 % of the active music, up to 14 s in a row. Rules now:
+  with a rhythm there is real black behind (`black` in the renderer: no beds, no room veil under 25 to 50 % ambient, no base light); `melt` belongs to calm music unless asked for 85 %;
+  heads always lead or answer; the rows dance with the beat over the figure of the scene (`dance`: two beats per swing, sharp in a drop, under 85 degrees/s when lit in a groove);
+  `Director.punctuate` cuts to black on the last beat of a phrase and the whole rig strikes on the next "1" (`slam`), also on every bar of a drop; the arc of the night starts at 85 %.
+  Do not trade this for tidiness: `tests/auto/energy.test.ts` guards it.
 - Kind of music (`AutoShow.follow`, only with AUTO): the controls move 85 % of the way to the type that sounds. Songs go to a point between lounge and concert given by
   `lively`, an absolute measure (rhythm, energy, aggression) unlike the scene fader, which is relative to the song. At 80 to 91 BPM (half of drum & bass, or hip hop) the chosen type stays.
 - Exam with 73 songs the networks never heard (34 club, 39 not; thresholds were adjusted looking at them, so slightly optimistic), old engine -> new: right bar line 8 beats before 7 % -> 25 %,

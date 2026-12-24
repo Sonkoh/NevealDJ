@@ -141,22 +141,24 @@ test("breaths: dark when the drums stop for a moment, back with the kick; steady
   const tr = makeTrack(101, { genre: "house", breath: { bars: 4, steps: 4 } });
   const run = (sync: number) => {
     const sim = start({ type: "house", sync }, 4, tr), bl: [number, number][] = [];
-    let was = false, drops = 0, close = 0, last = -99;
+    let was = false, drops = 0, close = 0, last = -99, cuts = 0;
     play(sim, 110, (t) => {
       const d = sim.auto.director;
-      if (d.blackout && !was) bl.push([t, t]);
-      if (d.blackout) bl[bl.length - 1][1] = t;
-      was = d.blackout;
+      // the cuts that close a phrase are another thing: they are counted by the energy test
+      const dark = d.blackout;
+      if (dark && !was) { bl.push([t, t]); if (d.cutting) cuts++; }
+      if (dark) bl[bl.length - 1][1] = t;
+      was = dark;
       if (d.drops > drops) { if (t - last < 12) close++; last = t; }
       drops = d.drops;
     });
-    return { bl, close };
+    return { bl, close, cuts };
   };
-  const { bl, close } = run(0.9), br = tr.breaths.filter((x) => x > 30 && x < 109);
+  const { bl, close, cuts } = run(0.9), br = tr.breaths.filter((x) => x > 30 && x < 109);
   assert.ok(br.length >= 5);
   const got = br.filter((x) => bl.some(([a, b]) => a > x - 0.08 && a < x + 0.2 && b < x + 0.75));
   assert.ok(got.length >= br.length - 1, `${got.length} of ${br.length}: ${JSON.stringify(bl)}`);
-  assert.ok(bl.length < br.length + 9, `too many: ${bl.length}`);
+  assert.ok(bl.length - cuts < br.length + 9, `too many: ${bl.length}`);
   assert.equal(close, 0);
   assert.equal(run(0.2).bl.length, 0);
 });

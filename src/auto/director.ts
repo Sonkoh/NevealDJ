@@ -12,7 +12,7 @@ import { Repertoire, evolveScene } from "./scene.ts";
 import { PALETTES, type AutoParams, type Moment, type Scene, type SceneSection } from "./types.ts";
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
-const ARC: [number, number][] = [[0, 0.55], [0.15, 0.65], [0.45, 0.85], [0.6, 0.95], [0.85, 1], [0.93, 0.65], [1, 0.4]];
+const ARC: [number, number][] = [[0, 0.85], [0.15, 0.88], [0.45, 0.94], [0.6, 0.98], [0.85, 1], [0.93, 0.7], [1, 0.45]];
 const MOMENT_ARC: Record<Exclude<Moment, "auto">, number> = { warmup: 0.5, build: 0.75, peak: 1, release: 0.55, closing: 0.35 };
 
 /** certainty of a drop within four bars that turns a break into a build-up */
@@ -147,6 +147,12 @@ export class Director {
   private readonly riffs = new Map<Section, Riff>();
   private lastHope = -99;
   private ripe = 0;
+  /** 1 on the first beat after a deliberate cut to black (or when the rhythm comes back in full): the whole rig strikes, and it dies away */
+  slam = 0;
+  cutting = false;
+  private struck = -1;
+  private firstBass = true;
+  private longAway = 0;
   /** 0..1 the last instant before an expected drop: movement freezes and lights leave, to make it bigger */
   hold = 0;
   private motif: Scene | null = null;
@@ -209,7 +215,7 @@ export class Director {
     this.view = Object.assign(Object.create(this) as Director, {
       locked: true, section: v.section, play: v.play, heat: v.heat, sectionBeat: v.sectionBeat, sectionTime: v.sectionTime, quiet: v.quiet, energy: v.energy, ear: v.ear.slice(),
       few: v.few, fewSeed: v.fewSeed, fewBeat: v.fewBeat, riff: v.riff, riffBeat: v.riffBeat, melt: v.melt, rage: Math.min(v.rage, 0.45),
-      hit: 0, hold: 0, rise: 0, dropP: 0, blackout: false, climb: 0, rollRate: 0, clap: 0, clapping: false, dropIn: 0, dropSure: false,
+      hit: 0, hold: 0, rise: 0, slam: 0, dropP: 0, blackout: false, climb: 0, rollRate: 0, clap: 0, clapping: false, dropIn: 0, dropSure: false,
     });
   }
 
@@ -220,7 +226,7 @@ export class Director {
     this.dark = this.params.darkness; this.armed = 0; this.probs.fill(0); this.ear.fill(0); this.paletteTime = 0; this.bo = 0;
     this.planDrop = this.planBreak = this.dropCheck = -1; this.planHole = [-1, -1]; this.planSure = this.planWrong = this.dropSure = false; this.planned = 0;
     this.climb = this.rollRate = this.rage = this.rollStep = this.peak = 0; this.phrase.fill(0); this.riff = this.melt = null; this.meltRest = 0; this.riffs.clear(); this.accents.reset(); this.lastHope = -99; this.ripe = this.hold = 0; this.motif = null; this.hope = this.hopeEar = this.hopeRoll = this.hopeGap = -1;
-    this.rise = this.dropP = this.aimP = 0; this.aim = -99; this.clap = 0; this.clapping = false; this.lastClap = -99; this.few = 0; this.fewRest = 0; this.quiet = 0; this.kickP.fill(0); this.gaps.fill(0); this.breath = 0; this.breathRest = 0; this.built = 0;
+    this.slam = 0; this.cutting = false; this.rise = this.dropP = this.aimP = 0; this.aim = -99; this.clap = 0; this.clapping = false; this.lastClap = -99; this.few = 0; this.fewRest = 0; this.quiet = 0; this.kickP.fill(0); this.gaps.fill(0); this.breath = 0; this.breathRest = 0; this.built = 0;
   }
 
   /** once per ear run (5 Hz) */
@@ -416,6 +422,8 @@ export class Director {
   }
 
   private enter(s: Section, beat: number, forced = false): void {
+    // the bass that comes back in full after a long time away is a drop, even if nobody saw the build-up
+    if (s === "groove" && this.section !== "drop" && this.longAway > (this.firstBass ? 20 : 10) && this.kickAge < 60 && this.elapsed > 15 && this.due() && (!this.fore || this.fore.club > 0.28)) { s = "drop"; this.armed = Math.max(this.armed, 1); }
     // the network notices a change about half a bar late
     if (this.section !== "silence" && s !== "silence") this.mark(s === "drop" ? beat : beat - 2, this.off, s === "drop" ? 2 : 1);
     // still building right after a "drop": it was a false alarm, keep waiting for the real one
@@ -446,8 +454,27 @@ export class Director {
     if (this.proof > 0 && this.params.heat === null) this.heat = Math.max(this.heat, 0.35);
     this.slow = this.params.heat === null && this.heard() < 0.2 && this.heat < 0.28;
     this.full = false;
+    const was = this.play;
     this.play = this.situation();
+    if (s === "groove" && (was === "build" || was === "break" || (was === "calm" && this.bassGone > 3)) && this.kickAge < 60 && this.params.sync > 0.35 && this.params.heat === null && this.heard() > 0.4) this.slam = 1;
     this.restart(beat);
+  }
+
+  /**
+   * Punctuation: the last beat of a phrase goes black and the next "1" strikes with everything. Every four bars in a drop, every
+   * eight in a groove; the smaller one, in the middle, lasts half a beat.
+   */
+  private punctuate(a: Analyzer, beat: number, barOffset: number): void {
+    const p = this.params, drop = this.play === "drop", span = drop ? 16 : 32;
+    const on = (drop || (this.play === "groove" && this.heat > 0.4)) && p.sync > 0.35 && p.darkness > 0.05 && p.contrast > 0.2 && this.quiet < 0.3 && a.confidence > 0.25 && !this.clapping && beat - this.sectionBeat > 6 && this.few === 0 && !this.melt;
+    const at = (((beat - barOffset) % span) + span) % span, half = at > span / 2 - 0.5 && at < span / 2;
+    const cut = on && (at > span - 1 || half);
+    if (this.cutting && !cut && on) this.slam = 1;
+    this.cutting = cut;
+    // and the "1" is struck by everybody together: every bar in a drop, every other one in a strong groove
+    const bar = Math.floor((beat - barOffset) / 4), one = bar !== this.struck;
+    this.struck = bar;
+    if (one && on && !cut && p.darkness < 0.55 && (drop || (this.heat > 0.6 && (bar & 1) === 0))) this.slam = Math.max(this.slam, drop ? 0.9 : 0.65);
   }
 
   /** another situation: a new scene and new ideas for it */
@@ -500,6 +527,8 @@ export class Director {
   private chooseMelt(beat: number): void {
     const p = this.params, s = this.play, soft = s === "calm" || s === "break" || this.quiet > 0.5;
     if (p.melt < 0.01 || this.meltRest > this.elapsed || s === "drop" || s === "build" || s === "silence" || p.darkness < 0.03) return;
+    // with a rhythm going it looks like a show that has stopped: only for who asks for a lot of it
+    if (!soft && p.melt < 0.85) return;
     if (this.rand() >= p.melt * (soft ? 1.1 : 0.35)) return;
     const seed = Math.floor(this.rand() * 2 ** 31);
     // the darker the show, the fewer the lights that share each moment
@@ -534,7 +563,7 @@ export class Director {
     // a show that must stay lit has no room for it, and on average the darkness is still the requested one
     if (this.dark > p.darkness + 0.04 + 0.16 * p.few) return;
     const k = p.few * clamp01((p.darkness - 0.1) * 4) * (p.few > 0.97 ? 1.6 : 1.15);
-    const odds = s === "break" || s === "calm" ? 1.5 : s === "build" ? (fresh ? 0.9 : 0) : s === "groove" ? (fresh ? 0.25 : 0.75) : s === "drop" ? (fresh || this.elapsed - this.lastDrop < 12 ? 0 : 0.2) : 0;
+    const odds = s === "break" || s === "calm" ? 1.5 : s === "build" ? (fresh ? 0.9 : 0) : s === "groove" ? (fresh ? 0.25 : 0.75) * (1 - 0.6 * clamp01((this.heat - 0.4) / 0.4)) : s === "drop" ? (fresh || this.elapsed - this.lastDrop < 12 ? 0 : 0.2) : 0;
     if (k <= 0.01 || this.fewRest > this.elapsed || this.rand() >= k * odds) return;
     const bars = s === "drop" ? 4 : s === "groove" ? 8 : s === "build" ? 16 : 8;
     this.fewBase = 1 + Math.floor(this.rand() * 3.4);
@@ -550,6 +579,9 @@ export class Director {
    */
   frame(a: Analyzer, beat: number): void {
     this.off = a.barOffset;
+    // the first bass of a song is its beginning
+    if (a.drops.first) this.firstBass = true;
+    else if (a.drops.full && a.drops.held > 8) this.firstBass = false;
     this.beats += ((a.fired[0] ? a.hits[0] : 0) + (a.fired[1] ? a.hits[1] : 0) - this.beats * 0.01) / 1.8;
     this.accents.hear(beat - a.barOffset, a.fired[0] ? a.hits[0] : 0, a.fired[1] ? a.hits[1] : 0);
     this.kickAge = a.fired[0] ? 0 : this.kickAge + 1;
@@ -572,6 +604,8 @@ export class Director {
       this.armed = 1;
       this.enter("drop", beat, true);
     }
+    // the same, but a silence starts it again: what comes after it is another song
+    this.longAway = a.silent ? 0 : a.groups[0] < 0.5 ? this.longAway + 0.01 : Math.max(0, this.longAway - 0.03);
     if (a.groups[0] < 0.5) { this.bassGone += 0.01; return; }
     // single kicks of the build-up do not reset the count at once
     this.bassGone = Math.max(0, this.bassGone - 0.03);
@@ -616,7 +650,7 @@ export class Director {
     this.peak = Math.max(this.peak - dt * 0.12, this.climb);
     const beats = (dt * a.bpm) / 60;
     // the hit goes in some bars, but the whole first phrase of the drop keeps its strength
-    if (this.section === "drop" && this.rage > 0 && beat - this.sectionBeat < 31 && a.drops.full) this.rage = Math.max(Math.min(this.rage, 0.5), this.rage - beats / 20);
+    if (this.section === "drop" && this.rage > 0 && beat - this.sectionBeat < 31 && a.drops.full) this.rage = Math.max(Math.min(this.rage, p.darkness < 0.55 ? 0.68 : 0.5), this.rage - beats / 20);
     else this.rage = Math.max(0, this.rage - beats / 20);
     // the build-up grows as far as the drop is near and sure
     const near = Math.max(this.dropIn > 0 ? (this.dropSure ? 1 : this.dropP) * clamp01(1.1 - this.dropIn / 32) : 0, 0.8 * (this.fore?.soon ?? 0));
@@ -661,7 +695,10 @@ export class Director {
     this.hold = sure ? clamp01((3 - this.dropIn) / 1.5) : 0;
     this.clap *= Math.exp(-dt * 7);
     if (this.clap < 0.02) this.clap = 0;
-    this.blackout = this.bo > 0 || this.breath > 0;
+    this.slam *= Math.exp((-dt * a.bpm) / 60 / 0.55);
+    if (this.slam < 0.03) this.slam = 0;
+    this.punctuate(a, beat, barOffset);
+    this.blackout = this.bo > 0 || this.breath > 0 || this.cutting;
     this.hit *= Math.exp(-dt * (1.6 - 0.6 * this.rage));
 
     // calm by section, or because the drums and the bass left before the network has noticed
@@ -716,7 +753,7 @@ export class Director {
     // an idea is given eight bars to be understood: a new one only at the next phrase
     const phrase = newBar && (((bar - Math.round((this.sectionBeat - barOffset) / 4)) % 8) + 8) % 8 === 0;
     if (this.melt) {
-      if (newBar && beat >= this.melt.end - 0.5) { this.melt = null; this.meltRest = this.elapsed + 10; }
+      if (newBar && (beat >= this.melt.end - 0.5 || (p.melt < 0.85 && this.quiet < 0.3 && this.play !== "calm" && this.play !== "break"))) { this.melt = null; this.meltRest = this.elapsed + 10; }
     } else if (phrase && this.few === 0 && !this.riff) this.chooseMelt(Math.floor((beat - barOffset) / 4) * 4 + barOffset);
     if (this.melt) this.few = 0;
     else if (this.few > 0) {
