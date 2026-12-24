@@ -372,7 +372,9 @@ export class Director {
       const i = (((near % 8) + 8) % 8) / 2, n = near + a.barOffset * 2, g = ((n % 64) + 64) % 64, q = ((n % 8) + 8) % 8;
       const kick = this.lastKick > beat - off - 0.25;
       if (kick) this.lowOn += (this.lowPk - this.lowOn) * 0.2;
-      const gone = !kick && this.kickP[q] > 0.68 && a.confidence > 0.3 && this.lowPk < this.lowOn - 0.1;
+      // in a drop a loud melody may cover the kick: it is a hole only if the whole music loses strength with it
+      const weaker = this.play !== "drop" || a.level < this.prevLevel - 0.03;
+      const gone = !kick && weaker && this.kickP[q] > 0.68 && a.confidence > 0.3 && this.lowPk < this.lowOn - 0.1;
       this.gaps[g] += gone ? (1 - this.gaps[g]) * 0.6 : kick ? -0.45 * this.gaps[g] : 0;
       this.kickP[q] += kick ? (1 - this.kickP[q]) * 0.3 : -0.2 * this.kickP[q];
       // on the first beat the whole bar may be empty: half of it dark is enough
