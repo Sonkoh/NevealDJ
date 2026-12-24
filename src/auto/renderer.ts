@@ -745,6 +745,15 @@ export class Renderer {
     // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
     const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
     const room = venue.crowd[2] - venue.stage[2];
+    // height of the beams, 0..1: down to the edge of the stage, over the audience from the first rows to the last ones,
+    // and above their heads (up to the sky in the open air)
+    let liftY = 0, liftZ = 0;
+    const lift = (v: number): void => {
+      const q = clamp01(v), on = Math.min(1, q / 0.7), over = Math.max(0, q - 0.7) / 0.3;
+      liftZ = st[2] + room * lerp(0.3, 1.45, on ** 1.3); liftY = cr[1] + over * (p.outdoor ? 14 : 5);
+    };
+    // half of the sweeps go up and down instead of from side to side
+    const nod = hash(s.seed * 7 + 5) < 0.5, rest = 0.3 + 0.25 * hash(s.seed * 11 + 3), sinP = Math.sin(ph);
     for (let k = 0; k < fx.length; k++) {
       const me = fx[k];
       const f = mir ? fx[me.twin] : me; // a mirrored light draws its partner's figure
@@ -764,54 +773,59 @@ export class Renderer {
       if (this.entering && hide) this.crowdMix[k] = wantCrowd;
       const m = this.crowdMix[k];
       // aim centre: performer / a bit over the heads of the audience
-      const cx = lerp(st[0], cr[0], m), cy = lerp(st[1], cr[1] + 2.2, m), cz = lerp(st[2], cr[2], m);
+      const cx = lerp(st[0], cr[0], m), cy = lerp(st[1], cr[1], m), cz = lerp(st[2], cr[2], m);
       const w = W * lerp(0.45, 1, m), a = ph + f.u * TAU * s.spread;
-      let x = cx, y = cy, z = cz;
+      let x = cx, y = cy, z = cz, v = rest;
       // beams that stand still say little when they are alone
       const form = (this.soloOn || (this.compact > 0.4 && this.quiet > 0.4)) && (s.form === "fan" || s.form === "cross" || s.form === "sky" || s.form === "lattice") ? (["sweep", "circle", "wave"] as const)[d.fewSeed % 3] : s.form;
       switch (form) {
-        case "fan": x += ux * w * 1.3; y += m * 1.5; z += Math.sin(ph) * 2 * m; break;
-        case "cross": x -= ux * w * 1.4; z += Math.sin(ph + ux) * 2 * m; break;
-        case "sky": x = f.x + ux * w * 0.8 + Math.sin(ph) * w * 0.3; y = lerp(f.y - 3, f.y + 8, m); z = f.z + lerp(1, 4, m); break;
-        case "sweep": x += Math.sin(ph) * w * 1.4 + ux * w * 0.35; break;
-        case "circle": x += Math.cos(a) * w * 0.8; z += Math.sin(a) * w * 0.6 * lerp(0.3, 1, m); break;
-        case "wave": x += ux * w; y += (Math.sin(a) * 0.5 + 0.5) * 5 * lerp(0.25, 1, m); break;
+        case "fan": x += ux * w * 1.3; v = 0.42 + 0.36 * sinP; break;
+        case "cross": x -= ux * w * 1.4; v = 0.42 + 0.34 * Math.sin(ph + ux); break;
+        case "sky": x = f.x + ux * w * 0.8 + sinP * w * 0.3; y = lerp(f.y - 3, f.y + 8, m); z = f.z + lerp(1, 4, m); v = 0.6 + 0.35 * Math.cos(ph); break;
+        case "sweep":
+          if (nod) { x += ux * w; v = 0.45 + 0.45 * Math.sin(ph + ux * 0.6); }
+          else { x += sinP * w * 1.4 + ux * w * 0.35; v = rest + 0.18 * Math.cos(ph * 2); }
+          break;
+        case "circle": x += Math.cos(a) * w * 0.8; z += Math.sin(a) * w * 0.6 * 0.3; v = 0.42 + 0.34 * Math.sin(a); break;
+        case "wave": x += ux * w; y += (Math.sin(a) * 0.5 + 0.5) * 1.25; v = 0.45 + 0.45 * Math.sin(a); break;
         case "focus": {
-          // every beam crosses in one travelling point in the air
-          x = cx + Math.sin(ph) * w * 0.7; y = cy + 1.5 * m + Math.sin(ph * 2) * 1.2 * m; z = lerp(st[2], st[2] + room * 0.55, m) + Math.cos(ph) * 2 * m;
+          // every beam crosses in one travelling point
+          x = cx + sinP * w * 0.7; z = st[2] + Math.cos(ph) * 0.6; v = 0.4 + 0.36 * Math.sin(ph * 2);
           break;
         }
         case "vortex": {
           // straight beams between two twisted rings: a rotating hyperboloid
           const t = f.u * TAU + ph, tw = 2.1 + Math.sin(ph * 0.5) * 0.8;
-          x = lerp(st[0], cr[0], m * 0.6) + Math.cos(t + tw) * w; y = cy + 1.2 * m + (Math.sin(t + tw) * 0.5 + 0.5) * w * 0.6 * lerp(0.2, 1, m); z = lerp(st[2], st[2] + room * 0.7, m);
+          x = lerp(st[0], cr[0], m) + Math.cos(t + tw) * w; y = cy + (Math.sin(t + tw) * 0.5 + 0.5) * w * 0.12; v = 0.42 + 0.36 * Math.sin(t + tw);
           break;
         }
         case "lattice": {
           // two families of parallel beams that cut each other
-          const sw = 0.55 + 0.3 * Math.sin(ph);
-          x = f.x + par * w * sw * 1.2; y = lerp(st[1], cr[1] + 2.5, m); z = f.z + lerp(1.5, room * 0.6, m) + par * Math.cos(ph);
+          const sw = 0.55 + 0.3 * sinP;
+          x = f.x + par * w * sw * 1.2; z = f.z + 1.5 + par * Math.cos(ph); v = 0.42 + par * 0.3 * Math.cos(ph);
           break;
         }
         case "orbit": {
           // points of a rotating sphere (golden angle)
           const g = f.index * 2.39996 + ph, yy = f.n > 1 ? 1 - 2 * f.u : 0, rr = Math.sqrt(Math.max(0, 1 - yy * yy * 0.8));
-          x = cx + Math.cos(g) * rr * w; y = cy + 1.5 * m + (yy * 0.5 + 0.5) * w * 0.5 * m; z = lerp(cz, st[2] + room * 0.6, 0.5 * m) + Math.sin(g) * rr * w * 0.7 * lerp(0.3, 1, m);
+          x = cx + Math.cos(g) * rr * w; z = cz + Math.sin(g) * rr * w * 0.2; v = 0.42 + 0.15 * yy + 0.3 * Math.sin(g) * rr;
           break;
         }
         default: {
           const q = this.pn.in;
-          q[0] = mir ? Math.abs(ux) : ux; q[1] = f.row * 0.5; q[2] = Math.sin(ph); q[3] = Math.cos(ph); q[4] = Math.sin(ph * 0.5); q[5] = 0; q[6] = 0; q[7] = 0; q[8] = 0;
+          q[0] = mir ? Math.abs(ux) : ux; q[1] = f.row * 0.5; q[2] = sinP; q[3] = Math.cos(ph); q[4] = Math.sin(ph * 0.5); q[5] = 0; q[6] = 0; q[7] = 0; q[8] = 0;
           this.pn.run();
-          x = cx + this.pn.out[2] * w * 1.5 * (mir ? side : 1); y = cy + (this.pn.out[3] * 0.5 + 0.5) * 5 * m; z = cz + this.pn.out[1] * 4 * m;
+          x = cx + this.pn.out[2] * w * 1.5 * (mir ? side : 1); v = 0.45 + 0.5 * this.pn.out[3];
         }
       }
+      // over the audience the height rules; on the stage the beams only nod around the performer
+      if (form !== "sky" || !p.outdoor) { lift(v); y = lerp(y + (v - 0.42) * 2.5, liftY, m); z = lerp(z, liftZ, m); }
       if (this.picWant < 0) this.pic[k] = -1;
       else {
         // each light goes to its next place while it is off; the one that never goes off holds the picture
         if (this.pic[k] < 0 || this.fixLevel[k] < 0.08) this.pic[k] = this.picWant;
         const q = PICTURES[this.pic[k]](ux), R = ar ? ar.w * 0.42 : Math.max(4, rig.size[0]);
-        x = axis + q[0] * R; y = lerp(st[1], cr[1], m) + q[1] * 6; z = st[2] + lerp(q[2] * 0.35, q[2] * 1.2, m) * room;
+        x = axis + q[0] * R; y = lerp(st[1], cr[1], m) + Math.max(0, q[1] - 0.3) * 8; z = st[2] + lerp(q[2] * 0.35, q[2] * 1.2, m) * room;
       }
       if (flood > 0 && me.filler && this.solo[k] === 0) {
         // an even grid over the floor, from the stage to the back of the audience

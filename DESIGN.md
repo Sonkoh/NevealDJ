@@ -142,6 +142,7 @@ MediaFx) so cues/effects control them like lights.
 - Frame: stage object `area` (lines only, not pickable) -> `venue.area`; every target is clamped to it. `params.outdoor` = false forbids hung lights to aim up.
 - Breaths (`director.listen`): learns on which beats the kick falls; when one is missing the show goes dark until it returns. Holes that repeat in the 8-bar phrase
   are anticipated on the beat. Two drops within 30 s need a build-up between them.
+- Height of the beams (`lift` in `Renderer.aim`): every figure gives a height 0..1: edge of the stage, first to last rows of the audience, over their heads. Half of the sweeps nod.
 - Repositioning (`Renderer.aim`): when the place a head looks at jumps (new scene, new phrase, new picture) it closes, travels in the dark and opens when it is there.
   Half of the pairs go at once and the rest one beat later. Slow glides may be seen, and so may the explosion of a drop.
 - Drops (`drops.ts`): two stages. A candidate is the bass coming back within 4 dB of the usual level of the song after 4 s away; a logistic classifier looks at it
