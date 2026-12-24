@@ -174,6 +174,9 @@ export function renameShow(name: string): void {
   useApp.getState().updateShow((s) => ({ ...s, name: n }), t("history.rename"));
 }
 
+/** Neveal Debug puts stages for testing in the program: they must never replace the saved work of the user */
+export const autosave = { hold: false };
+
 /** window title with dirty marker, autosave every 60 s, unload guard. Returns cleanup. */
 export function startFileServices(): () => void {
   const title = () => {
@@ -187,7 +190,7 @@ export function startFileServices(): () => void {
   let lastSaved: Show | null = null;
   const timer = window.setInterval(() => {
     const st = useApp.getState();
-    if (!st.dirty || st.show === lastSaved) return;
+    if (autosave.hold || !st.dirty || st.show === lastSaved) return;
     lastSaved = st.show;
     void platform.appDataAutosave(serializeShow(st.show));
   }, 60_000);

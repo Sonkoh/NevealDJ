@@ -46,6 +46,7 @@ function message(m) {
     case "busy": if (!m.on) { live?.remove(); live = null; } break;
     case "note": show({ who: "note", text: m.text, bad: m.bad }); break;
     case "changes": changes(m.list); setTimeout(() => {}, 0); break;
+    case "loop": loop(m); break;
     case "log": logLine(m.line); break;
     case "capture": void compose(data, Date.now(), m.seconds, m.photos).then((r) => send({ t: "captured", id: m.id, text: r.text, sheet: r.sheet, sound: r.sound }), (e) => send({ t: "captured", id: m.id, error: String(e) })); break;
   }
@@ -60,6 +61,8 @@ function status() {
   $("open").textContent = st.neveal ? "Cerrar Neveal" : "Abrir Neveal"; $("open").className = st.neveal ? "" : "primary"; $("open").disabled = off || (st.app && !st.neveal);
   for (const b of ["run", "system", "test"]) $(b).disabled = !st.app;
   $("auto").checked = st.auto ?? true; $("apply").disabled = !st.pending || st.busy || st.applying;
+  $("loop").disabled = off || (!lp.on && (!st.app || st.busy));
+  $("push").disabled = !unsaved || st.busy || lp.on;
   $("stop").hidden = !st.busy; $("send").textContent = st.busy ? "Añadir" : "Enviar"; $("send").disabled = off;
   const s = $("model");
   if (st.models?.length && s.options.length !== st.models.length + 1) s.replaceChildren(new Option("Modelo predeterminado", ""), ...st.models.filter((m) => m.value !== "default").map((m) => new Option(m.name, m.value)));
@@ -69,6 +72,7 @@ function status() {
 }
 function facts() {
   const s = data.last, a = s?.auto;
+  $("mine").hidden = !s?.test || lp.on;
   $("run").textContent = s?.running ? "Detener show" : "Iniciar show";
   const f = [["Sección", a ? sectionName(a.section) : "—"], ["BPM", a?.bpm ? a.bpm.toFixed(1) : "—"], ["Escena", a?.scene ? `${a.scene.dim}/${a.scene.form}` : "—"], ["Luces encendidas", lit ? `${lit.on} de ${lit.all}` : "—"], ["Música", s?.audio.name || "—"], ["Imagen", s ? `${s.fps} fps` : "—"]];
   const box = $("facts");
@@ -111,7 +115,7 @@ function markdown(to, s) {
     }
   });
 }
-const TOOL = { Read: "Lee", Edit: "Cambia", Write: "Escribe", Grep: "Busca", Glob: "Busca archivos", mirar: "Mira y escucha el show", esperar: "Espera en el show", estado: "Consulta las luces", comprobar: "Comprueba el código", aplicar: "Aplica el código" };
+const TOOL = { Read: "Lee", Edit: "Cambia", Write: "Escribe", Grep: "Busca", Glob: "Busca archivos", mirar: "Mira y escucha el show", esperar: "Espera en el show", estado: "Consulta las luces", comprobar: "Comprueba el código", aplicar: "Aplica el código", pista: "Va a un momento de la música", escenario: "Monta un escenario", medir: "Mide en seis escenarios", fin_vuelta: "Cierra la vuelta" };
 function bottom(force) { const b = $("msgs"); if (force || b.scrollTop + b.clientHeight > b.scrollHeight - 160) b.scrollTop = b.scrollHeight; }
 function show(m) {
   const e = el("div", `msg ${m.who}${m.bad ? " bad" : ""}`);
@@ -120,10 +124,26 @@ function show(m) {
   else { e.textContent = m.text; if (m.moment) e.append(el("small", "", "Con imagen y sonido del momento")); }
   $("msgs").append(e); bottom(m.who === "user");
 }
+let lp = { on: false, rounds: [] }, unsaved = false;
+const POINTS = { sincronia: "Sincronía", energia: "Energía", contraste: "Contraste", variedad: "Variedad", claridad: "Claridad", escala: "Escala" };
+function loop(m) {
+  lp = m;
+  $("loopWhere").textContent = m.on ? `· vuelta ${m.round} de ${m.max} · ${m.phase}` : "";
+  $("loop").textContent = m.on ? "Detener bucle" : "Empezar bucle"; $("loop").className = m.on ? "" : "primary";
+  for (const k of ["focus", "max", "every"]) { $(k).disabled = m.on; if (m.on) $(k).value = m[k]; }
+  $("rounds").replaceChildren(...[...m.rounds].reverse().map((r) => {
+    const d = el("div", "round"), p = el("div"), n = el("div", "marks");
+    p.append(el("b", r.kept ? "add" : "", `Vuelta ${r.n}: ${r.kept ? `se queda (${r.before} → ${r.after} de 12)` : "deshecha"}`), el("span", "", ` · ${r.change}`));
+    for (const [k, name] of Object.entries(POINTS)) n.append(el("span", "", `${name} ${r.marks?.[k] ?? "?"}`));
+    d.append(p, el("small", "", `${r.stage}. ${r.theory}${r.why ? ` (${r.why})` : ""}`), n);
+    return d;
+  }));
+  status();
+}
 let openDiff = new Set();
 function changes(list) {
   $("count").textContent = list.length ? `(${list.length})` : "";
-  $("push").disabled = !list.some((c) => !c.pushed);
+  unsaved = list.some((c) => !c.pushed); $("push").disabled = !unsaved || st.busy || lp.on;
   $("changes").replaceChildren(...[...list].reverse().map((c) => {
     const box = el("div", "change"), row = el("div", "row"), b = el("button", "", "Deshacer");
     row.append(el("span", "", c.text + (c.pushed ? " · subido" : "")), b); b.onclick = () => send({ t: "undo", id: c.id }); box.append(row);
@@ -161,6 +181,8 @@ $("stop").onclick = () => send({ t: "stop" });
 $("new").onclick = () => send({ t: "new" });
 $("model").onchange = (e) => send({ t: "model", model: e.target.value });
 $("auto").onchange = (e) => send({ t: "auto", on: e.target.checked });
+$("loop").onclick = () => send(lp.on ? { t: "loop", on: false } : { t: "loop", on: true, focus: $("focus").value, max: $("max").value, every: $("every").value });
+$("mine").onclick = () => send({ t: "mine" });
 $("apply").onclick = () => send({ t: "apply" });
 $("open").onclick = () => send({ t: "neveal", on: !st.neveal });
 $("run").onclick = () => send({ t: "app", order: { t: data.last?.running ? "stop" : "run" } });

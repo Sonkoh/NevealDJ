@@ -21,6 +21,15 @@
       <button id="system">Sonido del equipo</button>
       <button id="test">Pista de prueba</button>
     </div>
+    <details id="loopBox" open><summary>Bucle de mejora <span id="loopWhere"></span></summary>
+      <textarea id="focus" rows="2" placeholder="Foco: qué quieres mejorar. Por ejemplo: los drops se sienten débiles" aria-label="Foco del bucle"></textarea>
+      <div class="row">
+        <label class="check">Vueltas <input type="number" id="max" min="1" max="50" value="8"></label>
+        <label class="check">Cambiar de escenario cada <input type="number" id="every" min="0" max="20" value="2" title="0 = siempre en tu escenario"> vueltas</label>
+        <span class="grow"></span><button id="mine" hidden>Volver a mi escenario</button><button id="loop" class="primary">Empezar bucle</button>
+      </div>
+      <div id="rounds"></div>
+    </details>
     <details id="changesBox" open><summary>Cambios de Claude <span id="count"></span></summary>
       <div class="row"><label class="check"><input type="checkbox" id="auto" checked> Aplicar solo</label><button id="apply" disabled>Aplicar ahora</button><button id="push" disabled>Guardar y subir</button></div>
       <div id="changes"></div>

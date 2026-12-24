@@ -190,10 +190,16 @@ MediaFx) so cues/effects control them like lights.
 Separate program, never part of the release: everything in `src/debug` is loaded only with `VITE_NEVEAL_DEBUG`.
 - `src/debug/link.ts` sends to `ws://127.0.0.1:4777/app`: JPEG frames (5/s, `onFrame` of the Visualizer, encoded in `jpeg.worker.ts`), PCM (22 kHz,
   `tap.ts` wraps `AutoShow.feed` in the engine worker → BroadcastChannel), state 4/s, lights 2/s, section / scene / error events. Binary = kind u8 + time f64 + data.
-- Hot updates are held (`vite.config.ts`): the server orders one reload when the change is finished and the types pass; the show, the workspace, the audio
-  source and the running autoshow are kept in sessionStorage across it.
+- Hot updates are held (`vite.config.ts`): the server decides when the change is finished and the types pass. If only the engine changed (`ENGINE` in
+  `server.mjs`: src/auto except types.ts, and the worker files of src/engine), `swap.ts` starts a second worker with the new code, gives it the last 40 s
+  of music faster than real time (`tap.ts`: tee + warm), and puts it in `engineSlot`; if it fails, the old one goes on. Anything else reloads the page,
+  keeping the show, the workspace, the audio source and the running autoshow in sessionStorage.
+- `stages.ts`: stages for testing made with the planner (`propose` + `applyToShow`), same number = same stage, without DMX outputs. The show of the user is
+  kept in `link.ts` and in the autosave (`autosave.hold`) while one of them is in place.
+- `debug/loop.mjs`: the improvement loop. The program picks the stage, measures (`bench.mjs`: Autoshow in Node on six stages, fixed seeds), runs the tests,
+  undoes and writes LOOP.md; Claude closes each round with `fin_vuelta`. In the loop only src/auto can be written, without the music generator nor the limits.
 - `debug/server.mjs`: only 127.0.0.1, checks Host and Origin; starts `tauri dev` with its own WebView2 folder so that it can live next to the installed app.
-  `brain.mjs`: Claude Agent SDK with Read/Grep/Glob/Edit/Write and the tools mirar, esperar, estado, comprobar, aplicar. Every write passes through
+  `brain.mjs`: Claude Agent SDK with Read/Grep/Glob/Edit/Write and the tools mirar, esperar, estado, comprobar, aplicar, pista, escenario, medir, fin_vuelta. Every write passes through
   `Changes.allowed` (PreToolUse hook), which also keeps the previous bytes for undo. `ui/moment.js` draws the pictures that Claude receives.
 - Tests: `cd debug && npm test`.
 

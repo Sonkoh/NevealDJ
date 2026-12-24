@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { testFiles } from "./check.mjs";
+import { POINTS } from "./loop.mjs";
 
 const PROMPT = `Trabajas dentro de «Neveal Debug», un programa separado que acompaña a Neveal 3 (este repositorio): software de iluminación DMX con un Autoshow que escucha música y crea el show en tiempo real. Hablas con su autor, que está viendo el show mientras te escribe. Responde siempre en español, breve y claro; no es necesario que sepa de código.
 
@@ -16,6 +17,8 @@ CÓMO VES Y OYES
 CÓMO TRABAJAS
 - Primero comprueba qué pasa de verdad: compara imagen, sonido y estado antes de tocar el código. Si solo te preguntan, contesta sin cambiar nada.
 - DESIGN.md explica la arquitectura. Autoshow está en src/auto (analyzer, drops, director, renderer...). El motor corre en un worker a 60 Hz: ahí no se crean objetos por fotograma.
+- "aplicar" cambia solo el motor si lo tocado está en src/auto o src/engine: ni la ventana ni la música se paran y las luces se apagan un segundo. Lo demás recarga la ventana.
+- Tienes "escenario" para montar un escenario de prueba con el asistente de construcción, "pista" para ir a un momento de la música integrada y "medir" para comparar en números. Son herramientas de prueba: el escenario del usuario se guarda y vuelve al terminar.
 - TypeScript estricto, imports con extensión .ts / .tsx, textos de la interfaz con t() en español e inglés, estilo macOS Monterey oscuro, todo adaptable a pantallas pequeñas.
 - Haz el cambio más pequeño que resuelva el problema. El show sigue en marcha con el código anterior mientras editas; al acabar tu turno se comprueban los tipos y Neveal se recarga solo si «aplicar solo» está activo. Con "aplicar" puedes hacerlo antes, para mirar el resultado y corregir.
 - Antes de terminar un cambio ejecuta "comprobar" con las pruebas de esa parte. No debilites una prueba para que pase; si crees que está mal, dilo.
@@ -23,6 +26,7 @@ CÓMO TRABAJAS
 - Los cambios en src-tauri (Rust) reinician Neveal entero: avisa.
 - Al acabar di qué cambiaste, en qué se nota y qué no has podido comprobar.`;
 
+const NOTES = z.object(Object.fromEntries(Object.keys(POINTS).map((k) => [k, z.number().int().min(0).max(2).nullable()])));
 const img = (data) => ({ type: "image", data, mimeType: "image/jpeg" });
 const text = (s) => ({ type: "text", text: s });
 
@@ -54,7 +58,27 @@ export class Brain {
         safe(async ({ luces }) => (live.state ? { content: [text(JSON.stringify({ conectado: connected(), hace_s: (Date.now() - live.stateAt) / 1000, ...live.state, ...(luces ? { luces: live.lights } : {}), sucesos: live.events.slice(-40).map((e) => ({ hace_s: Math.round((Date.now() - e.at) / 100) / 10, tipo: e.kind, texto: e.text })) }))] } : off())), { annotations: { readOnlyHint: true } }),
       tool("comprobar", "Comprueba los tipos de todo el proyecto y ejecuta pruebas. Sin nombres solo los tipos; «todas» tarda alrededor de un minuto o más.", { pruebas: z.array(z.string()).default([]).describe("nombres de archivo de pruebas, por ejemplo vertical, drops, o todas") },
         safe(async ({ pruebas }) => { const r = await this.o.check(pruebas); return { content: [text(r.text + (pruebas.length ? "" : `\nPruebas que hay: ${testFiles(this.o.root).map((f) => f.split("/").at(-1).replace(".test.ts", "")).join(", ")}`))], isError: !r.ok }; })),
-      tool("aplicar", "Comprueba los tipos y recarga Neveal con el código actual, conservando el show. La luz se corta un momento.", {},
+      tool("pista", "Pone la música integrada en un segundo exacto (o vuelve atrás en el archivo del usuario). Sin segundo dice qué partes tiene la pista. No interrumpe la música del equipo ni la entrada de línea.", { segundo: z.number().min(0).optional(), numero: z.number().int().min(1).max(5000).optional().describe("otra pista integrada; por defecto la que suena") },
+        safe(async ({ segundo, numero }) => ({ content: [text(await this.o.music(segundo, numero))] }))),
+      tool("escenario", "Monta un escenario de prueba con el asistente de construcción de Neveal, o vuelve al del usuario. No envía DMX: las luces reales no lo siguen.", { tamano: z.enum(["mini", "pequeño", "mediano", "grande", "festival", "el del usuario"]), numero: z.number().int().min(1).max(100000).optional().describe("el mismo número da siempre el mismo escenario") },
+        safe(async ({ tamano, numero }) => {
+          if (this.o.loop.on) throw new Error("En el bucle los escenarios los cambia el programa.");
+          if (tamano === "el del usuario") { await this.o.restore(); return { content: [text("Vuelve a estar el escenario del usuario.")] }; }
+          const s = await this.o.stage(tamano, numero); await waitFor(() => false, 5);
+          return { content: [text(JSON.stringify(s)), ...(await look(4, 4))] };
+        })),
+      tool("medir", "Mide Autoshow sin pantalla con el código actual en seis escenarios (mini a festival) y varios estilos de música. En el bucle compara con el principio de la vuelta. Tarda unos 10 a 30 segundos.", {}, safe(async () => ({ content: [text(await this.o.loop.compare())] }))),
+      tool("fin_vuelta", "Cierra la vuelta del bucle con su resultado. Es lo último que haces en la vuelta.", {
+        antes: NOTES, despues: NOTES.describe("notas tras el cambio, en los mismos momentos; iguales a las de antes si no cambiaste nada"),
+        evidencia: z.string().describe("segundos y datos en que se basan las notas"), teoria: z.string(), archivo: z.string(), cambio: z.string().describe("una frase, qué se nota en el show"),
+        decision: z.enum(["mantener", "descartar", "sin_cambio"]), pruebas: z.array(z.string()).default([]).describe("pruebas de esa parte"), siguiente: z.string().default(""),
+      }, safe(async (r) => {
+        const my = this.o.loop.now;
+        if (!my) throw new Error("No hay ninguna vuelta abierta.");
+        my.report = r; my.tests = r.pruebas;
+        return { content: [text("Vuelta cerrada. Termina con un resumen de dos o tres líneas para el usuario.")] };
+      })),
+      tool("aplicar", "Comprueba los tipos y pone en marcha el código actual en Neveal sin reiniciarlo.", {},
         safe(async () => { const r = await this.o.apply(); if (r.ok) await waitFor(() => false, 6); return { content: [text(r.text)], isError: !r.ok }; })),
     ] });
   }
@@ -62,13 +86,18 @@ export class Brain {
   start() {
     const o = this.o, me = this;
     this.turn = false;
-    async function* input() { for (;;) { while (!me.queue.length || me.turn) await new Promise((r) => { me.wake = r; }); me.turn = true; yield me.queue.shift(); } }
+    // a conversation that was closed must not take the messages of the next one
+    const own = (this.own = {});
+    async function* input() { for (;;) { while (me.own === own && (!me.queue.length || me.turn)) await new Promise((r) => { me.wake = r; }); if (me.own !== own) return; me.turn = true; yield me.queue.shift(); } }
     // the account of the user, not a key that happens to be in the environment
     const env = { ...process.env };
     delete env.ANTHROPIC_API_KEY;
     const write = async (i) => {
       const r = o.changes.allowed(i.tool_input?.file_path ?? i.tool_input?.notebook_path ?? "");
       if (!r) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "Ese archivo está fuera de lo que se puede cambiar desde Neveal Debug." } };
+      const t = i.tool_input ?? {}, touched = `${t.old_string ?? ""}\n${t.new_string ?? ""}`;
+      if (o.loop.on && (i.tool_name === "Write" ? o.changes.read(r) !== null : /flashLimit|laserRoom|laserSafe/i.test(touched)))
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: i.tool_name === "Write" ? "En el bucle cambia los archivos que ya existen con Edit, por partes pequeñas." : "En el bucle no se tocan los límites de láser y destellos." } };
       o.changes.before(r);
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
     };
@@ -100,27 +129,30 @@ export class Brain {
           else if (b.type === "tool_use") this.put({ who: "tool", name: b.name.replace("mcp__show__", ""), text: String(b.input.file_path ? b.input.file_path.replaceAll("\\", "/").split("/Neveal2/").at(-1) : b.input.pattern ?? b.input.que ?? (b.input.pruebas ?? []).join(", ") ?? "") });
         }
         else if (m.type === "result") {
+          this.failed = !!m.is_error;
           if (m.is_error && !this.stopping) this.put({ who: "error", text: String(m.result ?? m.errors?.join("\n") ?? m.subtype) });
           this.stopping = this.turn = false;
           await this.end();
-          this.wake?.();
+          if (this.q === q) this.wake?.();
         }
       }
     } catch (e) {
       if (this.q !== q) return;
       this.put({ who: "error", text: `${e?.message ?? e}${this.err ? "\n" + this.err : ""}` });
       // an old conversation that cannot be continued must not block the next one
-      this.session = null;
+      this.session = null; this.failed = true;
     }
     if (this.q === q) { this.q = null; if (this.busy) await this.end(); }
   }
   async end() { this.busy = this.queue.length > 0; this.save(); this.o.emit({ t: "busy", on: this.busy }); await this.o.done(); }
 
-  say(words, moment) {
+  /** a new conversation for Claude; the user goes on seeing the old one */
+  fresh() { const q = this.q; this.q = this.own = null; this.wake?.(); this.queue.length = 0; this.session = null; q?.close(); }
+  say(words, moment, shown = words) {
     const content = [text(words)];
     if (moment?.text) content.push(text(`[Momento al que se refiere, añadido por el programa]\n${moment.text}`));
     for (const d of [moment?.sheet, moment?.sound]) if (d) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: d } });
-    this.put({ who: "user", text: words, moment: !!moment?.text });
+    if (shown) this.put({ who: moment === null ? "loop" : "user", text: shown, moment: !!moment?.text });
     this.busy = true;
     this.queue.push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null });
     if (!this.q) this.start();

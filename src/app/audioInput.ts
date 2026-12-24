@@ -68,6 +68,13 @@ export function stopAudio(): void {
   useAudio.setState({ source: null, status: "off", error: undefined, detail: undefined, name: "", playing: false, position: 0, length: 0 });
 }
 
+let tapNode: AudioWorkletNode | null = null;
+/** sends the music that is already playing to another port, without a cut; false = it does not come through Web Audio */
+export function retap(port: MessagePort): boolean {
+  tapNode?.port.postMessage(port, [port]);
+  return !!tapNode;
+}
+
 /** connects a Web Audio node to the analyser inside the engine worker (direct port, does not wait for the UI) */
 async function tap(ctx: AudioContext, make: () => AudioNode): Promise<void> {
   const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
@@ -78,6 +85,8 @@ async function tap(ctx: AudioContext, make: () => AudioNode): Promise<void> {
   }
   const node = new AudioWorkletNode(ctx, "neveal-tap", { numberOfInputs: 1, numberOfOutputs: 1 });
   const pipe = new MessageChannel();
+  tapNode = node;
+  cleanup.push(() => { tapNode = null; });
   node.port.postMessage(pipe.port1, [pipe.port1]);
   sendToEngine({ t: "auto.audio", rate: ctx.sampleRate, analog: useAudio.getState().source === "input", port: pipe.port2 }, [pipe.port2]);
   make().connect(node);

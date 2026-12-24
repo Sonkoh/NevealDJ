@@ -12,6 +12,8 @@ import { WebSocketServer } from "ws";
 import { Brain } from "./brain.mjs";
 import { Changes } from "./changes.mjs";
 import { check } from "./check.mjs";
+import { Loop } from "./loop.mjs";
+import { sections } from "./bench.mjs";
 
 const PORT = 4777, HERE = import.meta.dirname, ROOT = resolve(HERE, ".."), DATA = join(HERE, ".data");
 mkdirSync(DATA, { recursive: true });
@@ -79,24 +81,74 @@ const stopNeveal = () => { if (neveal) execFile("taskkill", ["/PID", String(neve
 
 // ---------------------------------------------------------------- changes in the code
 const changes = new Changes(ROOT);
-let auto = true, applying = false;
+let auto = true, applying = false, stageNo = Math.floor(Math.random() * 5000);
+/** orders that Neveal answers */
+let orderId = 0;
+const orders = new Map();
+function ask(m, seconds = 60) {
+  return new Promise((ok, no) => {
+    const id = ++orderId, t = setTimeout(() => { orders.delete(id); no(new Error("Neveal no respondió.")); }, seconds * 1000);
+    orders.set(id, (r) => { clearTimeout(t); orders.delete(id); if (r.error) no(new Error(r.error)); else ok(r.value); });
+    if (!toApp({ ...m, id })) { clearTimeout(t); orders.delete(id); no(new Error("Neveal no está conectado.")); }
+  });
+}
+/** what the engine uses and the window does not: it can change while the show goes on */
+const ENGINE = /^src\/(auto\/(?!types\.ts)|engine\/(worker|Engine|playback|songStore)\.ts)/;
+const OUTSIDE = /^(tests|scripts)\/|\.md$|^src\/auto\/synth\.ts$/;
 async function apply() {
   if (applying) return { ok: false, text: "Ya se está aplicando." };
   applying = true; status();
   try {
     const r = await check(ROOT, []);
     if (!r.ok) return { ok: false, text: "No se aplica: el código tiene errores.\n" + r.text };
-    changes.pending = false;
+    const files = changes.waiting.filter((f) => !OUTSIDE.test(f)), rust = files.some((f) => f.startsWith("src-tauri/"));
+    if (files.length && files.every((f) => ENGINE.test(f)) && app?.readyState === 1) {
+      const how = await ask({ t: "swap" }, 90).catch((e) => e);
+      if (how instanceof Error) return { ok: false, text: `No se aplica, el show sigue con el código anterior: ${how.message}` };
+      changes.applied();
+      return { ok: true, text: `Aplicado. ${how}` };
+    }
+    changes.applied();
+    if (!files.length || (rust && files.length === 1)) return { ok: true, text: rust ? "La parte de escritorio (src-tauri) la vuelve a compilar Neveal por su cuenta." : "El código está bien; no hay nada nuevo que poner en marcha." };
     return toApp({ t: "reload" }) ? { ok: true, text: "Aplicado: Neveal se recarga con el código nuevo y sigue con el mismo show." } : { ok: true, text: "El código está bien, pero Neveal no está conectado. Se usará al abrirlo." };
   } finally { applying = false; status(); }
 }
 
+const loop = new Loop({
+  root: ROOT, connected: () => app?.readyState === 1, busy: () => brain.busy, check: (t) => check(ROOT, t),
+  emit: () => { toUi({ t: "loop", ...loop.view() }); status(); }, note: (text, bad) => toUi({ t: "note", text, bad }),
+  files: () => (changes.current ? [...changes.current.files.keys()] : []).concat(loopTurns().flatMap((c) => [...c.files.keys()])),
+  async prepare() { changes.loop = true; loopFrom = changes.turns.length; if (!live.state?.audio?.source) toApp({ t: "test" }); toApp({ t: "run" }); await new Promise((r) => setTimeout(r, 6000)); toApp({ t: "pin", number: 1 }); },
+  stage: (size, seed) => testStage(size, seed), empty: () => !live.lights.length,
+  say(text, shown) { if (shown) brain.fresh(); changes.open(shown ?? "Bucle"); brain.say(text, null, shown); },
+  async undo() { await closeTurn(); for (const c of loopTurns().reverse()) { const r = changes.undo(c.id); if (r.bad) throw new Error(r.text); } toUi({ t: "changes", list: changes.list() }); if (changes.pending) { const r = await apply(); if (!r.ok) toUi({ t: "note", text: r.text, bad: true }); } },
+  async keep(name) { for (const c of loopTurns()) c.text = name.slice(0, 200); loopFrom = changes.turns.length; toUi({ t: "changes", list: changes.list() }); if (changes.pending) { const r = await apply(); if (!r.ok) toUi({ t: "note", text: r.text, bad: true }); } },
+  async restore() { changes.loop = false; toApp({ t: "pin", number: null }); await ask({ t: "mine" }).catch(() => {}); },
+});
+/** the changes of the round that is going on */
+let loopFrom = 0;
+const loopTurns = () => changes.turns.slice(loopFrom);
+const closeTurn = async () => { if (await changes.close()) toUi({ t: "changes", list: changes.list() }); };
+const testStage = (size, seed = ++stageNo) => ask({ t: "stage", size, seed });
+/** goes to a second of the built-in music (or of the user's file) */
+async function music(second, number) {
+  const a = live.state?.audio;
+  if (a?.source === "system" || a?.source === "input") return "Suena la música del usuario (equipo o entrada): no se puede elegir el momento. Usa «esperar».";
+  if (second === undefined && number === undefined && a?.source !== "test") return a?.source === "file" ? `Suena un archivo del usuario: «${a.name}», segundo ${a.position} de ${a.length}. Puedes ir a un segundo.` : "No suena nada.";
+  const n = number ?? (a?.source === "test" ? Number(a.name.split("#")[1]) || 1 : 1);
+  if (second !== undefined || number !== undefined) await ask({ t: "seek", second: second ?? 0, number: a?.source === "file" && number === undefined ? null : n });
+  if (a?.source === "file" && number === undefined) return `El archivo está en el segundo ${second}.`;
+  return `Pista integrada ${n}${second !== undefined ? `, en el segundo ${second} ahora mismo` : ""}: ${JSON.stringify(await sections(n))}\nDespués de un salto, Autoshow necesita unos 8 s para volver a coger el compás: salta antes del momento que quieres ver.`;
+}
+
 const brain = new Brain({
+  loop, music, stage: testStage, restore: () => ask({ t: "mine" }),
   root: ROOT, data: DATA, live, changes, capture, waitFor, apply, check: (tests) => check(ROOT, tests),
   connected: () => app?.readyState === 1,
   emit: (m) => { toUi(m); if (m.t === "busy") status(); },
   done: async () => {
     if (await changes.close()) toUi({ t: "changes", list: changes.list() });
+    if (loop.on) { status(); if (!brain.busy) void loop.ended(brain.failed).catch((e) => loop.finish(`El bucle se ha parado: ${e.message}`, true)); return; }
     if (changes.pending && auto) { const r = await apply(); toUi({ t: "note", text: r.text, bad: !r.ok }); }
     status();
   },
@@ -128,6 +180,7 @@ function onApp(ws) {
     const m = JSON.parse(String(d));
     if (m.t === "state") { live.state = m; live.stateAt = Date.now(); toUi(m); }
     else if (m.t === "lights") { live.lights = m.list; toUi({ t: "lit", at: m.at, on: m.list.filter((l) => l.dim > 0.05).length, all: m.list.length }); }
+    else if (m.t === "answer") orders.get(m.id)?.(m);
     else if (m.t === "event") { live.events.push(m); if (live.events.length > 300) live.events.shift(); toUi(m); for (const f of [...listeners]) f(m); }
     else toUi(m);
   });
@@ -137,6 +190,7 @@ function onApp(ws) {
 function onUi(ws) {
   uis.add(ws);
   ws.send(JSON.stringify({ t: "history", list: brain.history, log, changes: changes.list() }));
+  ws.send(JSON.stringify({ t: "loop", ...loop.view() }));
   status();
   ws.on("message", async (d) => {
     const m = JSON.parse(String(d));
@@ -144,19 +198,28 @@ function onUi(ws) {
       switch (m.t) {
         case "ready": ws.draws = true; break;
         case "captured": asks.get(m.id)?.(m); break;
-        case "say": changes.open(m.text); brain.say(m.text, m.moment); break;
-        case "stop": await brain.stop(); break;
-        case "new": await brain.reset(); toUi({ t: "history", list: [], log, changes: changes.list() }); break;
+        case "say": loop.heard(m.text); changes.open(m.text); brain.say(m.text, m.moment); break;
+        case "stop": if (!loop.on) { await brain.stop(); break; } // falls through: in the loop, stop is stop the loop
+        case "loop": {
+          if (m.on) { void loop.start(m).catch((e) => { toUi({ t: "note", text: String(e.message), bad: true }); }); break; }
+          if (!loop.on || loop.halt) break;
+          loop.halt = true;
+          await brain.stop().catch(() => {});
+          for (let i = 0; i < 50 && brain.busy; i++) await new Promise((r) => setTimeout(r, 100));
+          await loop.finish("Bucle detenido por ti. Lo que estaba a medias se ha deshecho.", false, true); break;
+        }
+        case "mine": await ask({ t: "mine" }); break;
+        case "new": if (loop.on) break; await brain.reset(); toUi({ t: "history", list: [], log, changes: changes.list() }); break;
         case "model": await brain.setModel(m.model); status(); break;
         case "auto": auto = !!m.on; status(); break;
         case "apply": { const r = await apply(); toUi({ t: "note", text: r.text, bad: !r.ok }); break; }
         case "undo": {
-          if (brain.busy) { toUi({ t: "note", text: "Espera a que Claude termine para deshacer.", bad: true }); break; }
+          if (brain.busy || loop.on) { toUi({ t: "note", text: "Espera a que Claude termine para deshacer.", bad: true }); break; }
           toUi({ t: "note", ...changes.undo(m.id) }); toUi({ t: "changes", list: changes.list() });
           if (changes.pending && auto) { const r = await apply(); toUi({ t: "note", text: r.text, bad: !r.ok }); }
           break;
         }
-        case "push": { const r = await changes.push(m.text); toUi({ t: "note", ...r }); toUi({ t: "changes", list: changes.list() }); break; }
+        case "push": { if (brain.busy || loop.on) { toUi({ t: "note", text: "Espera a que Claude termine para subir los cambios.", bad: true }); break; } const r = await changes.push(m.text); toUi({ t: "note", ...r }); toUi({ t: "changes", list: changes.list() }); break; }
         case "neveal": if (m.on) startNeveal(); else stopNeveal(); break;
         case "app": toApp(m.order); break;
       }

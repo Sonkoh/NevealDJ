@@ -8,9 +8,15 @@ const same = (a, b) => (a === null || b === null ? a === b : a.equals(b));
 export class Changes {
   turns = [];
   current = null;
-  /** there is code that the running program does not have yet */
-  pending = false;
+  /** bytes of each touched file that the running program is using */
+  used = new Map();
+  /** in the loop: only the brain of Autoshow, and not the music that the measures are made with */
+  loop = false;
   constructor(root) { this.root = resolve(root); }
+  /** files with code that the running program does not have yet */
+  get waiting() { return [...this.used].filter(([r, b]) => !same(this.read(r), b)).map(([r]) => r); }
+  get pending() { return this.waiting.length > 0; }
+  applied() { for (const r of this.used.keys()) this.used.set(r, this.read(r)); }
 
   /** relative path if Claude may write there, or null */
   allowed(file) {
@@ -18,13 +24,14 @@ export class Changes {
     if (!r || r.startsWith("..") || r.includes(":")) return null;
     // neither Git, nor what others wrote, nor this program itself, which holds these limits
     if (/^(\.git|\.claude|debug|dist)(\/|$)|(^|\/)node_modules(\/|$)|^src-tauri\/target(\/|$)|\.(bat|cmd|ps1|exe)$/i.test(r)) return null;
+    if (this.loop && !/^src\/auto\/(?!synth\.|testTrack\.)/.test(r)) return null;
     return r;
   }
   read(r) { const f = join(this.root, r); return existsSync(f) ? readFileSync(f) : null; }
 
   open(text) { if (!this.current) this.current = { id: Date.now(), text: String(text).slice(0, 200), files: new Map(), pushed: false }; }
   /** before Claude writes in a file */
-  before(r) { this.open(""); if (!this.current.files.has(r)) this.current.files.set(r, { old: this.read(r), now: null }); }
+  before(r) { this.open(""); if (!this.used.has(r)) this.used.set(r, this.read(r)); if (!this.current.files.has(r)) this.current.files.set(r, { old: this.read(r), now: null }); }
   async close() {
     const c = this.current;
     this.current = null;
@@ -32,7 +39,6 @@ export class Changes {
     for (const [r, f] of c.files) { f.now = this.read(r); if (same(f.old, f.now)) c.files.delete(r); else f.diff = null; }
     if (!c.files.size) return false;
     this.turns.push(c);
-    this.pending = true;
     await this.diffs(c).catch(() => {});
     return true;
   }
@@ -55,7 +61,6 @@ export class Changes {
     if (later.length) return { text: `No se puede deshacer: ${later.join(", ")} ha cambiado después. Deshaz antes los cambios más nuevos.`, bad: true };
     for (const [r, f] of c.files) if (f.old === null) unlinkSync(join(this.root, r)); else writeFileSync(join(this.root, r), f.old);
     this.turns.splice(i, 1);
-    this.pending = true;
     return { text: c.pushed ? "Deshecho en tu equipo. En GitHub sigue el cambio hasta que subas otro." : "Cambio deshecho." };
   }
   git(args, loose) {
@@ -65,6 +70,7 @@ export class Changes {
   async push(text) {
     const turns = this.turns.filter((c) => !c.pushed), files = [...new Set(turns.flatMap((c) => [...c.files.keys()]))];
     if (!files.length) return { text: "No hay cambios que subir.", bad: true };
+    if (existsSync(join(this.root, "LOOP.md"))) files.push("LOOP.md");
     await this.git(["add", "--", ...files]);
     await this.git(["commit", "-m", `${String(text).trim() || "Neveal Debug"}\n\nCo-Authored-By: Claude <noreply@anthropic.com>`, "--", ...files]);
     for (const c of turns) c.pushed = true;

@@ -3,12 +3,15 @@
  * its order to reload with the new code. The release build does not contain any of this.
  */
 import { A, L_STRIDE } from "../core/attributes.ts";
-import { startInput, startSystem, startTest, stopAudio, useAudio } from "../app/audioInput.ts";
+import { seek, startInput, startSystem, startTest, stopAudio, useAudio } from "../app/audioInput.ts";
 import { autoDoc, runShow, useAuto } from "../app/autoshow.ts";
 import { useLive } from "../app/engineBridge.ts";
-import { restoreAutosave, serializeShow, validateShow } from "../app/fileOps.ts";
+import { platform } from "../platform/index.ts";
+import { autosave, restoreAutosave, serializeShow, validateShow } from "../app/fileOps.ts";
 import { useApp } from "../app/store.ts";
 import { getViz, onVizEvent, onVizReady } from "../app/vizBridge.ts";
+import { makeStage, type Size } from "./stages.ts";
+import { swapEngine } from "./swap.ts";
 import { PCM_CHANNEL, PCM_RATE } from "./tap.ts";
 
 const URL_ = "ws://127.0.0.1:4777/app", KEEP = "neveal.debug.keep", FPS = 5, WIDTH = 640;
@@ -54,7 +57,7 @@ function lights(): object[] {
 function state(): object {
   const { report: r, running } = useAuto.getState(), a = useAudio.getState(), st = useApp.getState();
   return {
-    t: "state", at: Date.now(), show: st.show.name, workspace: st.workspace, running, viewer: !!getViz(),
+    t: "state", at: Date.now(), show: st.show.name, workspace: st.workspace, running, viewer: !!getViz(), test: !!mine,
     audio: { source: a.source, status: a.status, name: a.name, playing: a.playing, position: r2(a.position), length: r2(a.length), error: a.detail },
     params: autoDoc(st.show).params, fps: Math.round(getViz()?.getStats().fps ?? 0), engineMs: r2(useLive.getState().engineCost),
     auto: r && { ...r, bands: Array.from(r.bands, r2), history: undefined, suggestions: r.suggestions.map((s) => s.id) },
@@ -62,9 +65,46 @@ function state(): object {
 }
 
 // ---------------------------------------------------------------- reload with the new code, keeping what was going on
+/** the show of the user while a stage for testing is in its place */
+let mine: { show: string; path: string | null; dirty: boolean } | null = null;
+function put(show: ReturnType<typeof validateShow>, path: string | null): void {
+  const st = useApp.getState();
+  st.loadShow(show, path);
+  if (!getViz()) st.setWorkspace("build");
+  if (show.settings.camera) getViz()?.setCamera(show.settings.camera);
+}
+async function testStage(size: Size, seed: number): Promise<object> {
+  const s = makeStage(seed, size), st = useApp.getState();
+  if (!mine) {
+    mine = { show: serializeShow(st.show), path: st.filePath, dirty: st.dirty };
+    // if Neveal is closed now, the work of the user is what comes back
+    autosave.hold = true;
+    if (st.show.fixtures.length) await platform.appDataAutosave(mine.show);
+  }
+  const auto = autoDoc(validateShow(JSON.parse(mine.show)));
+  put({ ...s.show, autoshow: { ...auto, scenes: [] } }, null);
+  return { show: s.show.name, size: s.size, seed: s.seed, lights: s.lights, template: s.template, room: s.room, score: s.score };
+}
+function myStage(): void {
+  if (!mine) return;
+  const m = mine;
+  mine = null;
+  put(validateShow(JSON.parse(m.show)), m.path);
+  useApp.setState({ dirty: m.dirty });
+  autosave.hold = false;
+}
+/** in the loop the same track comes back when it ends: before and after have to be the same music */
+let pinned: number | null = null;
+async function goTo(second: number, number: number | null): Promise<void> {
+  const a = useAudio.getState();
+  if (pinned !== null && number !== null) pinned = number;
+  if (number !== null && (a.source !== "test" || a.name !== "Neveal #" + number)) await startTest(number);
+  seek(second);
+}
+
 function reload(): void {
   const st = useApp.getState(), a = useAudio.getState();
-  sessionStorage.setItem(KEEP, JSON.stringify({ show: serializeShow(st.show), path: st.filePath, dirty: st.dirty, workspace: st.workspace, running: useAuto.getState().running, source: a.source, name: a.name }));
+  sessionStorage.setItem(KEEP, JSON.stringify({ mine, pinned, show: serializeShow(st.show), path: st.filePath, dirty: st.dirty, workspace: st.workspace, running: useAuto.getState().running, source: a.source, name: a.name }));
   send({ t: "reloading" });
   stopAudio();
   // nothing to ask: the work is kept
@@ -80,7 +120,10 @@ async function restore(): Promise<void> {
     if (!s.dirty && s.show.fixtures.length === 0) await restoreAutosave();
     return;
   }
-  const k = JSON.parse(raw) as { show: string; path: string | null; dirty: boolean; workspace: "build"; running: boolean; source: string | null; name: string };
+  const k = JSON.parse(raw) as { mine: typeof mine; pinned: number | null; show: string; path: string | null; dirty: boolean; workspace: "build"; running: boolean; source: string | null; name: string };
+  mine = k.mine;
+  pinned = k.pinned ?? null;
+  autosave.hold = !!mine;
   const show = validateShow(JSON.parse(k.show));
   useApp.getState().loadShow(show, k.path);
   useApp.getState().setWorkspace(k.workspace);
@@ -105,6 +148,7 @@ export function startDebugLink(): void {
     if (s !== section) { section = s; send({ t: "event", at: Date.now(), kind: "section", text: s }); }
     if (k !== drops) { drops = k; send({ t: "event", at: Date.now(), kind: "scene", text: r.scene ? `${r.scene.dim}/${r.scene.form} (${k})` : k }); }
   });
+  useAudio.subscribe((a, p) => { if (pinned !== null && a.source === "test" && a.status === "starting" && p.status === "on" && p.name === "Neveal #" + pinned && p.length > 0 && p.position >= p.length - 0.5) void startTest(pinned); });
   setInterval(() => send(state()), 250);
   setInterval(() => send({ t: "lights", at: Date.now(), list: lights() }), 500);
   // problems of the program, also the ones it writes in its console
@@ -118,9 +162,15 @@ export function startDebugLink(): void {
     s.binaryType = "arraybuffer";
     s.onopen = () => { pcm.postMessage(true); send({ t: "hello", rate: PCM_RATE }); };
     s.onmessage = (e: MessageEvent<string>) => {
-      const m = JSON.parse(e.data) as { t: string; source?: string };
+      const m = JSON.parse(e.data) as { t: string; id: number; size: Size; seed: number; second: number; number: number | null };
+      const reply = (p: Promise<unknown>): void => void p.then((value) => send({ t: "answer", id: m.id, value: value ?? null }), (x: unknown) => send({ t: "answer", id: m.id, error: x instanceof Error ? x.message : String(x) }));
       if (m.t === "reload") reload();
-      else if (m.t === "test") void startTest();
+      else if (m.t === "swap") reply(swapEngine());
+      else if (m.t === "stage") reply(testStage(m.size, m.seed));
+      else if (m.t === "mine") reply(Promise.resolve().then(myStage));
+      else if (m.t === "seek") reply(goTo(m.second, m.number));
+      else if (m.t === "pin") { const a = useAudio.getState(); pinned = m.number === null ? null : a.source === "test" ? Number(a.name.split("#")[1]) || 1 : m.number; }
+      else if (m.t === "test") { pinned = null; void startTest(); }
       else if (m.t === "system") void startSystem();
       else if (m.t === "run") runShow(true);
       else if (m.t === "stop") runShow(false);

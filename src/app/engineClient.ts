@@ -39,16 +39,20 @@ export function computeLayout(show: Show): PatchLayout | null {
 
 const LIVE_MS = 100;
 
+const spawn = (): Worker => new Worker(new URL("../engine/worker.ts", import.meta.url), { type: "module" });
+/** the worker in use, and how to give its place to another one that runs newer code (only Neveal Debug does it) */
+export const engineSlot: { worker: Worker | null; create: () => Worker; use: (k: Worker) => void } = { worker: null, create: spawn, use: () => {} };
+
 export function startEngineClient(): () => void {
   let worker: Worker | null = null;
   try {
-    worker = new Worker(new URL("../engine/worker.ts", import.meta.url), { type: "module" });
+    worker = spawn();
   } catch (e) {
     console.error("[engineClient] cannot start worker", e);
     useUi.setState({ engine: "error", engineError: String(e) });
     return () => {};
   }
-  const w = worker;
+  let w = worker;
   const post = (msg: ToEngine, transfer?: Transferable[]) => {
     try {
       w.postMessage(msg, transfer ?? []);
@@ -117,7 +121,7 @@ export function startEngineClient(): () => void {
     }
   };
 
-  w.onmessage = (ev: MessageEvent<FromEngine>) => {
+  const onMessage = (ev: MessageEvent<FromEngine>) => {
     const msg = ev.data;
     if (msg.t === "frame") {
       if (useUi.getState().engine !== "ok") useUi.setState({ engine: "ok", engineError: undefined });
@@ -132,10 +136,19 @@ export function startEngineClient(): () => void {
       useUi.setState({ engineError: msg.message });
     }
   };
-  w.onerror = (e) => {
+  const onError = (e: ErrorEvent) => {
     console.error("[engineClient] worker error", e.message || e);
     useUi.setState({ engine: useUi.getState().engine === "ok" ? "ok" : "error", engineError: e.message || "worker error" });
   };
+
+  const use = (k: Worker): void => {
+    w.onmessage = w.onerror = null;
+    w = engineSlot.worker = k;
+    k.onmessage = onMessage;
+    k.onerror = onError;
+  };
+  engineSlot.use = use;
+  use(w);
 
   setEngineSink(post);
 

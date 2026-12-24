@@ -32,3 +32,20 @@ test("undo returns the exact file, removes the new ones and refuses to lose late
     assert.equal(await c.close(), false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("knows what the running program does not have yet, and in the loop only Autoshow can be written", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "neveal-debug-test-"));
+  try {
+    mkdirSync(join(dir, "src/auto"), { recursive: true });
+    const f = join(dir, "src/auto/a.ts"), c = new Changes(dir);
+    writeFileSync(f, "1");
+    c.before("src/auto/a.ts"); assert.equal(c.pending, false);
+    writeFileSync(f, "2"); assert.deepEqual(c.waiting, ["src/auto/a.ts"]);
+    c.applied(); assert.equal(c.pending, false);
+    await c.close(); assert.equal(c.pending, false);
+    c.undo(c.turns[0].id); assert.equal(c.pending, true);
+    c.loop = true;
+    assert.ok(c.allowed("src/auto/a.ts"));
+    for (const x of ["src/App.tsx", "tests/auto/a.test.ts", "src/auto/synth.ts", "src/auto/testTrack.ts", "LOOP.md", "src/automatic.ts"]) assert.equal(c.allowed(x), null, x);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
