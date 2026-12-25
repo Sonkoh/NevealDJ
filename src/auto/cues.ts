@@ -48,7 +48,7 @@ export function makeTeams(rig: Rig): Teams {
 // ---- how a team lights up
 export type Light =
   | "none" | "on" | "kick" | "offbeat" | "snare" | "one" | "run" | "race" | "fill" | "swap" | "sides" | "gun" | "stutter"
-  | "wave" | "glow" | "pair" | "grow";
+  | "wave" | "glow" | "pair" | "grow" | "lay1" | "lay2" | "lay3";
 
 /**
  * Level of one light. `b` = beats from a "1", `q` = place 0..1 (from the centre to the edge in a mirrored show), `i` of `n`
@@ -76,6 +76,11 @@ export function light(kind: Light, b: number, q: number, i: number, n: number, g
     case "stutter": { const x = fract(b / 4) * 4; return x < 3 ? 1 - 0.4 * f : (Math.floor(x * 4) & 1) === 0 ? 1 : 0; }
     case "wave": return (0.5 + 0.5 * Math.cos(TAU * (b / 8 - q))) ** 2;
     case "glow": return 0.3 + 0.5 * (0.5 + 0.5 * Math.cos(TAU * (b / 32 + q * 0.4)));
+    // in layers, two bars long: burst, black, one team, the next one, everybody in colour, embers, black
+    case "lay1": case "lay2": case "lay3": {
+      const x = fract(b / 8) * 8, from = kind === "lay1" ? 2 : kind === "lay2" ? 3 : 4;
+      return x < 1.5 ? 1 - 0.25 * x : x < from ? 0 : x < 4 ? 1 - 0.3 * f : x < 6 ? 1 - 0.6 * f : x < 7 ? 0.12 * (7 - x) : 0;
+    }
     // one pair at a time, soft
     case "pair": { const m = Math.max(1, n), x = fract(b / (8 * Math.min(3, m)) - ((i * 7) % Math.max(1, Math.min(3, m))) / Math.min(3, m)) * Math.min(3, m); return x < 1 ? Math.sin(Math.PI * x) ** 0.8 : 0; }
     // more lights and faster hits as the tension grows
@@ -172,6 +177,7 @@ export const LOOKS = {
   whirl: L("whirl", ["run", "circle", 4, 0], ["swap", "circle", 4, 1], ["one", "fan", 8, 1], ["none", "fan", 8, 0]),
   serpent: L("serpent", ["kick", "ripple", 2, 0], ["run", "ripple", 2, 1], ["none", "fan", 8, 1], ["run", "fan", 8, 0]),
   crossfire: L("crossfire", ["sides", "cross", 2, 0], ["sides", "diagonal", 4, 1], ["snare", "fan", 8, 2], ["none", "fan", 8, 0]),
+  forge: L("forge", ["lay1", "cross", 8, 2], ["lay2", "sky", 8, 2], ["lay3", "fan", 8, 0], ["lay3", "fan", 8, 1]),
   apex: L("apex", ["swap", "open", 4, 0], ["swap", "snap", 4, 1], ["kick", "fan", 8, 1], ["race", "fan", 8, 2]),
 } as const satisfies Record<string, Look>;
 export type LookId = keyof typeof LOOKS;
@@ -184,7 +190,7 @@ export const BOOK: Record<SceneSection, readonly (readonly LookId[])[]> = {
   // three steps: far, near, at the door
   build: [["ember", "climb", "boil"], ["spark", "pull", "siren"], ["ember", "pull", "boil"], ["spark", "climb", "siren"]],
   // impact, answer, development, second wind, end
-  drop: [["bang", "jaws", "comet", "hammer", "apex"], ["nova", "blades", "serpent", "storm", "apex"], ["quake", "hammer", "whirl", "crossfire", "apex"], ["bang", "storm", "crossfire", "serpent", "apex"], ["nova", "crossfire", "hammer", "comet", "apex"], ["quake", "serpent", "blades", "whirl", "apex"]],
+  drop: [["bang", "forge", "comet", "jaws", "apex"], ["nova", "blades", "forge", "storm", "apex"], ["quake", "forge", "whirl", "hammer", "apex"], ["bang", "storm", "crossfire", "serpent", "apex"], ["nova", "crossfire", "forge", "comet", "apex"], ["quake", "serpent", "blades", "whirl", "apex"]],
 };
 /** bar in which each chapter of a drop begins; after sixteen it goes on from the second */
 const CHAPTERS = [0, 2, 4, 8, 12];

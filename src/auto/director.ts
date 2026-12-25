@@ -10,7 +10,7 @@ import type { Analyzer } from "./analyzer.ts";
 import { SECTIONS, type Ear, type Section } from "./ear.ts";
 import { mulberry, type TasteNet } from "./nets.ts";
 import { Repertoire, evolveScene } from "./scene.ts";
-import { PALETTES, type AutoParams, type Moment, type Scene, type SceneSection } from "./types.ts";
+import { CALM_SIDE, PALETTES, type AutoParams, type Moment, type Scene, type SceneSection } from "./types.ts";
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 const ARC: [number, number][] = [[0, 0.85], [0.15, 0.88], [0.45, 0.94], [0.6, 0.98], [0.85, 1], [0.93, 0.7], [1, 0.45]];
@@ -92,6 +92,20 @@ export class Director {
   colorStep = 0;
   paletteName = "";
   paletteTime = 0;
+  /** the colours of the song (two), and the ones that wait for its calm parts */
+  private duo: string[] = [];
+  private hush: string[] = [];
+  private hushed = false;
+  /** when the colours and the part last agreed: the others wait until the change is a real one */
+  private hushAt = 0;
+  private barNow = false;
+  /** seconds of black while the music is loud: a rhythm that breathes, not a room that has gone out */
+  private loudBlack = 0;
+  private loudOff = false;
+  private guessRest = 0;
+  /** there was a silence: what plays now is another song */
+  private fresh = false;
+  private roam = false;
   /** smoothed copies of the ear's values */
   readonly ear = new Float32Array(8);
   signalLost = 0;
@@ -229,6 +243,7 @@ export class Director {
     this.dark = this.params.darkness; this.armed = 0; this.probs.fill(0); this.ear.fill(0); this.paletteTime = 0; this.bo = 0;
     this.planDrop = this.planBreak = this.dropCheck = -1; this.planHole = [-1, -1]; this.planSure = this.planWrong = this.dropSure = false; this.planned = 0;
     this.climb = this.rollRate = this.rage = this.rollStep = this.peak = 0; this.phrase.fill(0); this.riff = this.melt = null; this.meltRest = 0; this.riffs.clear(); this.accents.reset(); this.lastHope = -99; this.ripe = this.hold = 0; this.motif = null; this.hope = this.hopeEar = this.hopeRoll = this.hopeGap = -1;
+    this.guessRest = 0; this.fresh = this.hushed = false; this.roam = false; this.hushAt = 0; this.loudBlack = 0; this.loudOff = false;
     this.slam = 0; this.cutting = false; this.rise = this.dropP = this.aimP = 0; this.aim = -99; this.clap = 0; this.clapping = false; this.lastClap = -99; this.few = 0; this.fewRest = 0; this.quiet = 0; this.kickP.fill(0); this.gaps.fill(0); this.breath = 0; this.breathRest = 0; this.built = 0;
   }
 
@@ -345,8 +360,8 @@ export class Director {
       this.enter("drop", this.planDrop, true);
     } else if (left > 0 && left <= 32 && this.section !== "drop") {
       this.dropSure = true;
-      // the last beat before it is dark
-      if (left <= 1 && dark) this.bo = Math.max(this.bo, left * sec);
+      // the last beat before it is dark; more of them when the drums have left, and a whole bar when the music has
+      if (left <= this.hush4(a, beat) && dark) this.bo = Math.max(this.bo, left * sec);
     }
     const br = beat - this.planBreak;
     if (this.planBreak >= 0 && br >= 0 && br < 1 && (this.section === "drop" || this.section === "groove")) { this.enter("break", this.planBreak); this.planned = 2.5; this.planBreak = -1; }
@@ -424,6 +439,12 @@ export class Director {
     }
   }
 
+  /** beats of black before a drop: how long depends on what the music leaves empty */
+  private hush4(a: Analyzer, beat: number): number {
+    if (this.params.darkness < 0.2 || beat - this.lastKick < 1.7 || a.groups[0] > 0.5) return 1;
+    return a.level < 0.62 ? 4 : 2;
+  }
+
   private enter(s: Section, beat: number, forced = false): void {
     // the bass that comes back in full after a long time away is a drop, even if nobody saw the build-up
     if (s === "groove" && this.section !== "drop" && this.longAway > (this.firstBass ? 20 : 10) && this.kickAge < 60 && this.elapsed > 15 && this.due() && (!this.fore || this.fore.club > 0.28)) { s = "drop"; this.armed = Math.max(this.armed, 1); }
@@ -433,6 +454,7 @@ export class Director {
     if (s === "build" && this.section === "drop" && this.sectionTime < 4 && this.lastDrop > this.elapsed - 5) { this.drops--; this.lastDrop = -1e9; }
     // from a groove, instead, a "build-up" without strong beats is only the song slowing down
     this.proof = s === "build" && this.section !== "groove" ? 2.5 : 0;
+    if (this.section === "silence" && this.sectionTime > 2.5) this.fresh = true;
     this.section = s;
     this.sectionTime = 0;
     this.sectionBeat = Math.round(beat);
@@ -679,6 +701,16 @@ export class Director {
       this.boLen = 0;
       this.hopeGap = beat;
     }
+    // nobody has told it, but the drop is felt a moment away and the drums have left: black, once
+    this.guessRest -= dt;
+    if (!this.planSure && this.guessRest <= 0 && this.play === "build" && this.dropIn > 0 && this.dropP > 0.55 && p.sync > 0.35 && p.darkness > 0.05) {
+      const n = Math.min(2, this.hush4(a, beat));
+      if (n > 1 && this.dropIn <= n) { this.bo = Math.max(this.bo, (this.dropIn * 60) / a.bpm); this.guessRest = 12; }
+    }
+    this.loudBlack = this.breath > 0 && a.level > 0.75 && !this.planSure ? this.loudBlack + dt : Math.max(0, this.loudBlack - dt * 0.3);
+    // (once stopped, it stays so for a while: cutting it in pieces would be a flicker)
+    this.loudOff = this.loudBlack > (this.loudOff ? 0.4 : 0.9);
+    if (this.loudOff) this.breath = 0;
     this.bo -= dt;
     // as long as the hole lasts, and no more
     if (this.boLen >= 0 && this.section === "build") {
@@ -743,7 +775,7 @@ export class Director {
 
     // ---- changes fall on the bar when the show is synchronised
     const bar = Math.floor((beat - barOffset) / 4);
-    const newBar = bar !== this.lastBar;
+    const newBar = this.barNow = bar !== this.lastBar;
     this.lastBar = bar;
     this.paletteTime += dt;
     if (this.view && this.scene) {
@@ -839,10 +871,12 @@ export class Director {
 
   private choosePalette(a: Analyzer): void {
     const p = this.params;
-    const free = p.colorVar > 0.7;
+    // (AUTO moves this control: around the limit the colours must not come and go)
+    const free = this.roam = p.colorVar > 0.7 || (this.roam && p.colorVar > 0.5 && p.palette === this.asked);
     if (p.palette === "custom" && (!free || this.asked !== "custom" || this.custom !== p.colors)) {
       this.asked = "custom";
       this.custom = p.colors;
+      this.duo = this.hush = p.colors;
       if (this.colors !== p.colors) { this.paletteName = "custom"; this.colors = p.colors; this.paletteTime = 0; }
       return;
     }
@@ -851,15 +885,31 @@ export class Director {
     this.asked = p.palette;
     let name = chosen || !this.paletteName ? p.palette : free || p.palette === "auto" ? "auto" : p.palette;
     if (name === "auto") {
-      if (!chosen && this.paletteName && (!free || this.sectionTime > 0.05 || this.paletteTime < 45)) return;
+      if (!chosen && this.paletteName && (!free || this.sectionTime > 0.05 || this.paletteTime < (this.fresh ? 20 : p.colorVar > 0.985 ? 45 : 150) || (p.colorVar <= 0.985 && (this.play === "build" || this.play === "drop")))) { this.dress(); return; }
+      this.fresh = false;
       const minor = a.mode() < 0, agg = this.ear[7], calm = this.section === "calm" || this.section === "break";
       const pool = this.moment === "release" || this.moment === "closing" ? ["gold", "romantic", "sunset"] : calm ? (minor ? ["ultraviolet", "ice", "ocean"] : ["romantic", "sunset", "ocean"]) : agg > 0.45 ? ["blood", "acid", "inferno", "mono"] : minor ? ["neon", "ultraviolet", "ice"] : ["tropical", "sunset", "gold", "neon"];
       const options = pool.filter((n) => n !== this.paletteName);
       name = options[Math.floor(this.rand() * options.length)] ?? pool[0];
     }
-    if (name === this.paletteName) return;
+    if (name === this.paletteName) { this.dress(); return; }
     this.paletteName = name;
     this.paletteTime = 0;
-    this.colors = PALETTES[name] ?? PALETTES.mono;
+    // two colours tell the song. The third one waits for the calm: its own one if the palette was chosen by hand, the
+    // opposite one if the program chooses
+    const c = PALETTES[name] ?? PALETTES.mono;
+    this.duo = c.slice(0, 2);
+    this.hush = free || p.palette === "auto" ? CALM_SIDE[name] ?? c.slice(1) : [c[2] ?? c[0], c[0]];
+    this.dress();
+  }
+
+  /** calm parts wear their own colour, and a build-up that comes out of one keeps it: the drop brings the others back */
+  private dress(): void {
+    const s = this.play;
+    const want = s === "calm" || s === "break" ? true : s === "groove" || s === "drop" ? false : this.hushed;
+    if (want === this.hushed) this.hushAt = this.elapsed;
+    else if (s === "drop" || (this.barNow && this.elapsed - this.hushAt > 3)) this.hushed = want;
+    const c = this.hushed ? this.hush : this.duo;
+    if (c.length && this.paletteName !== "custom") this.colors = c;
   }
 }

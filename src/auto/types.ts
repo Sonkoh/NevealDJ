@@ -181,6 +181,12 @@ export const PALETTES: Record<string, string[]> = {
   mono: ["#ffffff", "#cfe0ff", "#ffe6c8"],
   blood: ["#ff0000", "#ffffff", "#c00010"],
 };
+/** what each palette wears in the calm parts of a song when the program chooses: far from it, so that its return is felt */
+export const CALM_SIDE: Record<string, string[]> = {
+  ice: ["#6a20ff", "#a040ff"], inferno: ["#3a20ff", "#0070ff"], neon: ["#5a20ff", "#0050ff"], acid: ["#0070ff", "#00b0c0"],
+  ultraviolet: ["#0060ff", "#00c0ff"], ocean: ["#8030ff", "#0040ff"], sunset: ["#5a20ff", "#1040ff"], tropical: ["#00b0a0", "#0070ff"],
+  romantic: ["#ff8a3a", "#ffd2a0"], gold: ["#ff5a30", "#ffb060"], mono: ["#3070ff", "#cfe0ff"], blood: ["#0060ff", "#00b0ff"],
+};
 
 type Tuning = Partial<AutoParams> & { bpm: number };
 export const SHOW_TYPES: Record<ShowType, Tuning> = {

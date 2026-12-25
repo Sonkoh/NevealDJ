@@ -14,7 +14,7 @@ test("book: every look is used and named, and its teams never do all the same", 
     assert.ok(speak.length >= 2, id);
     assert.ok(new Set(jobs.map((j) => j.join())).size >= 3, id);
     // only an impact or the top of a build-up uses everybody
-    if (speak.length === 4) assert.ok(["bang", "nova", "quake", "apex", "boil", "siren"].includes(id), id + " uses everybody");
+    if (speak.length === 4) assert.ok(["bang", "nova", "quake", "apex", "forge", "boil", "siren"].includes(id), id + " uses everybody");
   }
   setLang(lang);
 });

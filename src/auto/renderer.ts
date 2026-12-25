@@ -147,6 +147,10 @@ export class Renderer {
   private early = false;
   /** the first three beats of a drop: the whole rig strikes, and only then it changes place */
   private impact = false;
+  /** beat (from the 1 of the song) in which this part began: looks told in layers count from it */
+  private lookFrom = 0;
+  /** width of each beam, 0..1: needles that open into a wall of light in the impacts */
+  private wide = new Float32Array(0);
   private kept: Float32Array;
   private entering = false;
   private beatS = 0.5;
@@ -173,6 +177,7 @@ export class Renderer {
     this.venue = venue;
     const n = rig.count, f = rig.fixtures.length;
     this.teams = makeTeams(rig);
+    this.wide = new Float32Array(f).fill(0.3);
     this.relayed = new Uint8Array(f); this.move = new Uint8Array(f); this.moveT = new Float32Array(f); this.gate = new Float32Array(f).fill(1); this.own = new Float32Array(f).fill(25); this.wasP = new Float32Array(f); this.wasT = new Float32Array(f); this.velP = new Float32Array(f); this.velT = new Float32Array(f); this.lag = new Float32Array(f); this.farWas = new Float32Array(f).fill(999); this.kept = new Float32Array(f * 2);
     this.level = new Float32Array(n); this.shown = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
     this.netB = new Float32Array(n); this.netH = new Float32Array(n);
@@ -618,12 +623,12 @@ export class Renderer {
           const kj = mir ? f.twin : k, job = cue.jobs[tm.of[kj]], solid = calm || quiet > 0.4;
           // LED bars are rows of points: every one has its own place
           const u = f.role === "pixels" ? rig.u[mir ? rig.twin[i] : i] : tm.u[kj], turn = !solid && (this.take & 1) === 1, side = mir ? Math.abs(u * 2 - 1) : u, q = turn ? 1 - side : side, m = mir ? Math.ceil(tm.n[kj] / 2) : tm.n[kj], at0 = mir ? Math.min(tm.at[kj], tm.n[kj] - 1 - tm.at[kj]) : tm.at[kj];
-          const at = turn ? m - 1 - at0 : at0, burst = sec === "drop" && (this.look === "bang" || this.look === "nova" || this.look === "quake");
+          const at = turn ? m - 1 - at0 : at0, burst = sec === "drop" && (this.look === "bang" || this.look === "nova" || this.look === "quake"), layers = this.look === "forge" && !solid;
           // from the second drop on, who was silent answers between the beats
           const kind = job[0] === "none" && sec === "drop" && d.drops > 1 && p.darkness < 0.5 ? "offbeat" : solid || burst ? job[0] : lightIn(job[0], this.take);
-          v = lightOf(kind, rel, q, at, m, this.height, s.seed + (solid ? 0 : (this.take & 3) * 131));
+          v = lightOf(kind, layers ? rel - this.lookFrom : rel, q, at, m, this.height, s.seed + (solid ? 0 : (this.take & 3) * 131));
           // who speaks in a rhythm marks the beat together, whatever its figure: strongly on 1 and 3 in a drop
-          if (kind !== "none" && !solid && (sec === "drop" || sec === "groove")) v = Math.max(v, (sec === "drop" ? ((Math.floor(rel) & 1) === 0 ? 0.95 : 0.65) : 0.4) * (1 - fract(rel)) ** 1.6);
+          if (kind !== "none" && !solid && !layers && (sec === "drop" || sec === "groove")) v = Math.max(v, (sec === "drop" ? ((Math.floor(rel) & 1) === 0 ? 0.95 : 0.65) : 0.4) * (1 - fract(rel)) ** 1.6);
           // the darkness asked for: the tails get shorter, or a base light stays
           // (a build-up opens as it climbs)
           const dim = this.cut * (sec === "build" ? 1 - 0.85 * this.height * smooth(0.75, 0.55, p.darkness) : 1), c = solid ? 0 : dim * 0.9;
@@ -703,7 +708,7 @@ export class Renderer {
     const clapUp = 1 - Math.exp(-dt / 0.004), clapDown = 1 - Math.exp(-dt / 0.06);
     // (in calm music the colours pass softly)
     const colK = 1 - Math.exp(-dt / lerp(lerp(2.5, 0.02, sync), 0.7, quiet)), swapped = (this.take & 1) === 1 && p.colorRate > 0.02 && p.colorVar > 0.1;
-    const travel = (this.motion * s.cycle) / 32;
+    const travel = (this.motion * s.cycle) / 32, forged = this.look === "forge" && fract((rel - this.lookFrom) / 8) >= 0.5;
     const base = d.colorStep / Math.max(1, this.palN);
     const white = p.colorVar > 0.35 ? clamp01(d.hit * 1.2 - 0.3) * p.colorVar : 0;
     const varK = clamp01(p.colorVar * 2);
@@ -745,7 +750,7 @@ export class Renderer {
       this.paletteAt(q, varK);
       const clapped = this.clapOn && this.clapK[k] > 0;
       // white is saved for the impacts, and for the end of a build-up, that burns out little by little
-      const pale = !cue || riffing || tm.of[k] < 0 || p.colorVar < 0.3 ? 0 : this.slotOf(cue, tm.of[mir ? f.twin : k], swapped) === 2 ? 0.92 : sec === "build" ? 0.6 * smooth(0.6, 1, this.height) : 0;
+      const pale = !cue || riffing || tm.of[k] < 0 || p.colorVar < 0.3 ? 0 : this.slotOf(cue, tm.of[mir ? f.twin : k], swapped) === 2 && !forged ? 0.92 : sec === "build" ? 0.6 * smooth(0.6, 1, this.height) : 0;
       if (clapped) for (let c = 0; c < 3; c++) this.col[c] = this.clapC[c];
       for (let c = 0; c < 3; c++) {
         const o = i * 3 + c;
@@ -791,6 +796,7 @@ export class Renderer {
     if (key === this.lookOf && (bar === this.lookBar || d.locked) && this.look) return;
     this.lookOf = key;
     this.lookBar = bar;
+    this.lookFrom = from * 4;
     this.lookStep = Math.max(this.lookStep, stepOf(this.height, bar - from));
     const story = BOOK[s][storyOf({ ...d.scene, section: s })];
     this.look = chapterOf(s, story, bar - from, this.lookStep);
@@ -1059,6 +1065,13 @@ export class Renderer {
       // alone: narrow beams for heads
       if (this.soloOn && me.role === "heads" && me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, 0.12);
       else if (me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, lerp(clamp01(s.zoom * (0.7 + 0.3 * Math.sin(ph + ux))), 1, me.filler ? flood : 0));
+      if (me.role === "heads" && !this.soloOn && me.zoomMax - me.zoomMin > 1) {
+        const z = (out[o + A.Zoom] - me.zoomMin) / (me.zoomMax - me.zoomMin), book = cue && !this.riffOn && !d.locked, x = fract((this.beatPos - this.lookFrom) / 8) * 8;
+        const want = (book && this.impact) || (d.blackout && d.play === "build") ? 0.9 : book && at === "forge" ? (x < 1.5 || x >= 7 ? 0.9 : 0.06) : z;
+        // in the dark it jumps; lit, it opens and closes like a hand
+        this.wide[k] = this.fixLevel[k] < 0.03 ? want : this.wide[k] + (want - this.wide[k]) * (1 - Math.exp(-dt / 0.35));
+        out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, this.wide[k]);
+      }
       if (this.compact > 0.4) {
         // the big moments open the few beams that there are, and the fast ones close them
         const big = this.riffOn ? this.riffAll && this.voice.kind === "hit" : d.rage > 0.2 || d.hit > 0.2;

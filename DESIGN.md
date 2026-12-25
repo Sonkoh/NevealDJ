@@ -178,6 +178,9 @@ MediaFx) so cues/effects control them like lights.
 - By rule something changes in every bar (`take` in the renderer): the pattern of light turns into a relative (`lightIn`), it runs the other way and the teams exchange colours; a long groove
   also changes its figures every four bars (`turned`). Calm music only passes the colours softly. A locked scene does not. Guarded by `tests/auto/bars.test.ts`.
 - `abrir.bat` rebuilds by itself when the code is newer than the program: on 25 Dec 2026 the user was judging a build of the day before.
+- Contrast, after a light design that the user calls epic (25 Dec 2026). Colour tells the song: two colours (`duo`) and another one for its calm parts (`hush`, `CALM_SIDE`), which a build-up keeps
+  until the drop brings the first ones back; the program takes another palette only when a new song begins or after 150 s. Black before a drop lasts one beat, two if the drums have left, four if the music
+  has too (`hush4`). The `forge` look tells a hit in layers. The impacts open the beams, which jump in width only in the dark (`wide`). Black over loud music is limited (`loudBlack`). `tests/auto/epic.test.ts`.
 - Kind of music (`AutoShow.follow`, only with AUTO): the controls move 85 % of the way to the type that sounds. Songs go to a point between lounge and concert given by
   `lively`, an absolute measure (rhythm, energy, aggression) unlike the scene fader, which is relative to the song. At 80 to 91 BPM (half of drum & bass, or hip hop) the chosen type stays.
 - Exam with 73 songs the networks never heard (34 club, 39 not; thresholds were adjusted looking at them, so slightly optimistic), old engine -> new: right bar line 8 beats before 7 % -> 25 %,
