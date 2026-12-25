@@ -4,7 +4,7 @@
  * Includes the flash limiter for the whole room. No allocation per frame.
  */
 import { compactness, PICTURES, pictures } from "./ensemble.ts";
-import { BOOK, chapterOf, heightOf, light as lightOf, LOOKS, makeTeams, move as moveOf, stepOf, storyOf, type Look, type LookId, type Teams } from "./cues.ts";
+import { BOOK, chapterOf, heightOf, light as lightOf, lightIn, LOOKS, makeTeams, move as moveOf, stepOf, storyOf, type Look, type LookId, turned, type Teams } from "./cues.ts";
 import { chooseFigure, lit, type Figure } from "./figure.ts";
 import { choosePlay, playLevel } from "./support.ts";
 import { cellAt, RIFF, speak, type Voice } from "./riff.ts";
@@ -97,6 +97,11 @@ export class Renderer {
   private meltKey = -1;
   /** what develops by itself with the phrases; it stands still while the scene is locked */
   private phraseNo = 0;
+  /** number of the bar: by rule, something of the scene is different in every one */
+  private take = 0;
+  /** the figures of a long groove: the ones of the look, or their relatives, now and in the next bar */
+  private bend = false;
+  private nextBend = false;
   private riffTurn = 0;
   /** one idea at a time: who leads, who keeps a still light behind, who answers; and where the beams stand */
   private oneIdea = true;
@@ -122,12 +127,26 @@ export class Renderer {
   move: Uint8Array;
   private moveT: Float32Array;
   private gate: Float32Array;
-  /** speed of each head now (degrees/s), how long it has been far from its place, and how far it was */
   /** normal speed of each head lately, and the place it was asked for in the last frame */
   private own: Float32Array; private wasP: Float32Array; private wasT: Float32Array;
-  private velP: Float32Array; private velT: Float32Array; private lag: Float32Array; private farWas: Float32Array;
+  /** speed of each head now (degrees/s), how long it has been far from its place, and how far it was */
+  private velP: Float32Array; private velT: Float32Array; private lag: Float32Array; farWas: Float32Array;
   /** cruising speed of the beams, the same for the whole rig */
   pace = 0;
+  /**
+   * Relay: when the show changes to another picture the heads that have to move go dark, the washes and LED bars hold the
+   * rhythm (`cover`, 0..1) and the heads come back in place on a beat. A change that is known in advance starts one beat before.
+   */
+  private relayed: Uint8Array;
+  private relayKey = "";
+  private relayT = 0;
+  cover = 0;
+  private coverWant = 0;
+  private covers = false;
+  private nextLook: LookId | null = null;
+  private early = false;
+  /** the first three beats of a drop: the whole rig strikes, and only then it changes place */
+  private impact = false;
   private kept: Float32Array;
   private entering = false;
   private beatS = 0.5;
@@ -154,7 +173,7 @@ export class Renderer {
     this.venue = venue;
     const n = rig.count, f = rig.fixtures.length;
     this.teams = makeTeams(rig);
-    this.move = new Uint8Array(f); this.moveT = new Float32Array(f); this.gate = new Float32Array(f).fill(1); this.own = new Float32Array(f).fill(25); this.wasP = new Float32Array(f); this.wasT = new Float32Array(f); this.velP = new Float32Array(f); this.velT = new Float32Array(f); this.lag = new Float32Array(f); this.farWas = new Float32Array(f).fill(999); this.kept = new Float32Array(f * 2);
+    this.relayed = new Uint8Array(f); this.move = new Uint8Array(f); this.moveT = new Float32Array(f); this.gate = new Float32Array(f).fill(1); this.own = new Float32Array(f).fill(25); this.wasP = new Float32Array(f); this.wasT = new Float32Array(f); this.velP = new Float32Array(f); this.velT = new Float32Array(f); this.lag = new Float32Array(f); this.farWas = new Float32Array(f).fill(999); this.kept = new Float32Array(f * 2);
     this.level = new Float32Array(n); this.shown = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
     this.netB = new Float32Array(n); this.netH = new Float32Array(n);
     this.rgb = new Float32Array(n * 3).fill(1); this.snapC = new Float32Array(n * 3).fill(1);
@@ -170,6 +189,7 @@ export class Renderer {
   /** start from black */
   clear(): void {
     this.level.fill(0); this.shown.fill(0); this.amb = 0; this.room = 0; this.snapL.fill(0); this.fade = 1; this.sceneNo = -1;
+    this.relayed.fill(0); this.relayKey = ""; this.relayT = this.cover = this.coverWant = 0; this.nextLook = null; this.early = false;
     this.move.fill(0); this.gate.fill(1); this.own.fill(25); this.velP.fill(0); this.velT.fill(0); this.lag.fill(0); this.farWas.fill(999); this.pace = 0;
   }
 
@@ -430,7 +450,7 @@ export class Renderer {
     const rel = beat - barOffset;
     const calm = sec === "calm" || sec === "break" || sec === "silence";
     const bps = a.bpm / 60;
-    if (!d.locked) { this.phraseNo = Math.floor(rel / 32); this.riffTurn = Math.max(0, Math.floor((Math.floor(rel / RIFF) - Math.round((d.riffBeat - barOffset) / RIFF)) / 4)); }
+    if (!d.locked) { this.take = Math.floor(rel / 4); this.phraseNo = Math.floor(rel / 32); this.riffTurn = Math.max(0, Math.floor((Math.floor(rel / RIFF) - Math.round((d.riffBeat - barOffset) / RIFF)) / 4)); }
     else if (d.riff && this.sceneNo !== d.sceneNo) this.riffTurn = 0;
 
     // ---- time bases
@@ -495,11 +515,19 @@ export class Renderer {
       this.riffPose = quiet > 0.4 ? this.motion : hash(r.seed + (next % 2) * 37 + this.riffTurn * 7) + (r.cells[next].kind === "swell" ? t * 0.03 : 0);
     }
     const riffing = this.riffOn;
+    const key = alone ? "few" + d.fewSeed : melt ? "melt" : riffing ? "riff" : this.look ? this.look + (this.bend ? "+" : "") : "scene" + d.sceneNo;
+    if (key !== this.relayKey) { this.relayKey = key; this.relayT = 0.25; }
+    // (a locked scene does not move on)
+    this.early = !d.locked && !alone && !melt && !riffing && this.look !== null && (this.nextLook !== this.look || this.nextBend !== this.bend) && d.hit < 0.35 && d.hold < 0.1 && fract(rel / 4) >= 0.75;
+    this.impact = d.play === "drop" && d.rage > 0.3 && rel - (d.sectionBeat - barOffset) < 2.9;
+    this.covers = fx.some((f) => (f.role === "wash" || f.role === "pixels") && p.roles[f.role]);
+    const holdOn = alone || d.blackout || d.clapping || d.hold > 0.3 ? 0 : this.coverWant;
+    this.cover += (holdOn - this.cover) * Math.min(1, dt / lerp(holdOn > this.cover ? 0.04 : 0.12, 0.5, quiet));
     // while the heads flow or repeat their sentence, the PARs may have their own say
     const parsFree = this.oneIdea && this.part.wash !== undefined && p.sync >= 0.3 && ((melt !== null && hash(melt.seed + 77) < 0.6) || (riffing && this.riffTurn % 2 === 1));
     // the rhythm stays and the figure changes: the same one for three sentences, another to close the phrase
     const line = Math.floor(rel / RIFF) - (riffing ? Math.round((d.riffBeat - barOffset) / RIFF) : 0), last = !d.locked && ((line % 4) + 4) % 4 === 3;
-    const figSeed = riffing ? d.riff!.seed + this.riffTurn * 101 + (last ? 53 : 0) + this.voice.kind.length * 7 : s.seed + this.phraseNo * 101 + (last ? 53 : 0);
+    const figSeed = riffing ? d.riff!.seed + this.riffTurn * 101 + (last ? 53 : 0) + this.voice.kind.length * 7 + (quiet > 0.4 ? 0 : (this.take & 1) * 1009) : s.seed + this.phraseNo * 101 + (last ? 53 : 0) + (quiet > 0.4 ? 0 : (this.take & 3) * 1009);
     const stepped = this.oneIdea && !riffing && quiet < 0.5 && (s.dim === "pulse" || s.dim === "alternate" || s.dim === "chase" || s.dim === "center" || s.dim === "sparkle" || (small > 0.7 && s.dim !== "solid" && s.dim !== "breathe"));
     const stepAt = rel * Math.min(rate, 2) * (s.dim === "chase" || s.dim === "center" ? 2 : 1), stepNo = Math.floor(stepAt);
     // small rigs: a new picture with each part of the sentence, or with each bar
@@ -589,10 +617,11 @@ export class Renderer {
         else if (cue && tm.of[k] >= 0) {
           const kj = mir ? f.twin : k, job = cue.jobs[tm.of[kj]], solid = calm || quiet > 0.4;
           // LED bars are rows of points: every one has its own place
-          const u = f.role === "pixels" ? rig.u[mir ? rig.twin[i] : i] : tm.u[kj], q = mir ? Math.abs(u * 2 - 1) : u, m = mir ? Math.ceil(tm.n[kj] / 2) : tm.n[kj], at = mir ? Math.min(tm.at[kj], tm.n[kj] - 1 - tm.at[kj]) : tm.at[kj];
+          const u = f.role === "pixels" ? rig.u[mir ? rig.twin[i] : i] : tm.u[kj], turn = !solid && (this.take & 1) === 1, side = mir ? Math.abs(u * 2 - 1) : u, q = turn ? 1 - side : side, m = mir ? Math.ceil(tm.n[kj] / 2) : tm.n[kj], at0 = mir ? Math.min(tm.at[kj], tm.n[kj] - 1 - tm.at[kj]) : tm.at[kj];
+          const at = turn ? m - 1 - at0 : at0, burst = sec === "drop" && (this.look === "bang" || this.look === "nova" || this.look === "quake");
           // from the second drop on, who was silent answers between the beats
-          const kind = job[0] === "none" && sec === "drop" && d.drops > 1 && p.darkness < 0.5 ? "offbeat" : job[0];
-          v = lightOf(kind, rel, q, at, m, this.height, s.seed);
+          const kind = job[0] === "none" && sec === "drop" && d.drops > 1 && p.darkness < 0.5 ? "offbeat" : solid || burst ? job[0] : lightIn(job[0], this.take);
+          v = lightOf(kind, rel, q, at, m, this.height, s.seed + (solid ? 0 : (this.take & 3) * 131));
           // who speaks in a rhythm marks the beat together, whatever its figure: strongly on 1 and 3 in a drop
           if (kind !== "none" && !solid && (sec === "drop" || sec === "groove")) v = Math.max(v, (sec === "drop" ? ((Math.floor(rel) & 1) === 0 ? 0.95 : 0.65) : 0.4) * (1 - fract(rel)) ** 1.6);
           // the darkness asked for: the tails get shorter, or a base light stays
@@ -640,6 +669,12 @@ export class Renderer {
       // claps alone: everybody else steps aside
       if (this.oneIdea && d.clapping && d.hit < 0.35 && f.role !== "screens") v *= 0.1;
       if (this.clapOn && this.clapK[k] > 0 && !(single && !f.hasColor && !palIsWhite)) v = Math.max(v, this.clapV * p.brightness);
+      // the heads are on their way: the washes beat and the bars run in their place
+      if (this.cover > 0.02 && (f.role === "wash" || f.role === "pixels") && p.roles[f.role]) {
+        const q = f.role === "pixels" ? rig.u[mir ? rig.twin[i] : i] : f.u;
+        const w = quiet > 0.4 || p.sync < 0.3 ? 0.45 : f.role === "pixels" ? lightOf("race", rel, mir ? Math.abs(q * 2 - 1) : q, 0, 1, 0, 0) : (1 - fract(rel * (sec === "drop" ? 2 : 1))) ** 1.2;
+        if (!(single && !f.hasColor && !palIsWhite)) v = Math.max(v, this.cover * w * master);
+      }
       target[i] = (v > 1 ? 1 : v) * this.gate[k];
       mean += Math.max(target[i], floorOf(f) * this.gate[k]) * this.weight[i];
     }
@@ -666,7 +701,8 @@ export class Renderer {
     const smoothT = this.meltMix > 0 ? 0.35 : 0;
     const up = 1 - Math.exp(-dt / Math.max(smoothT, lerp(1.4, 0.002, sync ** 0.5))), down = 1 - Math.exp(-dt / Math.max(smoothT, lerp(1.8, 0.03, sync ** 0.6)));
     const clapUp = 1 - Math.exp(-dt / 0.004), clapDown = 1 - Math.exp(-dt / 0.06);
-    const colK = 1 - Math.exp(-dt / lerp(2.5, 0.02, sync));
+    // (in calm music the colours pass softly)
+    const colK = 1 - Math.exp(-dt / lerp(lerp(2.5, 0.02, sync), 0.7, quiet)), swapped = (this.take & 1) === 1 && p.colorRate > 0.02 && p.colorVar > 0.1;
     const travel = (this.motion * s.cycle) / 32;
     const base = d.colorStep / Math.max(1, this.palN);
     const white = p.colorVar > 0.35 ? clamp01(d.hit * 1.2 - 0.3) * p.colorVar : 0;
@@ -688,15 +724,15 @@ export class Renderer {
       const pn = this.palN;
       // calm music: two colours at most
       const span = quiet > 0.5 ? Math.min(1, 2 / pn) : 1;
-      if (riffing) q += this.riffAll ? 1 / pn : 0;
+      if (riffing) q += (this.riffAll !== swapped ? 1 : 0) / pn;
       else if (cue && tm.of[k] >= 0) {
-        // two colours with a job each; in a drop they change places with every bar
-        const slot = cue.jobs[tm.of[mir ? f.twin : k]][3];
-        q += (slot === 2 ? 0 : sec === "drop" && (Math.floor(rel / 4) & 1) === 1 ? 1 - slot : slot) / pn;
+        // two colours with a job each; they change places with every bar
+        const slot = this.slotOf(cue, tm.of[mir ? f.twin : k], swapped);
+        q += (slot === 2 ? 0 : slot) / pn;
       }
       else if (this.oneIdea && rage < 0.3) {
         // one colour speaks and another one stays behind; the big moments may split the row in two
-        q += this.part[f.role] !== "lead" ? 1 / pn : sec === "drop" && s.color === "alternate" ? (fx[rig.owner[j]].index & 1) / pn : 0;
+        q += (this.part[f.role] !== "lead") !== swapped ? 1 / pn : sec === "drop" && s.color === "alternate" ? (fx[rig.owner[j]].index & 1) / pn : 0;
       }
       else switch (s.color) {
         case "roles": q += (f.role === "heads" ? 0 : f.role === "pixels" ? 2 : 1) / pn; break;
@@ -709,7 +745,7 @@ export class Renderer {
       this.paletteAt(q, varK);
       const clapped = this.clapOn && this.clapK[k] > 0;
       // white is saved for the impacts, and for the end of a build-up, that burns out little by little
-      const pale = !cue || riffing || tm.of[k] < 0 || p.colorVar < 0.3 ? 0 : cue.jobs[tm.of[mir ? f.twin : k]][3] === 2 ? 0.92 : sec === "build" ? 0.6 * smooth(0.6, 1, this.height) : 0;
+      const pale = !cue || riffing || tm.of[k] < 0 || p.colorVar < 0.3 ? 0 : this.slotOf(cue, tm.of[mir ? f.twin : k], swapped) === 2 ? 0.92 : sec === "build" ? 0.6 * smooth(0.6, 1, this.height) : 0;
       if (clapped) for (let c = 0; c < 3; c++) this.col[c] = this.clapC[c];
       for (let c = 0; c < 3; c++) {
         const o = i * 3 + c;
@@ -737,9 +773,16 @@ export class Renderer {
     this.smoke(out, now, d, p, mix);
   }
 
+  /** colour of a team: in every other bar the two teams of heads exchange theirs, and the rest take the other one */
+  private slotOf(cue: Look, team: number, swapped: boolean): 0 | 1 | 2 {
+    const own = cue.jobs[team][3], a = cue.jobs[0][3], b = cue.jobs[1][3];
+    if (!swapped) return own;
+    return team < 2 && a !== b ? (team === 0 ? b : a) : own === 2 ? 2 : own === 0 ? 1 : 0;
+  }
+
   /** opens the book: which sequence this part plays, and which of its looks this bar */
   private chooseLook(d: Director, p: AutoParams, rel: number, barOffset: number, quiet: number, small: number, alone: boolean): void {
-    if (!this.oneIdea || small > 0.4 || p.sync < 0.3 || alone || !d.scene) { this.look = null; this.lookBar = NaN; return; }
+    if (!this.oneIdea || small > 0.4 || p.sync < 0.3 || alone || !d.scene) { this.look = this.nextLook = null; this.lookBar = NaN; return; }
     const s = d.sceneSection(), bar = Math.floor(rel / 4), from = Math.round((d.sectionBeat - barOffset) / 4), key = s + d.sceneNo + (d.section === s ? from : "");
     const up = heightOf(Math.max(d.ear[0] * 0.9, d.climb, d.rise), bar - from);
     if (key !== this.lookOf) { this.lookStep = 0; this.height = 0; }
@@ -749,7 +792,11 @@ export class Renderer {
     this.lookOf = key;
     this.lookBar = bar;
     this.lookStep = Math.max(this.lookStep, stepOf(this.height, bar - from));
-    this.look = chapterOf(s, BOOK[s][storyOf({ ...d.scene, section: s })], bar - from, this.lookStep);
+    const story = BOOK[s][storyOf({ ...d.scene, section: s })];
+    this.look = chapterOf(s, story, bar - from, this.lookStep);
+    this.nextLook = chapterOf(s, story, bar - from + 1, this.lookStep);
+    const long = (n: number): boolean => s === "groove" && quiet < 0.4 && (((n >> 2) & 1) === 1);
+    this.bend = long(bar - from); this.nextBend = long(bar - from + 1);
   }
 
   /** level of a laser: the special effect of the show, so it is saved for the moments that deserve it */
@@ -814,8 +861,8 @@ export class Renderer {
     const pace = this.pace;
     const mir = this.mirror, axis = rig.center[0];
     // a change of place is done in the dark, except when the show is so slow that a glide looks good; an impact keeps its light
-    const hide = pace > 30, calmHit = d.hit < 0.35;
-    const shut = dt / lerp(0.45, 0.09, p.sync), open = dt / lerp(0.6, 0.07, p.sync);
+    const hide = pace > 30, calmHit = d.hit < 0.35 && !this.impact;
+    const shut = dt / lerp(lerp(0.45, 0.09, p.sync), 0.6, this.quiet), open = dt / lerp(0.6, 0.07, p.sync);
     // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
     const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
     const room = venue.crowd[2] - venue.stage[2];
@@ -831,7 +878,10 @@ export class Renderer {
     // one swing lasts two beats in a drop, four in a groove (slow controls, twice that); it moves fast and rests on the beat
     this.agile = d.heat > (this.agile ? 0.5 : 0.65);
     const act = d.play === "drop" ? 1 : d.play === "groove" ? 0.8 : d.play === "build" ? 0.35 + 0.5 * d.rise : 0;
-    const cue: Look | null = this.look ? LOOKS[this.look] : null, tm = this.teams, mv = this.mv;
+    const at = this.early ? this.nextLook : this.look, cue: Look | null = at ? LOOKS[at] : null, tm = this.teams, mv = this.mv;
+    const relay = this.relayT > 0 || this.early, onBeat = fract(this.beatPos) < 0.2;
+    const bend = this.early ? this.nextBend : this.bend;
+    let heads = 0, away = 0;
     const slow = (p.speed < 0.3 ? 2 : 1) * (this.quiet > 0.4 ? 2 : 1), dance = cue || this.soloOn || d.locked ? 0 : act * smooth(0.12, 0.45, p.speed) * smooth(0.25, 0.6, p.sync) * (1 - smooth(0.2, 0.45, this.quiet)) * (1 - d.hold);
     // following softly arrives a tenth of a second late: it looks ahead
     const ahead = 0.1 / Math.max(0.2, this.beatS);
@@ -862,7 +912,7 @@ export class Renderer {
       let x = cx, y = cy, z = cz, v = rest;
       // beams that stand still say little when they are alone
       const form = (this.soloOn || (this.compact > 0.4 && this.quiet > 0.4)) && (s.form === "fan" || s.form === "cross" || s.form === "sky" || s.form === "lattice") ? (["sweep", "circle", "wave"] as const)[d.fewSeed % 3] : s.form;
-      const kt = mir ? me.twin : k, job = cue && tm.of[kt] >= 0 ? cue.jobs[tm.of[kt]] : null;
+      const kt = mir ? me.twin : k, own0 = cue && tm.of[kt] >= 0 ? cue.jobs[tm.of[kt]] : null, job = own0 && bend ? turned(own0) : own0;
       if (job) {
         // the second team goes against the first one: that is what gives depth
         const tu = tm.n[kt] > 1 ? tm.u[kt] * 2 - 1 : 0, against = tm.of[kt] === 1 ? 0.5 : tm.of[kt] === 2 ? 0.25 : 0;
@@ -951,8 +1001,8 @@ export class Renderer {
       if (!p.outdoor && (me.inv[5] < 0 || me.y > 2.5)) y = Math.min(y, me.y - 0.3 - 0.1 * Math.hypot(x - me.x, z - me.z));
       // moving lasers fly over the audience
       if (me.role === "lasers") y = Math.max(y, me.y + 0.36 * Math.hypot(x - me.x, z - me.z), (ar?.y ?? 0) + 5);
-      const gx = x - me.x, gy = y - me.y, gz = z - me.z, { gate, move, moveT, velP, velT, lag, farWas, own, wasP, wasT } = this;
-      if (!hide && move[k] < 3) move[k] = 0;
+      const gx = x - me.x, gy = y - me.y, gz = z - me.z, { gate, move, moveT, velP, velT, lag, farWas, own, wasP, wasT, relayed } = this;
+      if (!hide && move[k] < 3 && !relayed[k]) move[k] = 0;
       if (move[k] === 1) {
         moveT[k] -= dt;
         if (this.fixLevel[k] < 0.05) { move[k] = 3; moveT[k] = 0; gate[k] = 0; } else if (moveT[k] <= 0 && calmHit) move[k] = 2;
@@ -968,13 +1018,16 @@ export class Renderer {
         const fig = Math.hypot((pt[0] - wasP[k]) * Math.sin((pt[1] * Math.PI) / 180), pt[1] - wasT[k]) / dt;
         if (fig < pace * 2) own[k] += (fig - own[k]) * Math.min(1, dt / 1.5);
         wasP[k] = pt[0]; wasT[k] = pt[1];
-        const top = Math.min(pace, Math.max(22, own[k] * 1.7));
+        // in an impact nobody hides: who has to go elsewhere waits, almost still, until it has passed
+        const top = relay && !calmHit && farWas[k] > 25 ? 14 : Math.min(pace, Math.max(22, own[k] * 1.7));
         if (move[k] === 3) {
           // closed: it travels as fast as it can, and does not open until it is there
           const far = Math.max(Math.abs(dp), Math.abs(dtl)), kk = far > dt * 420 ? (dt * 420) / far : 1;
           pan[k] += dp * kk; tilt[k] += dtl * kk;
           velP[k] = velT[k] = lag[k] = 0; farWas[k] = 999;
-          if ((moveT[k] += dt) > 0.9 || far < dt * 420 + 3) move[k] = 0;
+          const there = far < dt * 420 + 3;
+          // in a relay they all come back together, on a beat
+          if ((moveT[k] += dt) > 1.2 || (there && (!relayed[k] || (!this.early && (onBeat || this.quiet > 0.4))))) { move[k] = 0; relayed[k] = 0; }
         } else {
           // what counts is how fast the beam sweeps the air, not each motor
           const sn = Math.sin((tilt[k] * Math.PI) / 180), far = Math.max(Math.hypot(dp * sn, dtl), Math.abs(dp) * 0.5);
@@ -990,13 +1043,18 @@ export class Renderer {
           // its place has jumped, or it stays too far behind: at this speed it would never arrive in time
           lag[k] = far < 12 ? 0 : far > farWas[k] + 15 && far > 25 ? 9 : far > 30 ? lag[k] + dt : lag[k];
           farWas[k] = far;
-          if (move[k] === 0 && lag[k] > 1.2) {
-            // dark already: it goes now. Lit: half of them first and the rest one beat later, so that there is always light
+          if (relay && calmHit && move[k] < 2 && far > 10) {
+            // another picture: dark at once
+            relayed[k] = 1; moveT[k] = 0;
+            if (this.covers || this.riffOn || this.soloOn || (pair & 1) === 0) move[k] = 2; else { move[k] = 1; moveT[k] = this.beatS; }
+          } else if (move[k] === 0 && lag[k] > 1.2) {
+            // dark already: it goes now. Lit: it closes; without other lights to cover, half of them first and the rest one beat later
             if (this.fixLevel[k] < 0.03) { move[k] = 3; moveT[k] = 0; gate[k] = 0; }
-            else if (hide && calmHit) { move[k] = 1; moveT[k] = this.riffOn || this.soloOn || (pair & 1) === 0 ? 0 : this.beatS; }
+            else if (hide && calmHit) { move[k] = 1; moveT[k] = this.covers || this.riffOn || this.soloOn || (pair & 1) === 0 ? 0 : this.beatS; relayed[k] = this.riffOn ? 0 : 1; }
           }
         }
       }
+      if (me.role === "heads") { heads++; if (relayed[k] && gate[k] < 0.6) away++; }
       out[o + A.Pan] = pan[k]; out[o + A.Tilt] = tilt[k];
       // alone: narrow beams for heads
       if (this.soloOn && me.role === "heads" && me.zoomMax - me.zoomMin > 1) out[o + A.Zoom] = lerp(me.zoomMin, me.zoomMax, 0.12);
@@ -1015,6 +1073,9 @@ export class Renderer {
         if (me.gobos > 0) out[g0] = this.kept[k * 2 + 1];
       } else { this.kept[k * 2] = out[z0]; this.kept[k * 2 + 1] = out[g0]; }
     }
+    // a rig without heads on the move needs no cover
+    this.coverWant = heads > 0 ? Math.min(1, (1.5 * away) / heads) : 0;
+    if (calmHit) this.relayT = Math.max(0, this.relayT - dt);
   }
 
   private smoke(out: Float32Array, now: number, d: Director, p: AutoParams, mix: number): void {

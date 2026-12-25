@@ -171,6 +171,13 @@ MediaFx) so cues/effects control them like lights.
   When its place jumps or it stays far behind, it closes, travels in the dark at full speed and opens when it is there; while an impact lasts nobody closes.
   A head that is dark between two hits is not allowed to run unless it is closed: it would be lit again half way. The looks of one part have similar speeds.
   AUTO never takes "inhuman" over 0.9 (`CLEAR`): above it the book is closed. Guarded by `tests/auto/pace.test.ts`.
+- Relay between pictures (`relayed`, `cover`, `early` in the renderer). When the look, the scene or the way of playing changes, every head that has to go more than 10 degrees away
+  closes at once, travels in the dark and comes back in place on a beat; washes (pulse) and LED bars (run) hold the rhythm meanwhile. A chapter known in advance starts one beat earlier,
+  so that the heads open in place on the "1". In the first three beats of a drop nobody hides: the whole rig strikes, then it changes. Rigs with heads only go in two halves.
+  No cover in blackouts, claps or few-light moments: that dark is wanted. Guarded by `tests/auto/relay.test.ts`.
+- By rule something changes in every bar (`take` in the renderer): the pattern of light turns into a relative (`lightIn`), it runs the other way and the teams exchange colours; a long groove
+  also changes its figures every four bars (`turned`). Calm music only passes the colours softly. A locked scene does not. Guarded by `tests/auto/bars.test.ts`.
+- `abrir.bat` rebuilds by itself when the code is newer than the program: on 25 Dec 2026 the user was judging a build of the day before.
 - Kind of music (`AutoShow.follow`, only with AUTO): the controls move 85 % of the way to the type that sounds. Songs go to a point between lounge and concert given by
   `lively`, an absolute measure (rhythm, energy, aggression) unlike the scene fader, which is relative to the song. At 80 to 91 BPM (half of drum & bass, or hip hop) the chosen type stays.
 - Exam with 73 songs the networks never heard (34 club, 39 not; thresholds were adjusted looking at them, so slightly optimistic), old engine -> new: right bar line 8 beats before 7 % -> 25 %,

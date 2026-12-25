@@ -520,7 +520,9 @@ export class Director {
     const asked = this.params.heat, h = asked ?? this.heard();
     this.heat += (h - this.heat) * Math.min(1, dt / (asked !== null ? 0.12 : h > this.heat ? 0.6 : 0.8));
     this.slow = this.heat < (this.slow ? 0.28 : 0.2);
-    this.full = this.sectionTime > 4 && this.heat > (this.full ? 0.45 : 0.55);
+    // drums that keep hitting after the "break" began: it is no break, and four seconds of still lights would be an age
+    const drums = this.beats > 2.4 && this.ear[2] > 0.6 && this.lastKick > this.sectionBeat + 2;
+    this.full = this.sectionTime > (drums ? 1.2 : 4) && this.heat > (this.full ? 0.45 : 0.55);
     const was = this.play;
     this.play = this.situation();
     if (this.play !== was && !this.view) this.restart(beat);

@@ -115,6 +115,16 @@ export function move(kind: Move, p: number, ux: number, odd: number, g: number, 
   out[0] = x; out[1] = v;
 }
 
+/** the same idea played in another way: a look never does the same in two bars in a row */
+const KIN: Partial<Record<Light, readonly Light[]>> = {
+  kick: ["kick", "swap", "sides"], swap: ["swap", "sides", "kick"], sides: ["sides", "swap"], offbeat: ["offbeat", "snare"], snare: ["snare", "offbeat"],
+  one: ["one", "kick"], run: ["run", "race"], race: ["race", "run"], fill: ["fill", "run"], gun: ["gun", "race"], stutter: ["stutter", "kick"],
+};
+export const lightIn = (kind: Light, take: number): Light => { const k = KIN[kind]; return k ? k[((take % k.length) + k.length) % k.length] : kind; };
+/** and the figures of a long groove turn into a similar one after four bars */
+const TURN: Partial<Record<Move, Move>> = { nod: "ripple", ripple: "circle", scissors: "nod", sweep: "diagonal", diagonal: "sweep", circle: "ripple", cross: "scissors", fan: "cross", open: "scissors", sky: "fan" };
+export const turned = (job: Job): Job => { const m = TURN[job[1]]; return m ? [job[0], m, m === "sweep" || m === "diagonal" || m === "circle" ? 8 : 4, job[3]] : job; };
+
 /** what a team does: light, movement, beats that a turn of the movement lasts, colour (0 main, 1 second, 2 white) */
 export type Job = readonly [Light, Move, number, 0 | 1 | 2];
 export interface Look { id: string; jobs: readonly [Job, Job, Job, Job] }
