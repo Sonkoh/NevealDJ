@@ -27,7 +27,6 @@ export function IntensityTab() {
           className="big"
           title={t("prog.int.faderHint")}
         />
-        <button className="nv-prog-btn sm" disabled={!d.active} onClick={() => prog.releaseAttrs([A.Dimmer])}>{t("prog.attr.release")}</button>
       </div>
       <div className="nv-prog-int-side">
         <div className="nv-prog-section-title">{t("prog.int.quick")}</div>

@@ -1,11 +1,13 @@
 import { useEffect, useMemo } from "react";
-import { A } from "../../core/attributes.ts";
+import { A, FAMILY_ATTRS } from "../../core/attributes.ts";
 import { useProgrammer, countValues } from "../../app/programmer.ts";
 import { stepSubElement, toggleSubElement, setSubElements, useSubSel } from "../../app/selection.ts";
 import { useT } from "../../i18n/index.ts";
 import { useSelInfo } from "./hooks.ts";
 import type { SelInfo } from "./hooks.ts";
 import { maskOf } from "./model/caps.ts";
+import { useCalib } from "../../app/calibration.ts";
+import { ReleaseBar } from "./widgets/Release.tsx";
 import { useProgUi } from "./uiState.ts";
 import type { ProgTab } from "./uiState.ts";
 import { IntensityTab } from "./tabs/IntensityTab.tsx";
@@ -26,6 +28,11 @@ const TAB_ATTRS: Record<ProgTab, number> = {
   fx: 0,
   control: maskOf([A.Macro, A.MacroSpeed, A.Fog, A.Fan, A.FxSize, A.FxRot]),
   media: maskOf([A.MediaClip, A.MediaSpeed, A.MediaFx]),
+};
+/** what "release" lets go in each tab: everything it shows (smoke and fans live in Control) */
+const TAB_RELEASE: Record<ProgTab, number[]> = {
+  intensity: FAMILY_ATTRS.intensity, color: FAMILY_ATTRS.color, position: FAMILY_ATTRS.position, beam: FAMILY_ATTRS.beam, gobo: FAMILY_ATTRS.gobo,
+  fx: [], control: [...FAMILY_ATTRS.control, ...FAMILY_ATTRS.fx], media: FAMILY_ATTRS.media,
 };
 const TAB_ORDER: ProgTab[] = ["intensity", "color", "position", "beam", "gobo", "fx", "control", "media"];
 const TAB_FAM: Record<ProgTab, string> = { intensity: "intensity", color: "color", position: "position", beam: "beam", gobo: "gobo", fx: "fx", control: "control", media: "media" };
@@ -54,6 +61,7 @@ export function Programmer() {
   const info = useSelInfo();
   const tab = useProgUi((s) => s.tab);
   const values = useProgrammer((s) => s.values);
+  const calibrating = useCalib((s) => s.heads.length > 0);
   const effects = useProgrammer((s) => s.effects);
   const tabs = useMemo(() => availableTabs(info), [info]);
   const act = useMemo(() => activeMask(values, info.ids), [values, info.ids]);
@@ -98,6 +106,7 @@ export function Programmer() {
           </div>
         ) : (
           <>
+            {info.ids.length > 0 && !(calibrating && current === "position") && <ReleaseBar attrs={TAB_RELEASE[current]} name={t("prog.tab." + current)} fx={current === "fx"} />}
             {current === "intensity" && <IntensityTab />}
             {current === "color" && <ColorTab info={info} />}
             {current === "position" && <PositionTab info={info} />}

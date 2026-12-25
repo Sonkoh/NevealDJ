@@ -100,6 +100,7 @@ function EffectCard({ e, open, sel }: { e: EffectInstance; open: boolean; sel: s
           <NumField value={e.rate.beats} min={0.125} max={128} step={0.05} decimals={2} width={44} onChange={(v) => up((x) => ({ ...x, rate: { ...x.rate, beats: v } }))} />
         )}
         <button className="nv-prog-btn xs" disabled={!sel.length} title={t("prog.fx.retarget")} onClick={() => up((x) => ({ ...x, fixtureIds: sel.slice() }))}>⟲</button>
+        <button className="nv-prog-btn xs" disabled={!sel.some((id) => e.fixtureIds.includes(id))} title={t("prog.rel.fxOne")} aria-label={t("prog.rel.fxOne")} onClick={() => prog.releaseEffects(e.id)}>−</button>
         <button className="nv-prog-btn xs" title={t("prog.common.duplicate")} onClick={() => prog.addEffect({ ...structuredClone(e), id: uid(), name: e.name + " 2" })}>⧉</button>
         <button className="nv-prog-btn xs danger" title={t("prog.common.delete")} onClick={() => prog.removeEffect(e.id)}>×</button>
       </div>

@@ -5,6 +5,7 @@ import { useAttrDisplay, useProgTick } from "../hooks.ts";
 import type { SelInfo } from "../hooks.ts";
 import { hasBit } from "../model/caps.ts";
 import { AttrRow } from "../widgets/AttrRow.tsx";
+import { ReleaseX } from "../widgets/Release.tsx";
 
 export function BeamTab({ info }: { info: SelInfo }) {
   const t = useT();
@@ -27,6 +28,7 @@ export function BeamTab({ info }: { info: SelInfo }) {
             <button className={(shutter.value ?? 1) >= 0.5 && !(strobe.value && strobe.value > 0) ? "on" : ""} onClick={() => prog.setAttrs([[A.Shutter, 1], [A.Strobe, 0]])}>{t("prog.beam.open")}</button>
             <button className={(shutter.value ?? 1) < 0.5 ? "on" : ""} onClick={() => prog.setAttr(A.Shutter, 0)}>{t("prog.beam.closed")}</button>
           </div>
+          <ReleaseX attrs={[A.Shutter]} />
         </div>
       )}
       <AttrRow attr={A.Strobe} min={0} max={strobeMax}>
@@ -49,7 +51,7 @@ export function BeamTab({ info }: { info: SelInfo }) {
         const list = m.caps.prisms.length ? m.caps.prisms : [{ k: 1, name: t("prog.beam.prism"), colors: [], hash: 0 }];
         return (
           <div key={m.name + m.ids[0]}>
-            <div className="nv-prog-section-title">{t("prog.beam.prismOf", { model: m.name })}</div>
+            <div className="nv-prog-section-title">{t("prog.beam.prismOf", { model: m.name })}<ReleaseX attrs={[A.Prism]} ids={m.ids} /></div>
             <div className="nv-prog-chips">
               <button className={"nv-prog-chip" + (cur === 0 ? " on" : "")} onClick={() => prog.setAttr(A.Prism, 0, { fixtureIds: m.ids })}>{t("prog.beam.prismOut")}</button>
               {list.map((p) => (

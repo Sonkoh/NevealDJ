@@ -9,6 +9,7 @@ import type { SelInfo } from "../hooks.ts";
 import { useProgUi } from "../uiState.ts";
 import { XYPad } from "../widgets/XYPad.tsx";
 import { AttrRow } from "../widgets/AttrRow.tsx";
+import { ReleaseX } from "../widgets/Release.tsx";
 import { PresetPool } from "../PresetPools.tsx";
 import { CalibPanel } from "./CalibPanel.tsx";
 
@@ -92,7 +93,7 @@ function PositionControls({ info }: { info: SelInfo }) {
       />
       <div className="nv-prog-xy-legend">
         <span>{t("prog.pos.panAxis")}</span>
-        <span>{t("prog.pos.tiltAxis")}</span>
+        <span>{t("prog.pos.tiltAxis")} <ReleaseX attrs={[A.Pan, A.Tilt]} /></span>
       </div>
       <AttrRow attr={A.Pan} min={-panMax} max={panMax} />
       <AttrRow attr={A.Tilt} min={-tiltMax} max={tiltMax} />

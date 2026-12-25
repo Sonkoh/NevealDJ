@@ -6,6 +6,7 @@ import type { ModelInfo, SelInfo } from "../hooks.ts";
 import type { SlotInfo } from "../model/caps.ts";
 import { GoboIcon } from "../widgets/GoboIcon.tsx";
 import { AttrRow } from "../widgets/AttrRow.tsx";
+import { ReleaseX } from "../widgets/Release.tsx";
 
 export function GoboTab({ info }: { info: SelInfo }) {
   const t = useT();
@@ -17,7 +18,7 @@ export function GoboTab({ info }: { info: SelInfo }) {
     const cur = Math.round(currentValue(m.ids[0], 0, attr, values));
     return (
       <div key={m.name + attr + m.ids[0]}>
-        <div className="nv-prog-section-title">{title}</div>
+        <div className="nv-prog-section-title">{title}<ReleaseX attrs={[attr]} ids={m.ids} /></div>
         <div className="nv-prog-gobos">
           <button className={"nv-prog-gobo-btn" + (cur === 0 ? " on" : "")} onClick={() => prog.setAttr(attr, 0, { fixtureIds: m.ids })} title={t("prog.gobo.open")}>
             <GoboIcon hash={0} />

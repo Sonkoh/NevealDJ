@@ -4,6 +4,7 @@ import { useT } from "../../../i18n/index.ts";
 import { useAttrDisplay, useProgTick } from "../hooks.ts";
 import type { SelInfo } from "../hooks.ts";
 import { AttrRow } from "../widgets/AttrRow.tsx";
+import { ReleaseX } from "../widgets/Release.tsx";
 
 export function ControlTab({ info }: { info: SelInfo }) {
   const t = useT();
@@ -18,7 +19,7 @@ export function ControlTab({ info }: { info: SelInfo }) {
         const cur = Math.round(currentValue(m.ids[0], 0, A.Macro, values));
         return (
           <div key={m.name + m.ids[0]}>
-            <div className="nv-prog-section-title">{t("prog.ctl.macros", { model: m.name })}</div>
+            <div className="nv-prog-section-title">{t("prog.ctl.macros", { model: m.name })}<ReleaseX attrs={[A.Macro]} ids={m.ids} /></div>
             <div className="nv-prog-chips">
               <button className={"nv-prog-chip" + (cur === 0 ? " on" : "")} onClick={() => prog.setAttr(A.Macro, 0, { fixtureIds: m.ids })}>{t("prog.ctl.macroOff")}</button>
               {m.caps.macros.map((mc) => (

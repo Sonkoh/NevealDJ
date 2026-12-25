@@ -78,6 +78,8 @@ export interface ProgrammerState {
   addEffect(e: EffectInstance): void;
   updateEffect(id: string, fn: (e: EffectInstance) => EffectInstance): void;
   removeEffect(id: string): void;
+  /** take fixtures (default: the selection) out of the running effects, or of one; an effect left with none ends */
+  releaseEffects(id?: string, fixtureIds?: string[]): void;
   setEffects(effects: EffectInstance[]): void;
   setFan(on: boolean, shape?: FanShape): void;
   setFade(seconds: number): void;
@@ -431,6 +433,14 @@ export const useProgrammer = create<ProgrammerState>((set, get) => ({
   },
   removeEffect(id) {
     const effects = get().effects.filter((e) => e.id !== id);
+    set({ effects });
+    sendEffects(effects);
+  },
+  releaseEffects(id, fixtureIds) {
+    const out = new Set(fixtureIds ?? useApp.getState().selection.fixtures), before = get().effects;
+    const hit = (e: EffectInstance) => (id === undefined || e.id === id) && e.fixtureIds.some((f) => out.has(f));
+    if (!before.some(hit)) return;
+    const effects = before.map((e) => (hit(e) ? { ...e, fixtureIds: e.fixtureIds.filter((f) => !out.has(f)) } : e)).filter((e, i) => e === before[i] || e.fixtureIds.length > 0);
     set({ effects });
     sendEffects(effects);
   },

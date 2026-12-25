@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { A, FAMILY_ATTRS } from "../../../core/attributes.ts";
-import { currentValue, getTargets, isActive, useProgrammer } from "../../../app/programmer.ts";
+import { A } from "../../../core/attributes.ts";
+import { currentValue, getTargets, useProgrammer } from "../../../app/programmer.ts";
 import { useT } from "../../../i18n/index.ts";
 import { useProgTick } from "../hooks.ts";
 import type { SelInfo } from "../hooks.ts";
@@ -9,6 +9,7 @@ import { GELS, hexToRgb, hsvToRgb, kelvinToRgb, linearToSrgbRgb, rgbToHex, rgbTo
 import type { RGB } from "../model/color.ts";
 import { ColorWheel } from "../widgets/ColorWheel.tsx";
 import { AttrRow } from "../widgets/AttrRow.tsx";
+import { ReleaseRgb, ReleaseX } from "../widgets/Release.tsx";
 import { NumField } from "../widgets/NumField.tsx";
 import { Fader } from "../widgets/Fader.tsx";
 import { PresetPool } from "../PresetPools.tsx";
@@ -51,8 +52,6 @@ export function ColorTab({ info }: { info: SelInfo }) {
   const hasRgb = hasBit(info.mask, A.ColorR);
   const ctcRange = info.models.reduce<[number, number] | null>((r, m) => (m.caps.ctc ? (r ? [Math.min(r[0], m.caps.ctc[0]), Math.max(r[1], m.caps.ctc[1])] : m.caps.ctc) : r), null);
 
-  const held = FAMILY_ATTRS.color.some((a) => isActive(values, info.ids, a));
-
   const rainbow = () => {
     const n = (c: { t: number; count: number }) => (c.count > 1 ? (c.t * 360 * (c.count - 1)) / c.count : h);
     prog.setAttrs([
@@ -65,10 +64,6 @@ export function ColorTab({ info }: { info: SelInfo }) {
 
   return (
     <div className="nv-prog-color">
-      <div className="nv-prog-color-head">
-        <span className={"nv-prog-color-state" + (held ? " on" : "")}>{t(held ? "prog.color.held" : "prog.color.free")}</span>
-        <button className="nv-prog-btn sm" disabled={!held} onClick={() => prog.release(["color"])} title={t("prog.color.releaseHint")}>{t("prog.attr.release")}</button>
-      </div>
       {hasRgb && (
         <div className="nv-prog-color-top">
           <ColorWheel h={h} s={s} v={v} dots={dots} size={176} onChange={(hh, ss) => apply(hh, ss, v > 0.02 ? v : 1)} />
@@ -96,6 +91,7 @@ export function ColorTab({ info }: { info: SelInfo }) {
                     onChange={(x) => { const c: RGB = [srgb[0], srgb[1], srgb[2]]; c[i] = x / 255; applySrgb(c); }} />
                 </label>
               ))}
+              <ReleaseRgb />
             </div>
           </div>
         </div>
@@ -115,7 +111,7 @@ export function ColorTab({ info }: { info: SelInfo }) {
         const cur = Math.round(currentValue(m.ids[0], 0, A.ColorWheel, values));
         return (
           <div key={m.name + m.ids[0]} className="nv-prog-wheelrow">
-            <div className="nv-prog-section-title">{t("prog.color.wheel", { model: m.name })}</div>
+            <div className="nv-prog-section-title">{t("prog.color.wheel", { model: m.name })}<ReleaseX attrs={[A.ColorWheel]} ids={m.ids} /></div>
             <div className="nv-prog-swatches">
               <button className={"nv-prog-wslot auto" + (cur === 0 ? " on" : "")} onClick={() => prog.setAttr(A.ColorWheel, 0, { fixtureIds: m.ids })} title={t("prog.color.wheelAuto")}>
                 {t("prog.color.auto")}
