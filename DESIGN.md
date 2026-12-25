@@ -159,6 +159,13 @@ MediaFx) so cues/effects control them like lights.
   heads always lead or answer; the rows dance with the beat over the figure of the scene (`dance`: two beats per swing, sharp in a drop, under 85 degrees/s when lit in a groove);
   `Director.punctuate` cuts to black on the last beat of a phrase and the whole rig strikes on the next "1" (`slam`), also on every bar of a drop; the arc of the night starts at 85 %.
   Do not trade this for tidiness: `tests/auto/energy.test.ts` guards it.
+- The book of the show (`src/auto/cues.ts`, 25 Dec 2026, from the EDM manual of the user). The show is made of designed looks, not of random patterns:
+  `makeTeams` splits the rig in four teams (narrow beams, the other heads, washes, LED bars; equal heads are split by row, height or inside/outside);
+  a `Look` gives every team a job (light, movement, beats per turn, colour 0 / 1 / white), two or three teams speak and only an impact uses all of them;
+  `BOOK` has the sequences of each part: a drop goes impact (bars 0-1), answer, development, second wind and end; a build-up climbs three steps and never goes back;
+  `Director.tell` avoids the last sequences, so two drops in a row differ; a scene keeps its sequence (`Scene.story`), also when it is saved.
+  In small rigs (`compact` > 0.4), loose shows (sync < 0.3) and with inhuman > 0.9 the book is closed and the older patterns play. The phrases on the accents (`riff`) are the spice between looks.
+  Lit heads stay under 96 degrees/s out of the explosion. Guarded by `tests/auto/cues.test.ts`.
 - Kind of music (`AutoShow.follow`, only with AUTO): the controls move 85 % of the way to the type that sounds. Songs go to a point between lounge and concert given by
   `lively`, an absolute measure (rhythm, energy, aggression) unlike the scene fader, which is relative to the song. At 80 to 91 BPM (half of drum & bass, or hip hop) the chosen type stays.
 - Exam with 73 songs the networks never heard (34 club, 39 not; thresholds were adjusted looking at them, so slightly optimistic), old engine -> new: right bar line 8 beats before 7 % -> 25 %,

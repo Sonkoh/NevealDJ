@@ -3,6 +3,7 @@ import { answer, forgetEverything, laserCheck, runShow, setParams, setScenes, us
 import { sendToEngine } from "../../app/engineBridge.ts";
 import { holdBlackout, holdWhite } from "../../app/uiState.ts";
 import { useApp } from "../../app/store.ts";
+import { BOOK, storyOf } from "../../auto/cues.ts";
 import { SHOW_KEYS, type AutoParams, type Knob, type Scene, type ShowKey, type Suggestion } from "../../auto/types.ts";
 import { useT } from "../../i18n/index.ts";
 import { Button, confirmDialog, Icon, IconButton } from "../common/index.ts";
@@ -38,6 +39,7 @@ function Transport() {
   const t = useT();
   const running = useAuto((s) => s.running);
   const has = useApp((s) => s.show.fixtures.length > 0);
+  const look = useAuto((s) => s.report?.look ?? "");
   const scene = useAuto((s) => (s.running && s.report?.running ? s.report.scene : null));
   const recalled = useAuto((s) => !!s.report?.recalled);
   const riff = useAuto((s) => !!s.report?.riff);
@@ -74,7 +76,7 @@ function Transport() {
           {scene && (
             <div className="nv-auto-now">
               <span className="nv-auto-pal">{palette?.map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-              <span className="nv-auto-nowname">{paused ? t("auto.paused") : clap ? t("auto.clapNow") : few > 0 ? t("auto.fewNow") : melt ? t("auto.meltNow") : riff ? t("auto.riffNow") : <>{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</>}</span>
+              <span className="nv-auto-nowname">{paused ? t("auto.paused") : clap ? t("auto.clapNow") : few > 0 ? t("auto.fewNow") : melt ? t("auto.meltNow") : riff ? t("auto.riffNow") : look ? t("auto.k." + look) : <>{t("auto.d." + scene.dim)}, {t("auto.f." + scene.form)}</>}</span>
               <small>{t(recalled ? "auto.recalled" : "auto.invented")}</small>
             </div>
           )}
@@ -196,7 +198,7 @@ function Scenes() {
           <div key={s.id} className={"nv-auto-scene" + (s.id === now ? " is-now" : "")}>
             <button type="button" disabled={!running} onClick={() => sendToEngine({ t: "auto.scene", id: s.id })}>
               <i className={"nv-auto-sec is-" + s.section}>{t("auto.s." + s.section)}</i>
-              <span>{t("auto.d." + s.dim)}, {t("auto.f." + s.form)}</span>
+              <span>{BOOK[s.section][storyOf(s)].slice(0, 2).map((k) => t("auto.k." + k)).join(", ")}</span>
             </button>
             <IconButton icon="star" size={13} active={!!s.pinned} tip={t(s.pinned ? "auto.unpin" : "auto.pin")} onClick={() => edit(s.id, (k) => ({ ...k, pinned: !k.pinned }))} />
             <IconButton icon="x" size={13} tip={t("auto.del")} onClick={() => edit(s.id, () => null)} />

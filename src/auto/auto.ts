@@ -396,7 +396,7 @@ export class AutoShow {
         bass: a.groups[0], brightness: f[11], density: Math.min(1, f[13] * 0.4 + f[14] * 0.4 + f[15] * 0.4), repetition: a.repetition, syncopation: a.syncopation,
       },
       show: { energy: d.energy, arc: d.arc, tension: d.section === "build" ? Math.max(0.3, e[0]) : e[0], reserve: d.reserve, fatigue: d.fatigue, novelty: d.novelty, contrast: d.contrast, darkness: d.dark, room: r?.room ?? 0, variety: d.rep.variety() },
-      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", scene: d.scene, recalled: d.recalled, few: (d.view ?? d).few, riff: (d.view ?? d).riff !== null, melt: (d.view ?? d).melt !== null, clapping: (d.view ?? d).clapping, locked: d.view !== null, paused: this.still.held, heat: d.heat, knobs: this.running && this.asked.auto ? (Object.fromEntries(KNOBS.map((k) => [k, d.params[k]])) as Record<Knob, number>) : null, blackout: d.blackout, palette: d.colors,
+      elapsed: d.elapsed, moment: d.moment, sceneId: d.scene?.id ?? "", look: r?.look ?? "", scene: d.scene, recalled: d.recalled, few: (d.view ?? d).few, riff: (d.view ?? d).riff !== null, melt: (d.view ?? d).melt !== null, clapping: (d.view ?? d).clapping, locked: d.view !== null, paused: this.still.held, heat: d.heat, knobs: this.running && this.asked.auto ? (Object.fromEntries(KNOBS.map((k) => [k, d.params[k]])) as Record<Knob, number>) : null, blackout: d.blackout, palette: d.colors,
       suggestions: this.advisor.active, history: this.hist.slice(), lit: r?.lit ?? 0, drops: d.drops,
     };
   }

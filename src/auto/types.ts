@@ -65,6 +65,8 @@ export interface Scene {
   mirror: boolean;
   gobo: number;
   zoom: number;
+  /** sequence of the book that it plays (cues.ts); absent = the one of its seed */
+  story?: number;
   pinned?: boolean;
   used?: number;
 }
@@ -132,6 +134,8 @@ export interface AutoReport {
   elapsed: number;
   moment: Exclude<Moment, "auto">;
   sceneId: string;
+  /** name of the look of the book on stage, "" = the scene is an invention of the program */
+  look: string;
   scene: Scene | null;
   recalled: boolean;
   /** claps lead the light now */
@@ -244,6 +248,6 @@ export const MAX_SCENES = 32;
 export const SCENE_SECTIONS: readonly SceneSection[] = ["calm", "groove", "build", "drop", "break"];
 
 function validScene(s: Scene): boolean {
-  return !!s && typeof s.id === "string" && SCENE_SECTIONS.includes(s.section) && DIMS.includes(s.dim) && DIMS.includes(s.dim2) && FORMS.includes(s.form) && COLOR_MODES.includes(s.color) &&
+  return !!s && typeof s.id === "string" && (s.story === undefined || (Number.isInteger(s.story) && s.story >= 0)) && SCENE_SECTIONS.includes(s.section) && DIMS.includes(s.dim) && DIMS.includes(s.dim2) && FORMS.includes(s.form) && COLOR_MODES.includes(s.color) &&
     [s.seed, s.rate, s.duty, s.cycle, s.spread, s.lead, s.gobo, s.zoom].every((v) => Number.isFinite(v)) && s.rate > 0 && s.cycle > 0;
 }

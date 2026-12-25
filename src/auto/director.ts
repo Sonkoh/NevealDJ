@@ -4,6 +4,7 @@
  * reserve, fatigue, novelty, contrast, darkness) and chooses scenes, palettes, blackouts and hits.
  */
 import type { Foresight } from "./foresight.ts";
+import { BOOK, freshStory, storyOf } from "./cues.ts";
 import { Accents, compose, type Riff } from "./riff.ts";
 import type { Analyzer } from "./analyzer.ts";
 import { SECTIONS, type Ear, type Section } from "./ear.ts";
@@ -85,6 +86,8 @@ export class Director {
   sceneBeat = 0;
   /** counts scene changes (the renderer watches it) */
   sceneNo = 0;
+  /** sequences of the book already played, by part, newest first */
+  private readonly told = new Map<SceneSection, number[]>();
   colors: string[] = ["#ffffff"];
   colorStep = 0;
   paletteName = "";
@@ -548,7 +551,8 @@ export class Director {
     if (this.few > 0 || this.melt || p.riff < 0.01 || p.sync < 0.35 || this.dark > p.darkness + 0.22 + 0.5 * this.compact || (p.darkness < 0.08)) return;
     // the first bars of a drop belong to the explosion
     if ((fresh && !soft) || this.rage > 0.6) return;
-    const odds = s === "groove" ? 1.25 : s === "drop" ? 1.1 : soft ? 0.8 : 0.9;
+    // the looks of the book are the bread; the sentences written on the accents of the song, the spice
+    const odds = this.compact > 0.4 || p.inhuman > 0.9 ? (s === "groove" ? 1.25 : s === "drop" ? 1.1 : soft ? 0.8 : 0.9) : s === "groove" ? 0.5 : s === "build" ? 0.15 : 0.35;
     if (p.riff < 0.97 && this.rand() >= p.riff * odds) return;
     const known = s === this.play ? this.riffs.get(s) : undefined;
     this.riff = known && this.rand() < 0.35 + 0.6 * p.repeat ? known : compose(s, this.accents.acc, p.darkness, this.rand);
@@ -563,7 +567,7 @@ export class Director {
     // a show that must stay lit has no room for it, and on average the darkness is still the requested one
     if (this.dark > p.darkness + 0.04 + 0.16 * p.few) return;
     const k = p.few * clamp01((p.darkness - 0.1) * 4) * (p.few > 0.97 ? 1.6 : 1.15);
-    const odds = s === "break" || s === "calm" ? 1.5 : s === "build" ? (fresh ? 0.9 : 0) : s === "groove" ? (fresh ? 0.25 : 0.75) * (1 - 0.6 * clamp01((this.heat - 0.4) / 0.4)) : s === "drop" ? (fresh || this.elapsed - this.lastDrop < 12 ? 0 : 0.2) : 0;
+    const odds = s === "break" || s === "calm" ? 1.5 : s === "build" ? (fresh ? 0.9 : 0) : s === "groove" ? (fresh ? 0.25 : 0.75) * (1 - 0.6 * clamp01((this.heat - 0.4) / 0.4)) : s === "drop" ? (fresh || this.elapsed - this.lastDrop < 24 ? 0 : 0.15) : 0;
     if (k <= 0.01 || this.fewRest > this.elapsed || this.rand() >= k * odds) return;
     const bars = s === "drop" ? 4 : s === "groove" ? 8 : s === "build" ? 16 : 8;
     this.fewBase = 1 + Math.floor(this.rand() * 3.4);
@@ -771,8 +775,8 @@ export class Director {
       if (this.riffSoft !== this.quiet > 0.5 && this.play === "groove") this.chooseRiff(beat, false); // the drums left, or came back
       else if (this.riff ? (beat - this.riffBeat > 124 || (this.play === "build" && this.hold > 0)) : n > 0 && n % 8 === 0) this.chooseRiff(beat, false);
     }
-    // madness: colours jump with the music
-    if (this.rage > 0.5 && p.colorRate > 0.02 && p.sync > 0.4 && Math.floor(beat / 2) !== Math.floor((beat - (dt * a.bpm) / 60) / 2)) this.colorStep++;
+    // in the explosion a new pair of colours every two bars
+    if (this.rage > 0.5 && p.colorRate > 0.02 && p.sync > 0.4 && Math.floor((beat - barOffset) / 8) !== Math.floor((beat - barOffset - (dt * a.bpm) / 60) / 8)) this.colorStep++;
     if (newBar) {
       const every = Math.max(this.quiet > 0.5 ? 8 : 1, 2 ** Math.round(5.5 - 4.5 * p.colorRate));
       if (p.colorRate > 0.02 && ((bar % every) + every) % every === 0) this.colorStep++;
@@ -792,6 +796,15 @@ export class Director {
     this.sceneNo++;
   }
 
+  /** a new scene tells another story than the last ones of its part (all the sequences pass before one comes back) */
+  private tell(): void {
+    const s = this.scene;
+    if (!s) return;
+    const old = this.told.get(s.section) ?? [], now = this.params.repeat > 0.9 || s.pinned ? storyOf(s) : freshStory(s.section, storyOf(s), old);
+    if (now !== storyOf(s)) this.scene = { ...s, story: now };
+    this.told.set(s.section, [now, ...old].slice(0, BOOK[s.section].length - 1));
+  }
+
   change(beat: number, force?: Scene): void {
     this.pendingScene = false;
     const p = this.params;
@@ -808,12 +821,14 @@ export class Director {
       this.recalled = true;
       if (p.colorRate > 0.02) this.colorStep++;
       this.evolve(beat);
+      this.tell();
       return;
     }
     const n = force ? { scene: force, recalled: true } : this.rep.next(this.sceneSection(), this.params, this.energy, this.taste, this.rand);
     if (force) this.rep.recent.unshift(force.id);
     this.scene = n.scene;
     this.recalled = n.recalled;
+    if (force) this.told.set(n.scene.section, [storyOf(n.scene)]); else this.tell();
     if (this.play === "drop" && !this.motif) this.motif = n.scene;
     this.sceneBeat = Math.round(beat);
     this.sceneNo++;
