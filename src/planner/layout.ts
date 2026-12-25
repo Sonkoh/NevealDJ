@@ -34,6 +34,10 @@ const PLANS: Record<TemplateId, { zones: Zone[]; key: Zone[]; goals: PlanGoal[] 
   runway: { zones: ["runway", "back", "front", "floorBack", "floorFront"], key: ["runway"], goals: ["concert", "elegant", "party"] },
   towers: { zones: ["towers", "towerTop", "floorBack", "floorFront"], key: ["towers", "towerTop"], goals: ["party", "concert", "elegant", "speech", "stream"] },
   square: { zones: ["square", "back", "floorBack", "floorFront"], key: ["square"], goals: ["party"] },
+  // everything on a single truss: only when it is asked for, and then only these
+  oneBack: { zones: ["back"], key: ["back"], goals: ["party", "concert", "elegant", "speech", "stream"] },
+  oneMid: { zones: ["mid"], key: ["mid"], goals: ["party", "concert", "elegant", "speech", "stream"] },
+  oneFront: { zones: ["front"], key: ["front"], goals: ["party", "concert", "elegant", "speech", "stream"] },
   central: { zones: ["center", "floorBack", "floorFront", "uplight", "corners"], key: ["center"], goals: ["party"] },
   u: { zones: ["back", "sides", "front", "floorBack", "floorFront", "uplight", "corners"], key: ["sides"], goals: ["party", "elegant"] },
   perimeter: { zones: ["sides", "corners", "uplight", "upBack", "floorFront", "floorBack"], key: [], goals: ["party", "elegant"] },
@@ -46,7 +50,7 @@ const AFFINITY: Record<Exclude<Role, "fog">, Partial<Record<Zone, number>>> = {
   wash: { front: 3, sides: 2, back: 1, center: 1.5, towers: 2.5, uplight: 1, upBack: 0.8, corners: 0.6, floorBack: 0.4, mid: 1.5, fingers: 1, vee: 1.5, pods: 1.5, wall: 0.5, portal: 2, portalSide: 1.5, ladders: 3, delay: 1.5, runway: 0.3, square: 1.5 },
   bar: { floorFront: 3, back: 1, towers: 1, uplight: 0.8, upBack: 1, floorBack: 1, mid: 0.8, fingers: 1, vee: 1.5, pods: 1, wall: 4, portal: 1.5, portalSide: 3, ladders: 1.5, delay: 0.6, runway: 4, square: 1.5 },
   blinder: { back: 2, towers: 2, sides: 0.6, center: 0.5, floorBack: 1, corners: 0.5, front: 1, mid: 1, fingers: 1, vee: 1.5, pods: 1.5, wall: 2, portal: 2.5, portalSide: 2.5, ladders: 0.5, delay: 1.5, runway: 0.5, square: 1 },
-  laser: { back: 3, towers: 1.5, floorBack: 2, sides: 0.5, corners: 0.5, mid: 2, wall: 2, portal: 2, vee: 2, pods: 1.5 },
+  laser: { back: 4, towers: 1.5, floorBack: 0.5, sides: 0.5, corners: 0.1, mid: 2, wall: 2, portal: 4, portalSide: 0.6, towerTop: 4, vee: 2, pods: 1.5, center: 1, square: 1, front: 1, fingers: 0.8, ladders: 0.6, delay: 0.1 },
   effect: { center: 4, back: 2, sides: 1.5, front: 1.5, towers: 2, corners: 0.8, mid: 1.5, fingers: 3, vee: 3, pods: 3, wall: 3, portal: 2.5, portalSide: 2.5, ladders: 1, delay: 3, runway: 1.5, square: 3 },
 };
 
@@ -70,6 +74,11 @@ const MAX_RIG: Record<PlanGoal, number> = { party: 5, concert: 6.5, elegant: 4, 
 const CROWD_DENSITY: Record<PlanGoal, number> = { party: 1.2, concert: 1.5, elegant: 0.4, speech: 0.9, stream: 0 };
 /** how much each zone reads as "show" from the audience */
 const ZONE_IMPACT: Record<Zone, number> = { back: 1, center: 0.9, towers: 0.8, towerTop: 0.9, sides: 0.75, floorBack: 0.85, corners: 0.7, floorFront: 0.6, front: 0.3, upBack: 0.35, uplight: 0.25, fog: 0, mid: 0.85, fingers: 1, vee: 1, pods: 0.95, wall: 1, portal: 0.95, portalSide: 0.85, ladders: 0.65, delay: 0.6, runway: 0.85, square: 0.95 };
+/** places in the air: lasers go there, and to the floor only when there is none */
+const HIGH: Zone[] = ["back", "front", "sides", "center", "mid", "fingers", "vee", "pods", "portal", "square", "towers", "towerTop", "wall", "portalSide", "ladders"];
+/** lines that go up: the lasers take the top */
+const UPRIGHT: Zone[] = ["towers", "wall", "portalSide", "ladders", "delay"];
+const ONE: TemplateId[] = ["oneBack", "oneMid", "oneFront"];
 const HUNG: Zone[] = ["back", "front", "sides", "center", "mid", "fingers", "vee", "pods", "portal", "square"];
 /** floor zones that are off the stage; around the audience / along the side walls */
 const OFF_STAGE: Zone[] = ["floorFront", "corners", "uplight", "upBack"];
@@ -98,6 +107,8 @@ interface Line {
   /** Proposal.stage indices of the truss segments under this line */
   parents: number[];
   floor: boolean;
+  /** the lights stand on the truss instead of hanging from it */
+  over?: boolean;
 }
 interface ZoneBuild {
   lines: Line[];
@@ -176,7 +187,9 @@ class Builder {
   }
   /** height of the hanging lights: higher in a big room */
   get rigTop(): number {
-    return Math.min(this.doc.room.h - 0.25, MAX_RIG[this.doc.goal] * clamp(this.doc.room.w / 16, 1, 1.5));
+    // (a single truss also carries lights on top of it: they need their room)
+    const { h, w } = this.doc.room, over = ONE.includes(this.template) && h >= 3.7 ? 1 : 0.25;
+    return Math.min(h - over, MAX_RIG[this.doc.goal] * clamp(w / 16, 1, 1.5));
   }
   /** free width centred on the frame axis at local depth z (at local x offset 0) */
   widthAt(z: number): number {
@@ -204,6 +217,15 @@ class Builder {
   }
   free(r: Rect): boolean {
     return insideRoom(this.doc.room, r) && !this.occ.some((o) => overlaps(o, r)) && !this.obstacles.some((o) => overlaps(o, r));
+  }
+  /** is there a speaker right in front of this place, towards the audience? */
+  hidden(r: Rect): boolean {
+    const [fx, , fz] = dirToWorld(this.frame, [0, 0, 1]);
+    return this.stage.some((s) => {
+      if (s.type !== "speaker") return false;
+      const dx = s.position[0] - r.x, dz = s.position[2] - r.z;
+      return dx * fx + dz * fz > 0 && Math.abs(dx * fz - dz * fx) < (stageObjectSize("speaker", s.params)[0] + r.w) / 2 + 0.1;
+    });
   }
   /** floor height under a footprint; null when it straddles a deck edge */
   surface(r: Rect): number | null {
@@ -469,7 +491,7 @@ class Builder {
    * towers. Nothing is committed unless every line of the zone can be built.
    */
   rig(lines: { x: number; z: number; yaw: number; max: number; drop?: number }[], minLen: number, opts: { /** stands on towers even if the ceiling can hold it */ stand?: boolean; /** the shape is the point: truss, not loose lights on the ceiling */ shape?: boolean } = {}): ZoneBuild | null {
-    const { suggestRig } = this.doc;
+    const { suggestRig } = this.doc, single = ONE.includes(this.template);
     const room = opts.stand ? { ...this.doc.room, canHang: false } : this.doc.room;
     const half0 = trussSectionSize("box30") / 2;
     const backup: Pool = { truss: this.pool.truss.slice(), towers: this.pool.towers.slice() };
@@ -478,7 +500,7 @@ class Builder {
       if (l.max < 0.8) return (this.pool = backup), null;
       let segs: { item: StageItem | null; length: number; section: unknown }[] = this.take(this.pool, l.max).map((s) => ({ item: s.item, length: s.length, section: s.item.params.section }));
       let own = segs.reduce((s, x) => s + x.length, 0);
-      if (own && own < Math.min(minLen, l.max) * 0.5 && (room.canHang || suggestRig)) {
+      if (own && own < Math.min(minLen, l.max) * 0.5 && ((room.canHang && !single) || suggestRig)) {
         // too short to be useful here: leave it for another zone
         this.pool.truss.push(...segs.map((s) => ({ item: s.item!, length: s.length })));
         this.pool.truss.sort((a, b) => b.length - a.length);
@@ -486,7 +508,7 @@ class Builder {
         own = 0;
       }
       let y = this.rigTop;
-      if (!own && room.canHang && !(opts.shape && suggestRig)) {
+      if (!own && room.canHang && !single && !(opts.shape && suggestRig)) {
         plan.push({ segs: [], ceiling: true, towers: [], y: room.h });
         continue;
       }
@@ -595,13 +617,13 @@ class Builder {
         const z = clamp(f.backZ + 0.25, 0.5, D);
         // clear of the stage sides whenever the room allows it
         const L = Math.min(lineMax(z), Math.max(needLen + 0.5, f.width + 0.8, 3));
-        return this.rig([{ x: 0, z, yaw: 0, max: L }], needLen);
+        return this.rig([{ x: 0, z, yaw: 0, max: L }], needLen, { shape: ONE.includes(this.template) });
       }
       case "front": {
         const y = this.rigTop;
         const rise = Math.max(0.5, y - (f.deckH + 1.6));
         const z = Math.min(Math.max(f.front + 0.9, f.actor[1] + rise * 1.1), f.front + (D - f.front) * 0.6);
-        return this.rig([{ x: 0, z, yaw: 0, max: Math.min(lineMax(z), Math.max(needLen + 0.5, 2 * f.outer + 0.9, 3)) }], needLen);
+        return this.rig([{ x: 0, z, yaw: 0, max: Math.min(lineMax(z), Math.max(needLen + 0.5, 2 * f.outer + 0.9, 3)) }], needLen, { shape: ONE.includes(this.template) });
       }
       case "sides": {
         const z0 = f.front + 0.4, z1 = D - 0.6;
@@ -686,7 +708,7 @@ class Builder {
       }
       case "mid": {
         const z = (f.backZ + 0.25 + f.front) / 2 + 0.3;
-        if (f.front - f.backZ < 2.2) return null;
+        if (f.front - f.backZ < (this.template === "oneMid" ? 1.2 : 2.2)) return null;
         return this.rig([{ x: 0, z, yaw: 0, max: Math.min(lineMax(z), Math.max(needLen + 0.5, f.width + 0.8, 3)) }], needLen, { shape: true });
       }
       case "fingers": {
@@ -805,18 +827,21 @@ function assign(units: Unit[][], zones: Zone[], caps: Map<Zone, number>, goal: P
     const mine = new Map<Zone, number>();
     let n = list.length;
     while (n > 0) {
-      let best: Zone | null = null, bestScore = -1;
+      let best: Zone | null = null, bestScore = -1, bestHigh = false;
       const must = owed > 0 && n <= owed;
       for (const z of cands) {
         if (must && !AROUND.includes(z)) continue;
-        if (z === "towerTop" && role !== "head") continue;
+        if (z === "towerTop" && role !== "head" && role !== "laser") continue;
         const pair = PAIRED.includes(z);
         const us = used.get(z) ?? [0, 0];
+        if (z === "towerTop" && us[0] > 0) continue; // one light on each
         if (pair ? us[1] + w > lineCap(z) + 1e-6 || us[0] + w > lineCap(z) + 1e-6 : us[0] + w > lineCap(z) + 1e-6) continue;
         let s = weight(z) / ((mine.get(z) ?? 0) + (pair ? 1.5 : 1));
         if (pair && n === 1) s *= 0.15; // a lone unit breaks the symmetry
-        if (s > bestScore) {
+        const high = role === "laser" && HIGH.includes(z);
+        if (high === bestHigh ? s > bestScore : high) {
           bestScore = s;
+          bestHigh = high;
           best = z;
         }
       }
@@ -876,7 +901,7 @@ function spread(lists: Unit[][], lines: Line[]): { per: Unit[][]; rest: Unit[] }
 }
 
 /** `crowd`: this light is one of those that face the audience */
-function beamDir(b: Builder, zone: Zone, role: Role, u: Unit, p: Vec3, f: Focus, crowd: boolean): Vec3 {
+function beamDir(b: Builder, zone: Zone, role: Role, u: Unit, p: Vec3, f: Focus, crowd: boolean, over = false): Vec3 {
   const { room, goal } = b.doc;
   const fw = (d: Vec3) => dirToWorld(b.frame, d);
   const to = (lx: number, y: number, lz: number): Vec3 => {
@@ -892,8 +917,13 @@ function beamDir(b: Builder, zone: Zone, role: Role, u: Unit, p: Vec3, f: Focus,
   const mid = (f.front + b.depth) / 2;
   if (role === "fog") return [0, 1, 0];
   // lasers stay above the audience: level from the rig, clearly upwards from the floor
-  if (role === "laser") return fw(p[1] > 2.4 ? [0, 0.08, 1] : [0, 0.75, 1]);
-  if (u.spec.movable) return HUNG.includes(zone) ? [0, -1, 0] : zone === "towers" ? fw([0, 0, 1]) : [0, 1, 0];
+  // (from the rig, just enough to open its figures without coming down on anybody: a low ceiling is soon in the way)
+  if (role === "laser") {
+    if (p[1] <= 2.4) return fw([0, 0.75, 1]);
+    const reach = Math.max(2, mid - lz), low = Math.atan2(3 - p[1], p[1] < 3 ? Math.max(1.5, reach * 0.5) : Math.max(4, reach * 2)) / DEG;
+    return fw([0, Math.tan(clamp(low + 12, 3, 24) * DEG), 1]);
+  }
+  if (u.spec.movable) return over ? [0, 1, 0] : HUNG.includes(zone) ? [0, -1, 0] : zone === "towers" ? fw([0, 0, 1]) : [0, 1, 0];
   // a show also lights the people: only what lights faces looks back at the stage
   const show = goal === "party" || goal === "concert", far = f.front + clamp((b.depth - f.front) * 0.45, 2, 10), out = to(lx * 1.15, 1.6, far);
   switch (zone) {
@@ -928,17 +958,20 @@ function beamDir(b: Builder, zone: Zone, role: Role, u: Unit, p: Vec3, f: Focus,
 function placeUnits(b: Builder, zone: Zone, line: Line, units: Unit[], f: Focus, out: PlacedFixture[]): Unit[] {
   const rest: Unit[] = [];
   if (!units.length) return rest;
-  const list = interleave(units);
+  const mixed = interleave(units), up = UPRIGHT.includes(zone);
+  const list = up ? [...mixed.filter((u) => u.role !== "laser"), ...mixed.filter((u) => u.role === "laser")] : mixed;
   const L = Math.hypot(line.b[0] - line.a[0], line.b[1] - line.a[1], line.b[2] - line.a[2]);
   const tan: Vec3 = L > 1e-6 ? [(line.b[0] - line.a[0]) / L, (line.b[1] - line.a[1]) / L, (line.b[2] - line.a[2]) / L] : dirToWorld(b.frame, [1, 0, 0]);
-  const total = list.reduce((s, u) => s + unitWidth(u), 0);
-  const gap = Math.max(0, L - total) / list.length;
+  const total = list.reduce((s, u) => s + unitWidth(u), 0), tops = up ? list.filter((u) => u.role === "laser").reduce((s, u) => s + unitWidth(u), 0) : 0;
+  const gap = Math.max(0, L - total) / Math.max(1, up ? list.filter((u) => u.role !== "laser").length : list.length);
   let at = 0;
   for (const [k0, u] of list.entries()) {
     const w = unitWidth(u), crowd = (b.doc.goal === "party" || b.doc.goal === "concert") && list.length >= 5 && Math.min(k0, list.length - 1 - k0) % 3 === 1;
     // far corners first, fog behind the stage line: pack from the start; everything else spreads
-    const s0 = zone === "corners" ? at + w / 2 : at + gap / 2 + w / 2;
-    at += zone === "corners" ? Math.max(w, (L - 0.4) / Math.max(1, list.length - 1 || 1)) : w + gap;
+    const top = up && u.role === "laser";
+    if (top) at = Math.max(at, L - tops);
+    const s0 = zone === "corners" || top ? at + w / 2 : at + gap / 2 + w / 2;
+    at += top ? w : zone === "corners" ? Math.max(w, (L - 0.4) / Math.max(1, list.length - 1 || 1)) : w + gap;
     let s = L > 0 ? clamp(s0, Math.min(w / 2, L / 2), Math.max(L - w / 2, L / 2)) : 0;
     let y = line.a[1];
     if (line.floor) {
@@ -951,7 +984,7 @@ function placeUnits(b: Builder, zone: Zone, line: Line, units: Unit[], f: Focus,
         if (cand < 0 || cand > L) continue;
         const r: Rect = { x: line.a[0] + tan[0] * cand, z: line.a[2] + tan[2] * cand, w: fp[0], d: fp[1], yaw };
         const sy = b.surface(r);
-        if (sy == null || !b.free(r)) continue;
+        if (sy == null || !b.free(r) || (u.role === "laser" && b.hidden(r))) continue;
         if (b.doc.floorLights === "no" && u.role !== "fog" && b.decks.length && sy === 0) continue;
         b.occ.push(r);
         s = cand;
@@ -972,7 +1005,7 @@ function placeUnits(b: Builder, zone: Zone, line: Line, units: Unit[], f: Focus,
       }
     }
     const p: Vec3 = [r3(line.a[0] + tan[0] * s), r3(line.floor ? y : line.a[1] + tan[1] * s), r3(line.a[2] + tan[2] * s)];
-    const dir = beamDir(b, zone, u.role, u, p, f, crowd);
+    const dir = beamDir(b, zone, u.role, u, p, f, crowd, line.over);
     const dl = Math.hypot(...dir) || 1;
     let parent: number | undefined;
     if (line.parents.length) {
@@ -1024,10 +1057,11 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
     // without its floor positions the perimeter layout needs somewhere else for the rest
     const wanted: Zone[] = PLANS[t].zones.slice();
     if (onStage && t === "perimeter") wanted.push("back");
-    if (doc.goal === "elegant") wanted.push("uplight", "upBack");
+    const one = ONE.includes(t);
+    if (doc.goal === "elegant" && !one) wanted.push("uplight", "upBack");
     // facing a stage nothing stands around the audience, unless it was asked for or there is nowhere else
     const bare = !doc.room.canHang && !doc.suggestRig && !b.pool.truss.length;
-    if (doc.floorLights === "yes" || (bare && !onStage)) wanted.push(...AROUND);
+    if (!one && (doc.floorLights === "yes" || (bare && !onStage))) wanted.push(...AROUND);
     const zones = [...new Set(wanted)].filter((z) => !banned.has(z) && !(onStage && OFF_STAGE.includes(z)));
     const D = b.depth;
     const est = (z: Zone): number => {
@@ -1048,7 +1082,7 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
       }
     };
     const capNow = new Map<Zone, number>([...zones, "fog" as Zone].map((z) => [z, est(z)]));
-    const { by, left } = assign(units, zones, capNow, doc.goal, doc.floorLights === "yes");
+    const { by, left } = assign(units, zones, capNow, doc.goal, doc.floorLights === "yes" && !one);
 
     // a truss for a single light is not worth it when there is anywhere else to put it
     const total = units.reduce((s, l) => s + l.length, 0);
@@ -1088,13 +1122,30 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
     built.sort((x, y) => (y.z === "fog" ? 1 : 0) - (x.z === "fog" ? 1 : 0));
     let rest: Unit[] = left.slice();
     for (const { z, zb, lists } of built) {
+      if (one && z !== "fog") {
+        // two rows: hanging, what lights faces and people; standing on it, first the lasers, that see over everybody
+        const under = zb.lines[0], room0 = room.h - under.a[1] - 0.3, lift = trussSectionSize(b.stage[under.parents[0]].params.section);
+        const over: Line = { ...under, a: [under.a[0], under.a[1] + lift, under.a[2]], b: [under.b[0], under.b[1] + lift, under.b[2]], over: true };
+        const order: Role[] = ["wash", "effect", "head", "blinder", "bar", "laser"], len = lineLen(under);
+        const queue = [...lists.flat(), ...rest.filter((u) => u.role !== "fog")].sort((x, y) => order.indexOf(x.role) - order.indexOf(y.role)), rows: Unit[][] = [[], []], used = [0, 0];
+        rest = rest.filter((u) => u.role === "fog");
+        const fits = (u: Unit, k: number): boolean => used[k] + unitWidth(u) <= len + 0.02 && (k === 0 || u.spec.dims[1] + 0.15 < room0);
+        for (const u of queue) {
+          const k = (u.role === "laser" ? [1, 0] : [0, 1]).find((q) => fits(u, q));
+          if (k === undefined) { rest.push(u); continue; }
+          rows[k].push(u);
+          used[k] += unitWidth(u);
+        }
+        rest.push(...placeUnits(b, z, under, rows[0], f, fixtures), ...placeUnits(b, z, over, rows[1], f, fixtures));
+        continue;
+      }
       const sh = spread(lists, zb.lines);
       rest.push(...sh.rest);
       zb.lines.forEach((l, i) => rest.push(...placeUnits(b, z, l, sh.per[i], f, fixtures)));
     }
     // a truss also takes a second row on its other chord
     for (const { z, zb } of built) {
-      if (!rest.length || !HUNG.includes(z)) continue;
+      if (one || !rest.length || !HUNG.includes(z)) continue;
       const row = zb.lines.map((l): Line => {
         const len = lineLen(l) || 1, ox = (-(l.b[2] - l.a[2]) / len) * 0.45, oz = ((l.b[0] - l.a[0]) / len) * 0.45;
         const side = Math.abs(l.a[0] + ox) < room.w / 2 - 0.2 && Math.abs(l.a[2] + oz) < room.d / 2 - 0.2 && Math.abs(l.b[0] + ox) < room.w / 2 - 0.2 && Math.abs(l.b[2] + oz) < room.d / 2 - 0.2 ? 1 : -1;
@@ -1113,7 +1164,7 @@ function build(t: TemplateId, doc: PlannerDoc, specs: Map<string, FixtureSpec>, 
     }
     // whatever found its spot taken goes to any other free floor position, alternating sides
     for (const z of ["floorFront", "corners", "uplight", "upBack", "floorBack"] as Zone[]) {
-      if (!rest.length) break;
+      if (one || !rest.length) break;
       if ((onStage && OFF_STAGE.includes(z)) || (AROUND.includes(z) && !zones.includes(z)) || (z === "upBack" && STAGED.includes(doc.goal))) continue;
       const lines = b.zone(z, f, 0, towerLines)?.lines ?? [];
       const split = lines.map((_, i) => rest.filter((_, k) => k % lines.length === i));
@@ -1325,10 +1376,12 @@ function alike(a: Proposal, b: Proposal): number {
 /** proposals for the document: the best first, then the best among those that look different from the ones before */
 export function propose(doc: PlannerDoc, specs: Map<string, FixtureSpec>, max = 8): Proposal[] {
   if (!doc.items.some((i) => i.qty > 0)) return [];
+  // asking for one truss is asking for a truss, whether there is one in the list or not
+  if (doc.oneTruss && !doc.suggestRig && !doc.items.some((i) => i.kind === "stage" && i.type === "truss" && i.qty > 0)) doc = { ...doc, suggestRig: true };
   const out: Proposal[] = [];
   for (const t of Object.keys(PLANS) as TemplateId[]) {
     const { goals, key } = PLANS[t];
-    if (!goals.includes(doc.goal)) continue;
+    if (!goals.includes(doc.goal) || ONE.includes(t) !== !!doc.oneTruss) continue;
     let best: Proposal | null = null;
     // slide the stage sideways only when something is in the way
     for (const shift of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.5, -2.5]) {

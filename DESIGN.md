@@ -126,6 +126,8 @@ MediaFx) so cues/effects control them like lights.
   Metrics are geometric estimates.
 - `PLANS` in `layout.ts` lists the event layouts: zones, the zone that makes each one different (`key`) and the goals it suits.
   Staged goals never put lights around the audience. `propose` picks by score minus likeness to those already picked.
+- Lasers go to the air (`HIGH`), at the top of vertical lines, and to the floor only when a layout has nothing else; never behind a speaker (`hidden`). `tests/planner/lasers.test.ts`.
+- `oneTruss`: only the `one*` templates, every light on one truss, a second row standing on it; smoke stays on the floor and the rest is reported as unplaced.
 - The draft lives in `show.planner` and is kept across undo/redo. `applyToShow` is one undo step and MOVES the fixtures of
   the previous proposal (`planner.applied`), so patch, groups and cues survive.
 

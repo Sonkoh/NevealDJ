@@ -70,6 +70,8 @@ export interface PlannerDoc {
   showCrowd: boolean;
   /** lights standing on the floor off the stage (around the audience, along the walls); missing = "auto" */
   floorLights?: FloorLights;
+  /** every light on a single truss, none on the floor nor on other structures */
+  oneTruss?: boolean;
   applied?: PlanApplied;
 }
 
@@ -85,7 +87,8 @@ export interface FixtureSpec {
 
 export type TemplateId =
   | "frontal" | "u" | "perimeter" | "central" | "corner" | "towers" | "side"
-  | "layers" | "fingers" | "vee" | "pods" | "wall" | "portal" | "ladders" | "delay" | "runway" | "square";
+  | "layers" | "fingers" | "vee" | "pods" | "wall" | "portal" | "ladders" | "delay" | "runway" | "square"
+  | "oneBack" | "oneMid" | "oneFront";
 export type MetricId = "coverage" | "impact" | "space" | "ease" | "visibility" | "ambience";
 
 export interface PlacedStage {
