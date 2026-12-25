@@ -165,7 +165,12 @@ MediaFx) so cues/effects control them like lights.
   `BOOK` has the sequences of each part: a drop goes impact (bars 0-1), answer, development, second wind and end; a build-up climbs three steps and never goes back;
   `Director.tell` avoids the last sequences, so two drops in a row differ; a scene keeps its sequence (`Scene.story`), also when it is saved.
   In small rigs (`compact` > 0.4), loose shows (sync < 0.3) and with inhuman > 0.9 the book is closed and the older patterns play. The phrases on the accents (`riff`) are the spice between looks.
-  Lit heads stay under 96 degrees/s out of the explosion. Guarded by `tests/auto/cues.test.ts`.
+  Guarded by `tests/auto/cues.test.ts`.
+- Speed of the beams (`Renderer.aim`). A lit beam never runs, not even in the explosion of a drop. The whole rig has one cruising speed (`pace`, at most about
+  92 degrees/s measured in the air, not per motor) that changes slowly; each head stays under 1.7 times the speed of its own figure lately (`own`) and starts, brakes and turns softly.
+  When its place jumps or it stays far behind, it closes, travels in the dark at full speed and opens when it is there; while an impact lasts nobody closes.
+  A head that is dark between two hits is not allowed to run unless it is closed: it would be lit again half way. The looks of one part have similar speeds.
+  AUTO never takes "inhuman" over 0.9 (`CLEAR`): above it the book is closed. Guarded by `tests/auto/pace.test.ts`.
 - Kind of music (`AutoShow.follow`, only with AUTO): the controls move 85 % of the way to the type that sounds. Songs go to a point between lounge and concert given by
   `lively`, an absolute measure (rhythm, energy, aggression) unlike the scene fader, which is relative to the song. At 80 to 91 BPM (half of drum & bass, or hip hop) the chosen type stays.
 - Exam with 73 songs the networks never heard (34 club, 39 not; thresholds were adjusted looking at them, so slightly optimistic), old engine -> new: right bar line 8 beats before 7 % -> 25 %,

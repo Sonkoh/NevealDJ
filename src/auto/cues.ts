@@ -89,7 +89,7 @@ export type Move =
 
 /** `p` = turns of the movement, `ux` = -1..1 place in the team, `odd` = +1 / -1, `g` = build-up; writes out[0..1] */
 export function move(kind: Move, p: number, ux: number, odd: number, g: number, out: number[]): void {
-  const s = Math.sin(TAU * p), c = Math.cos(TAU * p), hard = Math.tanh(1.9 * s) / 0.956;
+  const s = Math.sin(TAU * p), c = Math.cos(TAU * p), hard = Math.tanh(1.1 * s) / 0.8005;
   // the same swing, twice as fast as the tension grows
   const fast = s + (Math.sin(TAU * 2 * p) - s) * clamp01((g - 0.35) / 0.35);
   let x = ux, v = 0.5;
@@ -98,7 +98,7 @@ export function move(kind: Move, p: number, ux: number, odd: number, g: number, 
     // the fan breathes: closed on one beat, wide open on the next
     case "open": x = ux * (0.75 + 0.65 * hard); v = 0.6 + 0.28 * hard; break;
     case "cross": x = -ux * 1.3; v = 0.5 + 0.25 * s; break;
-    case "snap": x = ux * (hard > 0 ? 1.25 : -1.1) * Math.abs(hard) ** 0.5; v = 0.5 + 0.35 * hard; break;
+    case "snap": x = ux * (0.1 + 1.1 * hard); v = 0.5 + 0.35 * hard; break;
     case "sweep": x = ux * 0.35 + s * 1.05; v = 0.5 + 0.12 * c; break;
     case "nod": v = 0.5 + 0.42 * hard; break;
     case "ripple": v = 0.5 + 0.42 * Math.sin(TAU * (p - Math.abs(ux) * 0.45)); break;
@@ -120,7 +120,10 @@ export type Job = readonly [Light, Move, number, 0 | 1 | 2];
 export interface Look { id: string; jobs: readonly [Job, Job, Job, Job] }
 const L = (id: string, a: Job, b: Job, w: Job, p: Job): Look => ({ id, jobs: [a, b, w, p] });
 
-/** every look by its name. Two or three teams speak and the rest leave room for them; only an impact uses everybody */
+/**
+ * Every look by its name. The beats per turn are chosen so that all the figures of a part sweep the air at a similar
+ * speed (about 20-45 degrees/s in a groove, 30-65 in a drop): from one look to the next the beams do not seem to change gear.
+ * Two or three teams speak and the rest leave room for them; only an impact uses everybody */
 export const LOOKS = {
   // intro: elegant, slow, few colours
   dawn: L("dawn", ["pair", "drift", 64, 0], ["none", "fan", 64, 0], ["glow", "drift", 64, 1], ["none", "fan", 64, 0]),
@@ -133,32 +136,32 @@ export const LOOKS = {
   embrace: L("embrace", ["pair", "drift", 16, 0], ["wave", "fan", 16, 1], ["none", "fan", 16, 0], ["glow", "fan", 16, 1]),
   // groove: the kick is danced, with room to breathe
   walk: L("walk", ["swap", "nod", 4, 0], ["none", "cross", 4, 1], ["offbeat", "fan", 16, 1], ["none", "fan", 8, 0]),
-  pendulum: L("pendulum", ["kick", "sweep", 4, 0], ["snare", "fan", 8, 1], ["none", "fan", 16, 1], ["run", "fan", 8, 1]),
+  pendulum: L("pendulum", ["kick", "sweep", 8, 0], ["snare", "fan", 4, 1], ["none", "fan", 16, 1], ["run", "fan", 8, 1]),
   dialogue: L("dialogue", ["sides", "scissors", 4, 0], ["snare", "cross", 4, 1], ["none", "fan", 16, 0], ["kick", "fan", 8, 1]),
-  river: L("river", ["run", "ripple", 4, 0], ["none", "sky", 8, 1], ["one", "fan", 16, 1], ["race", "fan", 8, 0]),
-  orbit: L("orbit", ["none", "sky", 8, 1], ["run", "circle", 4, 0], ["offbeat", "fan", 16, 1], ["swap", "fan", 8, 1]),
-  ladder: L("ladder", ["fill", "fan", 8, 0], ["offbeat", "cross", 4, 1], ["none", "fan", 16, 0], ["fill", "fan", 8, 0]),
-  mirrorball: L("mirrorball", ["none", "cross", 4, 0], ["swap", "diagonal", 4, 0], ["one", "fan", 16, 1], ["run", "fan", 8, 1]),
+  river: L("river", ["run", "ripple", 4, 0], ["none", "sky", 4, 1], ["one", "fan", 16, 1], ["race", "fan", 8, 0]),
+  orbit: L("orbit", ["none", "sky", 4, 1], ["run", "circle", 8, 0], ["offbeat", "fan", 16, 1], ["swap", "fan", 8, 1]),
+  ladder: L("ladder", ["fill", "open", 4, 0], ["offbeat", "cross", 4, 1], ["none", "fan", 16, 0], ["fill", "fan", 8, 0]),
+  mirrorball: L("mirrorball", ["none", "cross", 4, 0], ["swap", "diagonal", 8, 0], ["one", "fan", 16, 1], ["run", "fan", 8, 1]),
   // build-up: it starts small and low, and climbs
   ember: L("ember", ["none", "floor", 16, 0], ["grow", "floor", 16, 0], ["glow", "fan", 32, 1], ["none", "fan", 8, 0]),
   spark: L("spark", ["grow", "floor", 16, 0], ["none", "cross", 16, 1], ["none", "fan", 32, 1], ["run", "fan", 8, 1]),
-  climb: L("climb", ["grow", "rise", 8, 0], ["kick", "rise", 8, 1], ["none", "fan", 16, 1], ["grow", "fan", 8, 1]),
-  pull: L("pull", ["swap", "rise", 8, 0], ["grow", "cross", 8, 1], ["grow", "fan", 16, 1], ["none", "fan", 8, 0]),
-  boil: L("boil", ["grow", "rise", 4, 2], ["grow", "gather", 4, 0], ["grow", "fan", 8, 1], ["grow", "fan", 8, 2]),
+  climb: L("climb", ["grow", "rise", 4, 0], ["kick", "rise", 4, 1], ["none", "fan", 16, 1], ["grow", "fan", 8, 1]),
+  pull: L("pull", ["swap", "rise", 4, 0], ["grow", "cross", 4, 1], ["grow", "fan", 16, 1], ["none", "fan", 8, 0]),
+  boil: L("boil", ["grow", "rise", 4, 2], ["grow", "scissors", 4, 0], ["grow", "fan", 8, 1], ["grow", "fan", 8, 2]),
   siren: L("siren", ["grow", "gather", 4, 0], ["grow", "scissors", 4, 2], ["kick", "fan", 8, 1], ["grow", "fan", 8, 0]),
   // drop: impacts (everybody, open, white) ...
-  bang: L("bang", ["kick", "open", 4, 2], ["kick", "fan", 4, 0], ["kick", "fan", 8, 0], ["kick", "fan", 8, 2]),
-  nova: L("nova", ["kick", "sky", 8, 2], ["swap", "open", 4, 2], ["one", "fan", 8, 0], ["race", "fan", 8, 0]),
+  bang: L("bang", ["kick", "open", 4, 2], ["kick", "fan", 2, 0], ["kick", "fan", 8, 0], ["kick", "fan", 8, 2]),
+  nova: L("nova", ["kick", "sky", 4, 2], ["swap", "open", 4, 2], ["one", "fan", 8, 0], ["race", "fan", 8, 0]),
   quake: L("quake", ["stutter", "nod", 2, 2], ["kick", "snap", 4, 0], ["kick", "fan", 8, 0], ["stutter", "fan", 8, 2]),
   // ... and what comes after them
-  jaws: L("jaws", ["kick", "snap", 4, 0], ["offbeat", "cross", 4, 1], ["none", "fan", 8, 1], ["race", "fan", 8, 1]),
-  blades: L("blades", ["swap", "scissors", 2, 0], ["none", "sky", 8, 1], ["snare", "fan", 8, 1], ["kick", "fan", 8, 0]),
+  jaws: L("jaws", ["kick", "snap", 4, 0], ["offbeat", "cross", 2, 1], ["none", "fan", 8, 1], ["race", "fan", 8, 1]),
+  blades: L("blades", ["swap", "scissors", 4, 0], ["none", "sky", 4, 1], ["snare", "fan", 8, 1], ["kick", "fan", 8, 0]),
   storm: L("storm", ["gun", "diagonal", 4, 0], ["kick", "nod", 2, 1], ["none", "fan", 8, 1], ["gun", "fan", 8, 0]),
-  hammer: L("hammer", ["kick", "nod", 2, 0], ["none", "sky", 8, 2], ["offbeat", "fan", 8, 1], ["swap", "fan", 8, 1]),
-  comet: L("comet", ["race", "sweep", 4, 0], ["snare", "fan", 4, 2], ["none", "fan", 8, 1], ["race", "fan", 8, 1]),
+  hammer: L("hammer", ["kick", "nod", 2, 0], ["none", "sky", 4, 2], ["offbeat", "fan", 8, 1], ["swap", "fan", 8, 1]),
+  comet: L("comet", ["race", "sweep", 4, 0], ["snare", "fan", 2, 2], ["none", "fan", 8, 1], ["race", "fan", 8, 1]),
   whirl: L("whirl", ["run", "circle", 4, 0], ["swap", "circle", 4, 1], ["one", "fan", 8, 1], ["none", "fan", 8, 0]),
   serpent: L("serpent", ["kick", "ripple", 2, 0], ["run", "ripple", 2, 1], ["none", "fan", 8, 1], ["run", "fan", 8, 0]),
-  crossfire: L("crossfire", ["sides", "cross", 4, 0], ["sides", "diagonal", 4, 1], ["snare", "fan", 8, 2], ["none", "fan", 8, 0]),
+  crossfire: L("crossfire", ["sides", "cross", 2, 0], ["sides", "diagonal", 4, 1], ["snare", "fan", 8, 2], ["none", "fan", 8, 0]),
   apex: L("apex", ["swap", "open", 4, 0], ["swap", "snap", 4, 1], ["kick", "fan", 8, 1], ["race", "fan", 8, 2]),
 } as const satisfies Record<string, Look>;
 export type LookId = keyof typeof LOOKS;

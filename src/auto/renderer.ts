@@ -119,10 +119,15 @@ export class Renderer {
   private clapV = 0;
   private clapNo = -1;
   /** heads that have to go to another place do it with the light off: 0 = in place, 1 = waits, 2 = closes, 3 = travels */
-  private move: Uint8Array;
+  move: Uint8Array;
   private moveT: Float32Array;
   private gate: Float32Array;
-  private goal: Float32Array;
+  /** speed of each head now (degrees/s), how long it has been far from its place, and how far it was */
+  /** normal speed of each head lately, and the place it was asked for in the last frame */
+  private own: Float32Array; private wasP: Float32Array; private wasT: Float32Array;
+  private velP: Float32Array; private velT: Float32Array; private lag: Float32Array; private farWas: Float32Array;
+  /** cruising speed of the beams, the same for the whole rig */
+  pace = 0;
   private kept: Float32Array;
   private entering = false;
   private beatS = 0.5;
@@ -149,7 +154,7 @@ export class Renderer {
     this.venue = venue;
     const n = rig.count, f = rig.fixtures.length;
     this.teams = makeTeams(rig);
-    this.move = new Uint8Array(f); this.moveT = new Float32Array(f); this.gate = new Float32Array(f).fill(1); this.goal = new Float32Array(f * 3); this.kept = new Float32Array(f * 2);
+    this.move = new Uint8Array(f); this.moveT = new Float32Array(f); this.gate = new Float32Array(f).fill(1); this.own = new Float32Array(f).fill(25); this.wasP = new Float32Array(f); this.wasT = new Float32Array(f); this.velP = new Float32Array(f); this.velT = new Float32Array(f); this.lag = new Float32Array(f); this.farWas = new Float32Array(f).fill(999); this.kept = new Float32Array(f * 2);
     this.level = new Float32Array(n); this.shown = new Float32Array(n); this.target = new Float32Array(n); this.snapL = new Float32Array(n); this.rank = new Float32Array(f);
     this.netB = new Float32Array(n); this.netH = new Float32Array(n);
     this.rgb = new Float32Array(n * 3).fill(1); this.snapC = new Float32Array(n * 3).fill(1);
@@ -165,7 +170,7 @@ export class Renderer {
   /** start from black */
   clear(): void {
     this.level.fill(0); this.shown.fill(0); this.amb = 0; this.room = 0; this.snapL.fill(0); this.fade = 1; this.sceneNo = -1;
-    this.move.fill(0); this.gate.fill(1); this.goal.fill(0);
+    this.move.fill(0); this.gate.fill(1); this.own.fill(25); this.velP.fill(0); this.velT.fill(0); this.lag.fill(0); this.farWas.fill(999); this.pace = 0;
   }
 
   private setPalette(c: string[]): void {
@@ -801,11 +806,15 @@ export class Renderer {
     // figures shrink to the frame instead of piling up on its edges
     const ph = (this.riffOn ? this.riffPose : this.pose) * TAU, W = ar ? Math.min(wide, ar.w * 0.42) : wide;
     const free = lerp(18, 480, p.speed * p.speed * 0.6 + p.speed * 0.4) * (0.5 + 0.7 * d.energy);
-    // nobody runs in calm music, not even to start a new figure
-    const maxV = (1 + 0.6 * d.rage + (this.riffOn ? 0.5 : 0)) * lerp(free, Math.min(free, 18 + 27 * clamp01(d.heat / 0.3)), smooth(0.2, 0.7, this.quiet));
+    // cruising speed of the beams (degrees/s in the air): one for the whole rig, and it only changes little by little.
+    // Nothing that is lit goes faster, not even in a drop; nobody runs in calm music
+    const cruise = (d.play === "drop" ? 88 : d.play === "groove" ? 70 : d.play === "build" ? 50 + 30 * this.height : 45) * (p.inhuman > CLEAR ? 1.7 : 1) * lerp(0.35, 1.05, Math.sqrt(p.speed));
+    const wish = Math.min(free, lerp(cruise, Math.min(cruise, 14 + 27 * clamp01(d.heat / 0.3)), smooth(0.2, 0.7, this.quiet)));
+    this.pace = this.pace > 0 ? this.pace + (wish - this.pace) * Math.min(1, dt / 1.2) : wish;
+    const pace = this.pace;
     const mir = this.mirror, axis = rig.center[0];
-    // a slow glide may be seen; a race to another place may not, except in the explosion of a drop
-    const hide = maxV > 60 && d.hit < 0.35;
+    // a change of place is done in the dark, except when the show is so slow that a glide looks good; an impact keeps its light
+    const hide = pace > 30, calmHit = d.hit < 0.35;
     const shut = dt / lerp(0.45, 0.09, p.sync), open = dt / lerp(0.6, 0.07, p.sync);
     // the brighter the room should be, the more the wide lights open and spread over it instead of following the figure
     const flood = smooth(0.15, 0.85, p.ambient) * 0.85;
@@ -824,7 +833,9 @@ export class Renderer {
     const act = d.play === "drop" ? 1 : d.play === "groove" ? 0.8 : d.play === "build" ? 0.35 + 0.5 * d.rise : 0;
     const cue: Look | null = this.look ? LOOKS[this.look] : null, tm = this.teams, mv = this.mv;
     const slow = (p.speed < 0.3 ? 2 : 1) * (this.quiet > 0.4 ? 2 : 1), dance = cue || this.soloOn || d.locked ? 0 : act * smooth(0.12, 0.45, p.speed) * smooth(0.25, 0.6, p.sync) * (1 - smooth(0.2, 0.45, this.quiet)) * (1 - d.hold);
-    const step = this.beatPos / (d.play === "drop" ? (d.rage > 0.6 && p.speed > 0.55 ? 1 : 2) : d.play === "groove" && this.agile ? 2 : 4) / (p.speed < 0.4 ? 2 : 1) * (p.inhuman > CLEAR ? 2 : 1), way = Math.floor(hash(s.seed * 13 + this.phraseNo * 7) * 4);
+    // following softly arrives a tenth of a second late: it looks ahead
+    const ahead = 0.1 / Math.max(0.2, this.beatS);
+    const step = (this.beatPos + ahead) / (d.play === "drop" ? (d.rage > 0.6 && p.speed > 0.55 ? 1 : 2) : d.play === "groove" && this.agile ? 2 : 4) / (p.speed < 0.4 ? 2 : 1) * (p.inhuman > CLEAR ? 2 : 1), way = Math.floor(hash(s.seed * 13 + this.phraseNo * 7) * 4);
     // sharp in a drop; in a groove it flows, so that a lit beam never seems to run
     const edge = d.play === "drop" ? 1.9 : 0.6, edgeN = Math.tanh(edge), snap = (q: number): number => Math.tanh(edge * Math.sin(Math.PI * (q - 0.25))) / edgeN;
     for (let k = 0; k < fx.length; k++) {
@@ -855,7 +866,7 @@ export class Renderer {
       if (job) {
         // the second team goes against the first one: that is what gives depth
         const tu = tm.n[kt] > 1 ? tm.u[kt] * 2 - 1 : 0, against = tm.of[kt] === 1 ? 0.5 : tm.of[kt] === 2 ? 0.25 : 0;
-        moveOf(job[1], this.beatPos / (Math.max(job[2], me.role === "wash" ? 8 : 0) * slow) + against - 0.03, tu, tm.at[kt] & 1 ? -1 : 1, this.height, mv);
+        moveOf(job[1], (this.beatPos + ahead) / (Math.max(job[2], me.role === "wash" ? 8 : 0) * slow) + against - 0.03, tu, tm.at[kt] & 1 ? -1 : 1, this.height, mv);
         x = cx + mv[0] * w; v = mv[1];
       } else switch (form) {
         case "fan": x += ux * w * 1.3; v = 0.42 + 0.36 * sinP; break;
@@ -940,36 +951,51 @@ export class Renderer {
       if (!p.outdoor && (me.inv[5] < 0 || me.y > 2.5)) y = Math.min(y, me.y - 0.3 - 0.1 * Math.hypot(x - me.x, z - me.z));
       // moving lasers fly over the audience
       if (me.role === "lasers") y = Math.max(y, me.y + 0.36 * Math.hypot(x - me.x, z - me.z), (ar?.y ?? 0) + 5);
-      // the place to look at has jumped, instead of moving
-      const gx = x - me.x, gy = y - me.y, gz = z - me.z, gl = Math.hypot(gx, gy, gz) || 1, { goal, gate, move, moveT } = this, q = k * 3;
-      const near = (gx * goal[q] + gy * goal[q + 1] + gz * goal[q + 2]) / gl, known = goal[q] !== 0 || goal[q + 1] !== 0 || goal[q + 2] !== 0;
-      goal[q] = gx / gl; goal[q + 1] = gy / gl; goal[q + 2] = gz / gl;
-      if (!hide) move[k] = 0;
-      else if (known && move[k] === 0 && near < Math.cos((Math.max(8, 500 * dt) * Math.PI) / 180)) {
-        // half of them first and the rest one beat later: there is always light, and the new picture replaces the old one
-        move[k] = 1;
-        moveT[k] = this.riffOn || this.soloOn || (pair & 1) === 0 ? 0 : this.beatS;
-      }
+      const gx = x - me.x, gy = y - me.y, gz = z - me.z, { gate, move, moveT, velP, velT, lag, farWas, own, wasP, wasT } = this;
+      if (!hide && move[k] < 3) move[k] = 0;
       if (move[k] === 1) {
         moveT[k] -= dt;
-        if (this.fixLevel[k] < 0.05) { move[k] = 3; moveT[k] = 0; } else if (moveT[k] <= 0) move[k] = 2;
+        if (this.fixLevel[k] < 0.05) { move[k] = 3; moveT[k] = 0; gate[k] = 0; } else if (moveT[k] <= 0 && calmHit) move[k] = 2;
       }
       if (move[k] === 2) {
         gate[k] = Math.max(0, gate[k] - shut);
         if (gate[k] === 0) { move[k] = 3; moveT[k] = 0; }
       } else if (move[k] === 3) gate[k] = 0;
-      else if (move[k] === 0) gate[k] = Math.min(1, hide ? gate[k] + open : 1);
-      if (move[k] !== 1 && move[k] !== 2 && aimDir(me, gx, gy, gz, pan[k], tilt[k], pt)) {
-        // in the dark the heads travel fast to be in place when the light comes back
-        const lim = dt * (move[k] === 3 ? Math.max(maxV, 420) : (dance > 0 && d.play !== "drop" ? Math.min(maxV, 85) : cue && d.rage < 0.3 ? Math.min(maxV, d.play === "drop" ? 96 : 85) : maxV) * (this.fixLevel[k] < 0.03 && !(cue && d.play === "drop") ? lerp(2.5, 8, this.quiet) : 1));
+      else if (move[k] === 0) gate[k] = Math.min(1, gate[k] + (hide ? open : dt / 0.4));
+      if (aimDir(me, gx, gy, gz, pan[k], tilt[k], pt)) {
         const dp = pt[0] - pan[k], dtl = pt[1] - tilt[k];
-        // in a look, what counts is how fast the beam itself sweeps the air
-        const far = cue && move[k] !== 3 ? Math.max(Math.hypot(dp * Math.sin((tilt[k] * Math.PI) / 180), dtl), Math.abs(dp) * 0.5) : Math.max(Math.abs(dp), Math.abs(dtl));
-        const kk = far > lim ? lim / far : 1;
-        pan[k] += dp * kk; tilt[k] += dtl * kk;
-        if (move[k] === 3 && ((moveT[k] += dt) > 0.9 || far - lim < 3)) move[k] = 0;
-        // it was left behind while the show was slow, and now it would have to run
-        else if (move[k] === 0 && hide && far > (dance > 0 || cue ? 50 : 25) && d.rage < 0.3 && this.fixLevel[k] > 0.05) { move[k] = 1; moveT[k] = 0; }
+        // how fast its figure goes, without the jumps: that is the speed that the eye expects of this beam
+        const fig = Math.hypot((pt[0] - wasP[k]) * Math.sin((pt[1] * Math.PI) / 180), pt[1] - wasT[k]) / dt;
+        if (fig < pace * 2) own[k] += (fig - own[k]) * Math.min(1, dt / 1.5);
+        wasP[k] = pt[0]; wasT[k] = pt[1];
+        const top = Math.min(pace, Math.max(22, own[k] * 1.7));
+        if (move[k] === 3) {
+          // closed: it travels as fast as it can, and does not open until it is there
+          const far = Math.max(Math.abs(dp), Math.abs(dtl)), kk = far > dt * 420 ? (dt * 420) / far : 1;
+          pan[k] += dp * kk; tilt[k] += dtl * kk;
+          velP[k] = velT[k] = lag[k] = 0; farWas[k] = 999;
+          if ((moveT[k] += dt) > 0.9 || far < dt * 420 + 3) move[k] = 0;
+        } else {
+          // what counts is how fast the beam sweeps the air, not each motor
+          const sn = Math.sin((tilt[k] * Math.PI) / 180), far = Math.max(Math.hypot(dp * sn, dtl), Math.abs(dp) * 0.5);
+          const want = Math.min(top, far * 8), kv = far > 1e-4 ? want / far : 0;
+          let ax = dp * kv - velP[k], at = dtl * kv - velT[k];
+          // it starts, brakes and turns round softly
+          const change = Math.max(Math.hypot(ax * sn, at), Math.abs(ax) * 0.5), most = pace * 7 * dt;
+          if (change > most) { ax *= most / change; at *= most / change; }
+          velP[k] += ax; velT[k] += at;
+          const air = Math.max(Math.hypot(velP[k] * sn, velT[k]), Math.abs(velP[k]) * 0.5);
+          if (air > pace) { velP[k] *= pace / air; velT[k] *= pace / air; }
+          pan[k] += velP[k] * dt; tilt[k] += velT[k] * dt;
+          // its place has jumped, or it stays too far behind: at this speed it would never arrive in time
+          lag[k] = far < 12 ? 0 : far > farWas[k] + 15 && far > 25 ? 9 : far > 30 ? lag[k] + dt : lag[k];
+          farWas[k] = far;
+          if (move[k] === 0 && lag[k] > 1.2) {
+            // dark already: it goes now. Lit: half of them first and the rest one beat later, so that there is always light
+            if (this.fixLevel[k] < 0.03) { move[k] = 3; moveT[k] = 0; gate[k] = 0; }
+            else if (hide && calmHit) { move[k] = 1; moveT[k] = this.riffOn || this.soloOn || (pair & 1) === 0 ? 0 : this.beatS; }
+          }
+        }
       }
       out[o + A.Pan] = pan[k]; out[o + A.Tilt] = tilt[k];
       // alone: narrow beams for heads

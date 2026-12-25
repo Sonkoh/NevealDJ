@@ -2,6 +2,7 @@
  * AUTO: moves the manual controls with the music, like an operator with a hand on every fader. The values of the user
  * are the centre and the music pulls away from them; a control that the user takes stays where it is put.
  */
+import { CLEAR } from "./scene.ts";
 import { KNOBS, type AutoParams, type Knob } from "./types.ts";
 
 /** what it listens to; every signal goes 0..1 */
@@ -61,6 +62,8 @@ export class Pilot {
       // what is off stays off (no strobe means no strobe), and so does what the user has taken
       if (p.mine.includes(k) || p[k] < 0.005) continue;
       out[k] = Math.max(0.02, Math.min(1, p[k] + this.off[k]));
+      // above it everything is let loose and the designed looks are closed: only the user goes there
+      if (k === "inhuman" && p.inhuman <= CLEAR) out.inhuman = Math.min(CLEAR, out.inhuman);
     }
     return out;
   }
