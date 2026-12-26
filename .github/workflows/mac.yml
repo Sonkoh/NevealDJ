@@ -1,0 +1,39 @@
+# Builds Neveal for Mac with the subscription check. Only by hand: Actions > Neveal for Mac > Run workflow.
+name: Neveal for Mac
+on:
+  workflow_dispatch:
+    inputs:
+      license_pubkey: { description: "Public key printed by `npm run claves` in NevealWeb", required: true }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, name: darwin-aarch64 }
+          - { target: x86_64-apple-darwin, name: darwin-x86_64 }
+    env:
+      NEVEAL_LICENSE_PUBKEY: ${{ inputs.license_pubkey }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      # "-" signs it ad hoc: it runs, but Gatekeeper warns people
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: rustup target add ${{ matrix.target }}
+      - run: npm ci
+      - shell: bash
+        run: |
+          # empty variables confuse Tauri
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do [ -n "${!v}" ] || unset "$v"; done
+          npx tauri build --target ${{ matrix.target }} --bundles app --features license
+          ditto -c -k --keepParent "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Neveal 3.app" "neveal-${{ matrix.name }}.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: "neveal-${{ matrix.name }}", path: "neveal-*.zip" }

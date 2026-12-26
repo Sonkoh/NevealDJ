@@ -22,10 +22,21 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serialport = "4"
 parking_lot = "0.12"
+# only with the "license" feature (the version people download from the web)
+ed25519-dalek = { version = "2", default-features = false, features = ["std"], optional = true }
+sha2 = { version = "0.10", optional = true }
+base64 = { version = "0.22", optional = true }
+machine-uid = { version = "0.6", optional = true }
+rfd = { version = "0.17", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # system audio (WASAPI loopback) for Autoshow
 cpal = "0.15.3"
+
+[features]
+# asks for the subscription permit the Neveal Launcher saves. abrir.bat builds without it.
+#   NEVEAL_LICENSE_PUBKEY=<npm run claves, in NevealWeb> npm run tauri build -- --no-bundle --features license
+license = ["dep:ed25519-dalek", "dep:sha2", "dep:base64", "dep:machine-uid", "dep:rfd"]
 
 [profile.release]
 opt-level = 3
