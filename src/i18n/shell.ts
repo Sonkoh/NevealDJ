@@ -5,6 +5,7 @@ const es: Record<string, string> = {
   // common
   "common.all": "Todos", "common.cancel": "Cancelar", "common.clear": "Borrar", "common.close": "Cerrar", "common.dock": "Acoplar",
   "common.dockBack": "Volver a acoplar", "common.floatingNow": "«{name}» está en una ventana flotante.", "common.loading": "Cargando…",
+  "update.title": "Neveal está desactualizado", "update.body": "Tienes la versión {now} y ya está disponible la {last}. Cuando puedas, cierra Neveal y ábrelo desde el Neveal Launcher: se actualiza solo.",
   "common.ok": "Aceptar", "common.popOut": "Abrir en ventana flotante", "common.rename": "Renombrar", "common.retry": "Reintentar",
   "common.search": "Buscar…", "common.toggle": "Plegar / desplegar",
 
@@ -154,6 +155,7 @@ const es: Record<string, string> = {
 const en: Record<string, string> = {
   "common.all": "All", "common.cancel": "Cancel", "common.clear": "Clear", "common.close": "Close", "common.dock": "Dock",
   "common.dockBack": "Dock back", "common.floatingNow": "“{name}” is open in a floating window.", "common.loading": "Loading…",
+  "update.title": "Neveal is out of date", "update.body": "You have version {now} and {last} is now available. When you can, close Neveal and open it from the Neveal Launcher: it updates by itself.",
   "common.ok": "OK", "common.popOut": "Open in floating window", "common.rename": "Rename", "common.retry": "Retry",
   "common.search": "Search…", "common.toggle": "Collapse / expand",
 

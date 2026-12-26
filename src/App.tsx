@@ -8,6 +8,7 @@ import { startFileServices, freshShow } from "./app/fileOps.ts";
 import { startShortcuts } from "./app/shortcuts.ts";
 import { startDmxService } from "./app/dmxService.ts";
 import { useApp } from "./app/store.ts";
+import { checkForUpdate } from "./app/updateCheck.ts";
 import { DialogHost } from "./ui/common/Modal.tsx";
 import { ContextMenuHost } from "./ui/common/ContextMenu.tsx";
 import { TooltipHost } from "./ui/common/Tooltip.tsx";
@@ -33,6 +34,7 @@ function startServices(): void {
   startShortcuts();
   startBuildVizSync();
   startPlacement();
+  void checkForUpdate();
   if (import.meta.env.VITE_NEVEAL_DEBUG) void import("./debug/link.ts").then((m) => m.startDebugLink());
 }
 
